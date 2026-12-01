@@ -14,3 +14,14 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Delete a table that is in a relationship (deleteTable): To delete this table, you must first delete its relationships to other tables in the Relationships window.
 - Delete a table used by a query that other queries depend on (deleteTable): The table 'X' is used by the query 'Y'. Delete the query first.
 - Rename or delete a table that does not exist (renameTable, deleteTable; defensive, should not appear in normal use): The table 'X' does not exist.
+- Delete a field that holds data (planDesign warning): You are about to permanently delete the field 'X' and all the data in it.
+- Delete a field that is in a relationship (planDesign blocker): The field 'X' is part of a relationship. Delete the relationship first.
+- Shrink a field size so values are cut off or removed (planDesign warning): Some data may be lost. The size of the field 'X' is smaller than before, so N value(s) will be cut off or removed.
+- Change a field's data type and some values can't be converted (planDesign warning): Some data may be lost. N value(s) in 'X' can't be converted to <type name> and will be deleted.
+- Change a field to or from AutoNumber while the table has records (planDesign blocker): The field 'X' can't be changed to or from AutoNumber while the table has records.
+- Design change for a table that does not exist (planDesign/applyDesign; defensive): The table 'X' does not exist.
+
+## Check in real Access
+
+- Renaming a field: does Access rewrite [Field] references inside calculated-field text in queries? design.ts leaves them alone.
+- Type change conversions (design.ts): Yes/No to Number and Number to Yes/No are not converted (values become Null); check what Access does.
