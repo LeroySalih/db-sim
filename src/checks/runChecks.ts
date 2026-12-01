@@ -13,6 +13,7 @@ import {
   checkValidationRule,
   type Outcome,
 } from './schemaChecks'
+import { checkQuery, checkQueryStructure, type QueryOutcome } from './queryChecks'
 import type { Check, CheckResult, PupilState } from './types'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -34,11 +35,6 @@ function lazyDb(build: () => Promise<AccessDb>) {
   }
 }
 
-/** Query checks arrive in Task 9. */
-async function runQueryCheck(): Promise<Outcome> {
-  return unsure('Query checks are not available yet.')
-}
-
 export async function runChecks(checks: Check[], pupil: PupilState): Promise<CheckResult[]> {
   const { model } = pupil
   const dataDb = lazyDb(() => AccessDb.create(model, pupil.data))
@@ -55,7 +51,7 @@ export async function runChecks(checks: Check[], pupil: PupilState): Promise<Che
     return run(adb)
   }
 
-  async function runOne(c: Check): Promise<Outcome> {
+  async function runOne(c: Check): Promise<QueryOutcome> {
     switch (c.kind) {
       case 'tableExists':
         return checkTableExists(model, c)
@@ -74,22 +70,23 @@ export async function runChecks(checks: Check[], pupil: PupilState): Promise<Che
       case 'noInvalidData':
         return withDb(dataDb, (db) => checkNoInvalidData(model, db, c))
       case 'query':
+        return checkQuery(model, c)
       case 'queryStructure':
-        return runQueryCheck()
+        return checkQueryStructure(model, c)
     }
   }
 
   const results: CheckResult[] = []
   try {
     for (const c of checks) {
-      let outcome: Outcome
+      let outcome: QueryOutcome
       try {
         outcome = await runOne(c)
       } catch (e) {
         outcome = unsure(`Couldn't check this: ${errorText(e)}`)
       }
       const message = outcome.status === 'fail' && c.failMessage ? c.failMessage : outcome.message
-      results.push({ checkId: c.id, status: outcome.status, message, misconceptions: [] })
+      results.push({ checkId: c.id, status: outcome.status, message, misconceptions: outcome.misconceptions ?? [] })
     }
   } finally {
     await dataDb.close()

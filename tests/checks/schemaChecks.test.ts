@@ -201,11 +201,6 @@ test('missing relationship fails', async () => {
 
 // runner
 
-test('query checks are unsure until implemented', async () => {
-  const r = await one({ id: 'q', kind: 'queryStructure', query: 'qryX' })
-  expect(r).toEqual({ checkId: 'q', status: 'unsure', message: 'Query checks are not available yet.', misconceptions: [] })
-})
-
 test('data checks are unsure when the pupil database cannot be built; others still run in order', async () => {
   const data = structuredClone(visibleData)
   data.tblBooks[0].Published = 'not a date'
