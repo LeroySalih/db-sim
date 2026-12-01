@@ -10,7 +10,7 @@ import { parseCriteria } from '../dialect/parser'
 import { AccessDb } from '../engine/database'
 import type { DatabaseModel, DataType, GridColumn, QueryDef } from '../model/types'
 import { ALIAS, compileQuery } from '../query/compile'
-import { compareOnDatabase, compileModel, promptProblem } from './queryChecks'
+import { compareOnDatabase, compileModel, promptProblem } from './queryEval'
 import type { QueryCheck } from './types'
 
 export interface Detector {

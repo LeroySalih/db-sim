@@ -127,7 +127,7 @@ test('bare words joined by Or in a text rule are quoted, as Access does', async 
 })
 
 test('a validation rule that cannot be evaluated is unsure, not fail', async () => {
-  const yearCheck = { id: 'v', kind: 'validationRule', table: 'tblMembers', field: 'Year', shouldPass: ['1'], shouldFail: ['0'] } as const
+  const yearCheck: Check = { id: 'v', kind: 'validationRule', table: 'tblMembers', field: 'Year', shouldPass: ['1'], shouldFail: ['0'] }
   const param = await one(yearCheck, pupil(withField('tblMembers', 'Year', { validationRule: '>[Cost]' })))
   expect(param).toMatchObject({
     status: 'unsure',
