@@ -19,6 +19,8 @@ export interface QueryOutcome extends Outcome {
 const WORKS_ONLY_ON_VISIBLE =
   "Your query gives the right answer for this data, but not for other data. Check you haven't typed in values that only happen to match these records."
 
+const MISSING_SOURCE = /^Cannot find the input table or query '(.*)'\.$/
+
 const pass = (message: string): QueryOutcome => ({ status: 'pass', message })
 const fail = (message: string, misconceptions?: Misconception[]): QueryOutcome => ({ status: 'fail', message, misconceptions })
 const unsure = (message: string): QueryOutcome => ({ status: 'unsure', message })
@@ -52,15 +54,27 @@ export async function checkQuery(pupilModel: DatabaseModel, c: QueryCheck): Prom
   try {
     cq = compileQuery(q, { ...c.referenceModel, queries: pupilModel.queries })
   } catch (e) {
+    // A table the task's database doesn't have may just be named differently in the pupil's design.
+    const missing = e instanceof AccessError ? MISSING_SOURCE.exec(e.message) : null
+    if (missing) {
+      return unsure(`Your query uses the table '${missing[1]}', but the task's database has no table with that name. Check your table design matches the task.`)
+    }
     return fromError(e)
   }
 
   // A name that doesn't resolve becomes a parameter; one the task doesn't answer is an unknown field.
   const runs = c.parameterRuns ?? [{ pupil: {}, reference: [] }]
-  const answered = new Set((c.parameterRuns ?? []).flatMap((r) => Object.keys(r.pupil).map((k) => k.toLowerCase())))
+  const answers = (r: (typeof runs)[number]) => new Set(Object.keys(r.pupil).map((k) => k.toLowerCase()))
+  const answered = new Set((c.parameterRuns ?? []).flatMap((r) => [...answers(r)]))
   const unknown = cq.params.find((p) => !answered.has(p.toLowerCase()))
   if (unknown !== undefined) {
     return unsure(`Your query uses [${unknown}], but the table has no field with that name. Check your table design matches the task.`)
+  }
+  // Every run must answer every prompt; a missing answer would silently bind Null.
+  for (const run of runs) {
+    const given = answers(run)
+    const unanswered = cq.params.find((p) => !given.has(p.toLowerCase()))
+    if (unanswered !== undefined) return unsure(`Couldn't check this query: the task gives no answer for [${unanswered}] in one of its runs.`)
   }
 
   const datasets: [Dataset, boolean][] = [
@@ -90,6 +104,7 @@ export async function checkQuery(pupilModel: DatabaseModel, c: QueryCheck): Prom
         }
         const result = compareResults(mine, ref, c)
         if (result.equal) continue
+        if (result.reason === 'unsure') return unsure(result.detail)
         if (visible) return fail(result.detail, detectMisconceptionsHook(q, c))
         return fail(WORKS_ONLY_ON_VISIBLE, [{ id: 'works-only-on-visible-data', message: WORKS_ONLY_ON_VISIBLE }])
       }

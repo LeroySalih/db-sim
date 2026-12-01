@@ -28,7 +28,7 @@ test('multiset compare ignores order unless required', () => {
   const a = rs(['N'], [[1], [2], [2]])
   const b = rs(['N'], [[2], [1], [2]])
   expect(compareResults(a, b, loose)).toEqual({ equal: true })
-  expect(compareResults(a, b, { orderMatters: true, columnOrderMatters: false })).toEqual({
+  expect(compareResults(rs(['N'], [[2], [1], [3]]), rs(['N'], [[1], [2], [3]]), { orderMatters: true, columnOrderMatters: false })).toEqual({
     equal: false,
     reason: 'order',
     detail: 'Your rows are right but in the wrong order. Check the Sort row.',
@@ -66,4 +66,60 @@ test('column mapping by values when names differ', () => {
   expect(compareResults(pupil, ref, loose)).toEqual({ equal: true })
   const wrong = rs(['Expr1', 'Title'], [[11, 'X'], [20, 'Y']])
   expect(compareResults(wrong, ref, loose)).toMatchObject({ equal: false, reason: 'columns' })
+})
+
+test('swapped columns with equal value multisets still line up', () => {
+  const ref = rs(['A', 'B'], [[1, 2], [2, 3], [3, 1]])
+  const pupil = rs(['Expr1', 'Expr2'], [[2, 1], [3, 2], [1, 3]])
+  expect(compareResults(pupil, ref, loose)).toEqual({ equal: true })
+  expect(compareResults(pupil, ref, { orderMatters: true, columnOrderMatters: false })).toEqual({ equal: true })
+})
+
+test('two Yes/No columns are matched by how their rows line up', () => {
+  const ref = rs(['X', 'Y'], [[-1, 0], [0, -1]])
+  const pupil = rs(['P', 'Q'], [[false, true], [true, false]])
+  expect(compareResults(pupil, ref, loose)).toEqual({ equal: true })
+})
+
+test('a boolean column is only matched by value to numbers in -1, 0, 1', () => {
+  expect(compareResults(rs(['P'], [[true], [false]]), rs(['X'], [[2], [0]]), loose)).toMatchObject({ equal: false, reason: 'columns' })
+  // Compared positionally, truthiness still applies.
+  expect(compareResults(rs(['P'], [[true], [false]]), rs(['X'], [[2], [0]]), strict)).toEqual({ equal: true })
+})
+
+test('too many column assignments is unsure', () => {
+  const names = Array.from({ length: 8 }, (_, i) => `C${i}`)
+  const pupilNames = names.map((n) => `Expr${n}`)
+  // Every column holds the same values, but the rows never line up, so every assignment must be tried.
+  const ref = rs(names, [names.map(() => 1), names.map(() => 2)])
+  const pupil = rs(pupilNames, [names.map((_, i) => (i === 0 ? 2 : 1)), names.map((_, i) => (i === 0 ? 1 : 2))])
+  expect(compareResults(pupil, ref, loose)).toMatchObject({ equal: false, reason: 'unsure' })
+})
+
+const ordered = (sortKeys?: string[]) => ({ orderMatters: true, columnOrderMatters: false, sortKeys })
+
+test('rows tying on the sort keys may come out in any order', () => {
+  const ref = rs(['Genre', 'Title'], [['A', 'x'], ['A', 'y'], ['B', 'z']])
+  const tiesSwapped = rs(['Genre', 'Title'], [['A', 'y'], ['A', 'x'], ['B', 'z']])
+  expect(compareResults(tiesSwapped, ref, ordered(['genre']))).toEqual({ equal: true })
+})
+
+test('a wrong sort still fails with sort keys', () => {
+  const ref = rs(['Genre', 'Title'], [['A', 'x'], ['A', 'y'], ['B', 'z']])
+  const wrong = rs(['Genre', 'Title'], [['B', 'z'], ['A', 'x'], ['A', 'y']])
+  expect(compareResults(wrong, ref, ordered(['Genre']))).toEqual({
+    equal: false,
+    reason: 'order',
+    detail: 'Your rows are right but in the wrong order. Check the Sort row.',
+  })
+  expect(compareResults(wrong, ref, ordered(['Nope']))).toMatchObject({ equal: false, reason: 'unsure' })
+})
+
+test('without sort keys, duplicate rows make a wrong order unsure', () => {
+  const ref = rs(['N'], [[1], [2], [2]])
+  expect(compareResults(rs(['N'], [[2], [1], [2]]), ref, ordered())).toEqual({
+    equal: false,
+    reason: 'unsure',
+    detail: "Couldn't check the row order for this query.",
+  })
 })

@@ -135,6 +135,36 @@ test('right rows in the wrong order fail with the order message', async () => {
   expect(r).toMatchObject({ status: 'fail', message: 'Your rows are right but in the wrong order. Check the Sort row.' })
 })
 
+test('ties on the sort keys pass in any order', async () => {
+  const q = query('qryCheap', ['tblBooks'], [col('tblBooks', 'Genre', { sort: 'asc' }), col('tblBooks', 'Title', { sort: 'desc' })])
+  const c = check({ referenceSql: 'SELECT Genre, Title FROM tblBooks ORDER BY Genre, Title', orderMatters: true, sortKeys: ['Genre'] })
+  expect((await one(c, pupilWith(q))).status).toBe('pass')
+  // Sorting on Title alone is genuinely wrong.
+  const wrong = query('qryCheap', ['tblBooks'], [col('tblBooks', 'Genre'), col('tblBooks', 'Title', { sort: 'asc' })])
+  expect(await one(c, pupilWith(wrong))).toMatchObject({ status: 'fail', message: 'Your rows are right but in the wrong order. Check the Sort row.' })
+})
+
+test('a table the task database does not have gives unsure', async () => {
+  const q = query('qryCheap', ['Books'], [col('Books', 'Title')])
+  expect(await one(check({}), pupilWith(q))).toMatchObject({
+    status: 'unsure',
+    message: "Your query uses the table 'Books', but the task's database has no table with that name. Check your table design matches the task.",
+  })
+})
+
+test('a run that does not answer a prompt gives unsure', async () => {
+  const q = query('qryGenre', ['tblBooks'], [col('tblBooks', 'Title'), col('tblBooks', 'Genre', { show: false, criteria: ['[Enter genre]'] })])
+  const c = check({
+    query: 'qryGenre',
+    referenceSql: 'SELECT Title FROM tblBooks WHERE Genre = ?',
+    parameterRuns: [
+      { pupil: { 'Enter genre': 'Mystery' }, reference: ['Mystery'] },
+      { pupil: {}, reference: ['Sci-Fi'] },
+    ],
+  })
+  expect(await one(c, pupilWith(q))).toMatchObject({ status: 'unsure' })
+})
+
 // queryStructure
 
 const structure = (extra: Partial<Extract<Check, { kind: 'queryStructure' }>>): Check => ({

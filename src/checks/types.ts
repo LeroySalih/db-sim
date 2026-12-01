@@ -6,6 +6,7 @@ export interface QueryCheck { kind: 'query'; query: string;          // pupil's 
   referenceSql: string;                                      // SQLite SQL written by the task author
   referenceModel: DatabaseModel; visible: Dataset; hidden: Dataset;
   orderMatters: boolean; columnOrderMatters: boolean;
+  sortKeys?: string[];                                       // reference column names in sort priority; ties may come out in any order
   parameterRuns?: { pupil: Record<string, string>; reference: (string | number)[] }[]; }
   // one comparison per run: pupil prompt text → typed value; reference = positional ? params for referenceSql
 export interface QueryStructureCheck { kind: 'queryStructure'; query: string;
