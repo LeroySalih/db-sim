@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { runChecks } from '../../src/checks/runChecks'
 import type { Check, CheckResult, PupilState } from '../../src/checks/types'
-import type { DatabaseModel } from '../../src/model/types'
+import type { CellValue, DatabaseModel } from '../../src/model/types'
 import { libraryModel, visibleData } from '../fixtures/library'
 
 const pupil = (model: DatabaseModel = libraryModel, data = visibleData): PupilState => ({
@@ -78,6 +78,12 @@ test('field compares lookup values as an ordered, case-sensitive list', async ()
   expect((await one({ id: 'f', kind: 'field', table: 'tblBooks', field: 'Genre', expect: { lookupValues: ['mystery', 'Sci-Fi'] } }, pupil(m))).status).toBe('fail')
 })
 
+test('field compares format case-insensitively', async () => {
+  const m = withField('tblBooks', 'Published', { format: 'short date' })
+  expect((await one({ id: 'f', kind: 'field', table: 'tblBooks', field: 'Published', expect: { format: 'Short Date' } }, pupil(m))).status).toBe('pass')
+  expect((await one({ id: 'f', kind: 'field', table: 'tblBooks', field: 'Published', expect: { format: 'Long Date' } }, pupil(m))).status).toBe('fail')
+})
+
 // primaryKey
 
 test('primaryKey passes for the right field', async () => {
@@ -130,6 +136,16 @@ test('record fails when no row matches', async () => {
   expect(r.message).toContain('tblMembers')
 })
 
+test('record with an unconvertible expected value is unsure, not fail', async () => {
+  const matches: Record<string, CellValue>[] = [{ Published: '31/02/2012' }, { Price: '£10' }, { InStock: 'maybe' }]
+  for (const match of matches) {
+    const r = await one({ id: 'r', kind: 'record', table: 'tblbooks', match })
+    expect(r.status, JSON.stringify(match)).toBe('unsure')
+  }
+  const r = await one({ id: 'r', kind: 'record', table: 'tblBooks', match: { price: '£10' } })
+  expect(r.message).toBe("Couldn't check this: '£10' isn't a valid Currency value for Price.")
+})
+
 // recordCount
 
 test('recordCount passes and fails with counts', async () => {
@@ -164,7 +180,7 @@ test('relationship fails when integrity setting differs', async () => {
   m.relationships[0].enforceIntegrity = false
   const r = await one(rel, pupil(m))
   expect(r.status).toBe('fail')
-  expect(r.message).toContain('referential integrity')
+  expect(r.message).toBe('The relationship between tblBooks.BookID and tblLoans.BookID should enforce referential integrity.')
 })
 
 test('relationship stored the wrong way round fails saying so', async () => {
@@ -173,12 +189,14 @@ test('relationship stored the wrong way round fails saying so', async () => {
   const r = await one(rel, pupil(m, {}))
   expect(r.status).toBe('fail')
   expect(r.message).toContain('wrong way round')
+  expect(r.message).toContain('tblBooks.BookID and tblLoans.BookID')
 })
 
 test('missing relationship fails', async () => {
   const m = structuredClone(libraryModel)
   m.relationships = []
-  expect((await one(rel, pupil(m))).status).toBe('fail')
+  const r = await one(rel, pupil(m))
+  expect(r).toMatchObject({ status: 'fail', message: "There's no relationship between tblBooks.BookID and tblLoans.BookID." })
 })
 
 // runner

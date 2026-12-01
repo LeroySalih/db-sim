@@ -18,6 +18,7 @@ type FieldExpect = CheckOf<'field'>['expect']
 
 const pass = (message: string): Outcome => ({ status: 'pass', message })
 const fail = (message: string): Outcome => ({ status: 'fail', message })
+const unsure = (message: string): Outcome => ({ status: 'unsure', message })
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`
@@ -88,7 +89,10 @@ function equalProp(key: keyof FieldExpect, actual: unknown, expected: unknown): 
     const a = actual as string[], e = (expected ?? []) as string[]
     return a.length === e.length && a.every((x, i) => x === e[i])
   }
-  if (typeof actual === 'string' && typeof expected === 'string') return actual.trim() === expected.trim()
+  if (typeof actual === 'string' && typeof expected === 'string') {
+    // Named formats (Short Date, Currency, Yes/No…) are case-insensitive in Access.
+    return key === 'format' ? same(actual.trim(), expected.trim()) : actual.trim() === expected.trim()
+  }
   return actual === expected
 }
 
@@ -182,15 +186,17 @@ const shown = (v: CellValue) => (v === null ? 'blank' : String(v))
 export function checkRecord(model: DatabaseModel, db: AccessDb, c: CheckOf<'record'>): Outcome {
   const t = findTable(model, c.table)
   if (!t) return noTable(c.table)
-  const wanted: [Field, CellValue | undefined][] = []
+  const wanted: [Field, CellValue][] = []
   for (const [name, v] of Object.entries(c.match)) {
     const f = findField(t, name)
     if (!f) return noField(t, name)
-    wanted.push([f, normalise(f, v)])
+    const want = normalise(f, v)
+    // An unconvertible expected value is the check's fault, not the pupil's.
+    if (want === undefined) return unsure(`Couldn't check this: '${shown(v)}' isn't a valid ${TYPE_NAMES[f.type]} value for ${f.name}.`)
+    wanted.push([f, want])
   }
   const found = readRows(db, t).some((row) =>
     wanted.every(([f, want]) => {
-      if (want === undefined) return false
       const got = normalise(f, row[f.name])
       if (typeof want === 'number' && typeof got === 'number') return Math.abs(want - got) <= 1e-9 * Math.max(1, Math.abs(want))
       return got === want
@@ -232,21 +238,31 @@ export function checkNoInvalidData(model: DatabaseModel, db: AccessDb, c: CheckO
   return fail(`${head} ${problems[0]}`)
 }
 
+/** `table.field` spelt as in the model where it exists, else as the author wrote it. */
+function realName(model: DatabaseModel, table: string, field: string): string {
+  const t = findTable(model, table)
+  const f = t && findField(t, field)
+  return `${t?.name ?? table}.${f?.name ?? field}`
+}
+
 export function checkRelationship(model: DatabaseModel, c: CheckOf<'relationship'>): Outcome {
-  const between = `${c.oneTable}.${c.oneField} and ${c.manyTable}.${c.manyField}`
   const rels = model.relationships
   const forward = rels.find(
     (r) => same(r.oneTable, c.oneTable) && same(r.oneField, c.oneField) && same(r.manyTable, c.manyTable) && same(r.manyField, c.manyField),
   )
   if (!forward) {
-    const reversed = rels.some(
+    const reversed = rels.find(
       (r) => same(r.oneTable, c.manyTable) && same(r.oneField, c.manyField) && same(r.manyTable, c.oneTable) && same(r.manyField, c.oneField),
     )
     if (reversed) {
-      return fail(`The relationship between ${between} is the wrong way round: ${c.oneTable} should be on the "one" side and ${c.manyTable} on the "many" side.`)
+      const between = `${reversed.manyTable}.${reversed.manyField} and ${reversed.oneTable}.${reversed.oneField}`
+      return fail(
+        `The relationship between ${between} is the wrong way round: ${reversed.manyTable} should be on the "one" side and ${reversed.oneTable} on the "many" side.`,
+      )
     }
-    return fail(`There's no relationship between ${between}.`)
+    return fail(`There's no relationship between ${realName(model, c.oneTable, c.oneField)} and ${realName(model, c.manyTable, c.manyField)}.`)
   }
+  const between = `${forward.oneTable}.${forward.oneField} and ${forward.manyTable}.${forward.manyField}`
   if (forward.enforceIntegrity !== c.enforceIntegrity) {
     return fail(
       c.enforceIntegrity
