@@ -134,7 +134,7 @@ async function compute(ws: Workspace, edit: DesignEdit): Promise<{ plan: DesignP
       for (const v of before) {
         if (v === null) {
           after.push(null)
-        } else if (isText(f) && true) {
+        } else if (isText(f)) {
           const text = toText(prev, v)
           if (text.length > textSize(f)) {
             after.push(text.slice(0, textSize(f)))
