@@ -99,3 +99,14 @@ test('a field not in its table is treated as a parameter', () => {
   expect(cq.params).toEqual(['Colour'])
   expect(cq.columnNames).toEqual(['Title', 'Expr1'])
 })
+
+test('a bracketed prompt containing a colon is not split as an alias', () => {
+  const cq = compileQuery(query(['tblBooks'], [col('tblBooks', 'Title'), { field: '[Enter: genre]', show: true, criteria: [] }]), libraryModel)
+  expect(cq.params).toEqual(['Enter: genre'])
+  expect(cq.columnNames).toEqual(['Title', 'Expr1'])
+})
+
+test('an alias before a bracketed expression is still an alias', () => {
+  const cq = compileQuery(query(['tblBooks'], [{ field: 'Double: [Price]*2', show: true, criteria: [] }]), libraryModel)
+  expect(cq.columnNames).toEqual(['Double'])
+})

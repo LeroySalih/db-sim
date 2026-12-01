@@ -26,6 +26,22 @@ describe('autocorrectCriteria', () => {
     expect(autocorrectCriteria('#01/02/2026#', 'DateTime')).toBe('#01/02/2026#')
   })
 
+  test('date-shaped operands after operators, in Between and In get # delimiters on DateTime', () => {
+    expect(autocorrectCriteria('<=15/01/2026', 'DateTime')).toBe('<=#15/01/2026#')
+    expect(autocorrectCriteria('>1/2/2026', 'DateTime')).toBe('>#1/2/2026#')
+    expect(autocorrectCriteria('Between 01/01/2026 And 31/01/2026', 'DateTime')).toBe('Between #01/01/2026# And #31/01/2026#')
+    expect(autocorrectCriteria('>=01/02/2026 And <01/03/2026', 'DateTime')).toBe('>=#01/02/2026# And <#01/03/2026#')
+    expect(autocorrectCriteria('In (01/02/2026, 03/02/2026)', 'DateTime')).toBe('In (#01/02/2026#, #03/02/2026#)')
+  })
+
+  test('date operand wrapping leaves invalid dates, delimited text and other types alone', () => {
+    expect(autocorrectCriteria('<=31/02/2026', 'DateTime')).toBe('<=31/02/2026')
+    expect(autocorrectCriteria('<=#15/01/2026#', 'DateTime')).toBe('<=#15/01/2026#')
+    expect(autocorrectCriteria('<="15/01/2026"', 'DateTime')).toBe('<="15/01/2026"')
+    expect(autocorrectCriteria('<=15/01/2026', 'Number')).toBe('<=15/01/2026')
+    expect(autocorrectCriteria('<=15/01/2026', null)).toBe('<=15/01/2026')
+  })
+
   test('Not with a bare word quotes the word', () => {
     expect(autocorrectCriteria('Not smith', 'ShortText')).toBe('Not "smith"')
     expect(autocorrectCriteria('not Smith', 'ShortText')).toBe('not "Smith"')

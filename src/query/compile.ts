@@ -61,7 +61,8 @@ interface Item {
 }
 
 const AGGREGATES: Partial<Record<TotalKind, string>> = { Sum: 'Sum', Avg: 'Avg', Count: 'Count', Min: 'Min', Max: 'Max' }
-const ALIAS = /^\s*\[?([A-Za-z_][A-Za-z0-9_ ]*?)\]?\s*:(.*)$/s
+/** `Name: expr`; the name before the first colon must not be inside [brackets], so `[Enter: genre]` is a prompt. */
+const ALIAS = /^\s*([A-Za-z_][A-Za-z0-9_ ]*?)\s*:(.*)$/s
 
 const qi = (n: string) => `"${n.replace(/"/g, '""')}"`
 const an = (n: string) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(n) ? n : `[${n}]`)

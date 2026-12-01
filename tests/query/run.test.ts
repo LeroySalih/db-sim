@@ -31,7 +31,7 @@ const run = (q: QueryDef, params: Record<string, string> = {}, model: DatabaseMo
 
 test('single criterion', () => {
   // Mystery: BookIDs 1, 4, 10
-  const r = run(query(['tblBooks'], [col('tblBooks', 'BookID'), col('tblBooks', 'Genre', { criteria: ['"Mystery"'] })]))
+  const r = run(query(['tblBooks'], [col('tblBooks', 'BookID', { sort: 'asc' }), col('tblBooks', 'Genre', { criteria: ['"Mystery"'] })]))
   expect(r.rows.length).toBe(3)
   expect(r.rows.map((x) => x[0])).toEqual([1, 4, 10])
 })
@@ -46,7 +46,7 @@ test('AND on one row', () => {
   // Mystery and Price > 7: BookIDs 1 (7.99), 10 (7.50); 4 (6.99) excluded
   const r = run(
     query(['tblBooks'], [
-      col('tblBooks', 'BookID'),
+      col('tblBooks', 'BookID', { sort: 'asc' }),
       col('tblBooks', 'Genre', { criteria: ['"Mystery"'] }),
       col('tblBooks', 'Price', { criteria: ['>7'] }),
     ]),
@@ -93,7 +93,13 @@ test('nulls sort first ascending', () => {
 
 test('datetime with time excluded by <= date literal', () => {
   // <= #15/01/2026#: LoanIDs 1-4; LoanID 5 at '2026-01-15 14:30:00' is later than midnight
-  const r = run(query(['tblLoans'], [col('tblLoans', 'LoanID'), col('tblLoans', 'LoanDate', { show: false, criteria: ['<=#15/01/2026#'] })]))
+  const r = run(query(['tblLoans'], [col('tblLoans', 'LoanID', { sort: 'asc' }), col('tblLoans', 'LoanDate', { show: false, criteria: ['<=#15/01/2026#'] })]))
+  expect(r.rows.map((x) => x[0])).toEqual([1, 2, 3, 4])
+})
+
+test('unwrapped date after an operator is autocorrected to a date literal', () => {
+  // <=15/01/2026 → <=#15/01/2026#: LoanIDs 1-4, same as the # form; LoanID 5 has a time part
+  const r = run(query(['tblLoans'], [col('tblLoans', 'LoanID', { sort: 'asc' }), col('tblLoans', 'LoanDate', { show: false, criteria: ['<=15/01/2026'] })]))
   expect(r.rows.map((x) => x[0])).toEqual([1, 2, 3, 4])
 })
 
@@ -127,7 +133,7 @@ test('calculated field alias and Expr1 naming', () => {
 test('criteria on a calculated field', () => {
   // Price*2 > 25: 3 (29.98), 9 (27.50)
   const r = run(
-    query(['tblBooks'], [col('tblBooks', 'BookID'), { field: 'Double: [Price]*2', show: false, criteria: ['>25'] }]),
+    query(['tblBooks'], [col('tblBooks', 'BookID', { sort: 'asc' }), { field: 'Double: [Price]*2', show: false, criteria: ['>25'] }]),
   )
   expect(r.rows.map((x) => x[0])).toEqual([3, 9])
 })
@@ -247,14 +253,14 @@ test('parameter query', () => {
 
 test('date parameter is read as a UK date; invalid input is a type mismatch', () => {
   // <= 15/01/2026: LoanIDs 1-4
-  const cq = compileQuery(query(['tblLoans'], [col('tblLoans', 'LoanID'), col('tblLoans', 'LoanDate', { criteria: ['<=[Up to]'] })]), libraryModel)
+  const cq = compileQuery(query(['tblLoans'], [col('tblLoans', 'LoanID', { sort: 'asc' }), col('tblLoans', 'LoanDate', { criteria: ['<=[Up to]'] })]), libraryModel)
   expect(runQuery(db, cq, { 'Up to': '15/01/2026' }).rows.map((x) => x[0])).toEqual([1, 2, 3, 4])
   expect(() => runQuery(db, cq, { 'Up to': 'soon' })).toThrow('Data type mismatch in criteria expression.')
 })
 
 test('number parameter must be a decimal', () => {
   // Year >= 10: MemberIDs 4 (10), 5 (11), 7 (10), 9 (11)
-  const cq = compileQuery(query(['tblMembers'], [col('tblMembers', 'MemberID'), col('tblMembers', 'Year', { criteria: ['>=[Min year]'] })]), libraryModel)
+  const cq = compileQuery(query(['tblMembers'], [col('tblMembers', 'MemberID', { sort: 'asc' }), col('tblMembers', 'Year', { criteria: ['>=[Min year]'] })]), libraryModel)
   expect(runQuery(db, cq, { 'Min year': ' 10 ' }).rows.map((x) => x[0])).toEqual([4, 5, 7, 9])
   expect(() => runQuery(db, cq, { 'Min year': 'ten' })).toThrow('Data type mismatch in criteria expression.')
 })
