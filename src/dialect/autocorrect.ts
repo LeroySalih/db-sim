@@ -1,5 +1,5 @@
 // Conservative criteria autocorrect, as Access applies when you leave a
-// criteria cell. Only the four safe rules are applied; anything else is
+// criteria cell. Only the safe rules below are applied; anything else is
 // returned unchanged for the misconception detector to explain.
 
 import { parseUkDate } from '../model/dates'
@@ -37,6 +37,69 @@ function quoteBareWords(s: string, fieldType: DataType | null): string | null {
   return `"${s}"`
 }
 
+/** One word (letters, digits, apostrophes, hyphens) starting with a letter. */
+const SINGLE_WORD = /^[A-Za-z][A-Za-z0-9'-]*$/
+/** Operands left as they are in an Or/And/In list: quoted text, numbers, [refs] and Null. */
+const KEEP_OPERAND = /^("[^"]*"|-?\d+(\.\d+)?|\[[^\]]*\]|null)$/i
+const IN_LIST = /^(not\s+)?(in)\s*\((.*)\)$/is
+
+/** A single bare word (optionally after Not) quoted; a kept operand unchanged; else null. */
+function quoteOperand(op: string): string | null {
+  if (KEEP_OPERAND.test(op)) return op
+  if (SINGLE_WORD.test(op) && !KEYWORDS.has(op.toLowerCase())) return `"${op}"`
+  const not = NOT_PREFIX.exec(op)
+  if (not) {
+    const rest = quoteOperand(not[2].trim())
+    if (rest !== null) return `${not[1]} ${rest}`
+  }
+  return null
+}
+
+/**
+ * Splits `s` at `sep` outside double quotes, keeping the separators. Returns parts at even
+ * indexes and separators at odd ones.
+ */
+function splitOutsideQuotes(s: string, sep: RegExp): string[] {
+  const out: string[] = []
+  let current = ''
+  for (const piece of s.split(/("[^"]*")/)) {
+    if (piece.startsWith('"')) {
+      current += piece
+      continue
+    }
+    const bits = piece.split(sep)
+    current += bits[0]
+    for (let i = 1; i < bits.length; i += 2) {
+      out.push(current, bits[i])
+      current = bits[i + 1]
+    }
+  }
+  out.push(current)
+  return out
+}
+
+/**
+ * Bare single words that are Or/And operands or In (…) items, quoted for a text field, as
+ * Access does: `M Or F` → `"M" Or "F"`. Only applied when every operand is a bare word or
+ * one left alone (quoted text, a number, a [ref], Null); else null.
+ */
+function quoteListOperands(s: string, fieldType: DataType | null): string | null {
+  if (!isText(fieldType) || /\bbetween\b/i.test(s)) return null
+  const inList = IN_LIST.exec(s)
+  if (inList) {
+    const items = splitOutsideQuotes(inList[3], /(,)/).filter((_, i) => i % 2 === 0).map((x) => x.trim())
+    const quoted = items.map(quoteOperand)
+    if (quoted.some((x) => x === null) || quoted.every((x, i) => x === items[i])) return null
+    return `${inList[1] ?? ''}${inList[2]} (${quoted.join(',')})`
+  }
+  const parts = splitOutsideQuotes(s, /(\s+(?:or|and)\s+)/i)
+  if (parts.length < 3) return null
+  const operands = parts.filter((_, i) => i % 2 === 0).map((x) => x.trim())
+  const quoted = operands.map(quoteOperand)
+  if (quoted.some((x) => x === null) || quoted.every((x, i) => x === operands[i])) return null
+  return parts.map((p, i) => (i % 2 === 0 ? quoted[i / 2] : p)).join('')
+}
+
 /** Returns the corrected cell text, shown back in the grid. */
 export function autocorrectCriteria(cell: string, fieldType: DataType | null): string {
   const s = cell.trim()
@@ -54,6 +117,9 @@ export function autocorrectCriteria(cell: string, fieldType: DataType | null): s
     const wrapped = wrapDateOperands(s)
     if (wrapped !== s) return wrapped
   }
+
+  const listed = quoteListOperands(s, fieldType)
+  if (listed) return listed
 
   const not = NOT_PREFIX.exec(s)
   if (not) {
