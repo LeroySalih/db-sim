@@ -156,6 +156,19 @@ test('a table the task database does not have gives unsure', async () => {
   })
 })
 
+test('a prompt worded differently from the task gives unsure, saying so', async () => {
+  const q = query('qryGenre', ['tblBooks'], [col('tblBooks', 'Title'), col('tblBooks', 'Genre', { show: false, criteria: ['[Which genre?]'] })])
+  const c = check({
+    query: 'qryGenre',
+    referenceSql: 'SELECT Title FROM tblBooks WHERE Genre = ? COLLATE NOCASE',
+    parameterRuns: [{ pupil: { 'Enter genre': 'Mystery' }, reference: ['Mystery'] }],
+  })
+  expect(await one(c, pupilWith(q))).toMatchObject({
+    status: 'unsure',
+    message: 'Your query asks for [Which genre?], but the task expects a different prompt. Check the wording in the brackets matches the task.',
+  })
+})
+
 test('a run that does not answer a prompt gives unsure', async () => {
   const q = query('qryGenre', ['tblBooks'], [col('tblBooks', 'Title'), col('tblBooks', 'Genre', { show: false, criteria: ['[Enter genre]'] })])
   const c = check({

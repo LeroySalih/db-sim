@@ -12,8 +12,9 @@ import type { QueryCheck } from './types'
 export const parameterRunsOf = (c: QueryCheck) => c.parameterRuns ?? [{ pupil: {}, reference: [] }]
 
 /**
- * Why a compiled query can't be compared fairly: a prompt the task never answers
- * (most likely a field name the task's tables don't have) or a run missing an answer.
+ * Why a compiled query can't be compared fairly: a prompt the task never answers (a
+ * reworded prompt in a parameter query, else most likely a field name the task's tables
+ * don't have) or a run missing an answer.
  */
 export function promptProblem(cq: CompiledQuery, c: QueryCheck): string | null {
   const runs = parameterRunsOf(c)
@@ -21,6 +22,10 @@ export function promptProblem(cq: CompiledQuery, c: QueryCheck): string | null {
   const answered = new Set((c.parameterRuns ?? []).flatMap((r) => [...answers(r)]))
   const unknown = cq.params.find((p) => !answered.has(p.toLowerCase()))
   if (unknown !== undefined) {
+    // In a parameter query the unanswered name is most likely a reworded prompt.
+    if (c.parameterRuns && c.parameterRuns.length > 0) {
+      return `Your query asks for [${unknown}], but the task expects a different prompt. Check the wording in the brackets matches the task.`
+    }
     return `Your query uses [${unknown}], but the table has no field with that name. Check your table design matches the task.`
   }
   // Every run must answer every prompt; a missing answer would silently bind Null.
