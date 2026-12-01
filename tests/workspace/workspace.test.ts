@@ -1,0 +1,196 @@
+import { describe, expect, it } from 'vitest'
+import { libraryModel, visibleData } from '../fixtures/library'
+import {
+  checkObjectName,
+  createTable,
+  deleteTable,
+  newWorkspace,
+  renameTable,
+} from '../../src/workspace/workspace'
+import { starterLibrary, starterLibraryNoRelationships } from '../../src/starter/library'
+import type { DatabaseModel, QueryDef } from '../../src/model/types'
+
+const query = (over: Partial<QueryDef> = {}): QueryDef => ({
+  name: 'qryBooks',
+  sources: ['tblBooks'],
+  joins: [],
+  columns: [{ field: 'Title', table: 'tblBooks', show: true, criteria: [''] }],
+  totals: false,
+  ...over,
+})
+
+const noRels = (): DatabaseModel => ({ ...libraryModel, relationships: [] })
+
+describe('newWorkspace', () => {
+  it('sets AutoNumber counters from data', () => {
+    const ws = newWorkspace(libraryModel, visibleData)
+    expect(ws.autoCounters.tblBooks).toBe(10)
+    expect(ws.autoCounters.tblMembers).toBe(10)
+    expect(ws.layout).toEqual({ relationships: {} })
+  })
+  it('uses 0 when there is no AutoNumber data', () => {
+    const ws = newWorkspace(libraryModel, {})
+    expect(ws.autoCounters.tblBooks).toBe(0)
+  })
+})
+
+describe('checkObjectName', () => {
+  const ws = newWorkspace(libraryModel, visibleData)
+  it('rejects blank, duplicate and over-long names', () => {
+    expect(checkObjectName(ws, '')).not.toBeNull()
+    expect(checkObjectName(ws, '  ')).not.toBeNull()
+    expect(checkObjectName(ws, 'tblbooks')).toBe("The object 'tblbooks' already exists. Use a different name.")
+    expect(checkObjectName(ws, 'a'.repeat(65))).not.toBeNull()
+    expect(checkObjectName(ws, 'a.b')).not.toBeNull()
+    expect(checkObjectName(ws, 'a[b')).not.toBeNull()
+    expect(checkObjectName(ws, 'a!b')).not.toBeNull()
+    expect(checkObjectName(ws, 'a]b')).not.toBeNull()
+    expect(checkObjectName(ws, 'a`b')).not.toBeNull()
+    expect(checkObjectName(ws, ' lead')).not.toBeNull()
+    expect(checkObjectName(ws, 'trail ')).not.toBeNull()
+  })
+  it('accepts a good name and 64 characters', () => {
+    expect(checkObjectName(ws, 'tblNew')).toBeNull()
+    expect(checkObjectName(ws, 'a'.repeat(64))).toBeNull()
+  })
+  it('checks uniqueness against queries too', () => {
+    const w = { ...ws, model: { ...ws.model, queries: [query()] } }
+    expect(checkObjectName(w, 'QRYBOOKS')).not.toBeNull()
+  })
+  it('an existing name is allowed when it is the object being renamed to the same name with different case', () => {
+    expect(checkObjectName(ws, 'TBLBOOKS', 'tblBooks')).toBeNull()
+    expect(checkObjectName(ws, 'tblMembers', 'tblBooks')).not.toBeNull()
+  })
+})
+
+describe('createTable', () => {
+  it('adds an empty table', () => {
+    const ws = newWorkspace(noRels(), visibleData)
+    const t = { name: 'tblNew', fields: [{ name: 'ID', type: 'AutoNumber' as const }], primaryKey: ['ID'] }
+    const r = createTable(ws, t)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.value.model.tables.map((x) => x.name)).toContain('tblNew')
+    expect(r.value.data.tblNew).toEqual([])
+    expect(r.value.autoCounters.tblNew).toBe(0)
+    expect(ws.model.tables).toHaveLength(3)
+    expect(ws.data.tblNew).toBeUndefined()
+  })
+  it('refuses a duplicate name', () => {
+    const ws = newWorkspace(noRels(), visibleData)
+    const r = createTable(ws, { name: 'TBLBOOKS', fields: [], primaryKey: [] })
+    expect(r).toEqual({ ok: false, message: "The object 'TBLBOOKS' already exists. Use a different name." })
+  })
+})
+
+describe('renameTable', () => {
+  it('updates relationships and queries', () => {
+    const q = query({
+      sources: ['tblBooks', 'tblLoans'],
+      joins: [
+        { leftTable: 'tblBooks', leftField: 'BookID', rightTable: 'tblLoans', rightField: 'BookID' },
+        { leftTable: 'tblLoans', leftField: 'BookID', rightTable: 'tblBooks', rightField: 'BookID' },
+      ],
+      columns: [
+        { field: 'Title', table: 'tblBooks', show: true, criteria: [''] },
+        { field: 'LoanID', table: 'tblLoans', show: true, criteria: [''] },
+        { field: 'X: [tblBooks].[Price] * 2', show: true, criteria: [''] },
+      ],
+    })
+    const ws0 = newWorkspace({ ...libraryModel, queries: [q] }, visibleData)
+    const snapshot = JSON.stringify(ws0)
+    const r = renameTable(ws0, 'tblBooks', 'tblTitles')
+    expect(JSON.stringify(ws0)).toBe(snapshot)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    const ws = r.value
+    expect(ws.model.relationships.find((x) => x.id === 'books-loans')!.oneTable).toBe('tblTitles')
+    expect(ws.model.relationships.find((x) => x.id === 'members-loans')!.oneTable).toBe('tblMembers')
+    const nq = ws.model.queries[0]
+    expect(nq.sources).toEqual(['tblTitles', 'tblLoans'])
+    expect(nq.joins[0].leftTable).toBe('tblTitles')
+    expect(nq.joins[1].rightTable).toBe('tblTitles')
+    expect(nq.joins[1].leftTable).toBe('tblLoans')
+    expect(nq.columns[0].table).toBe('tblTitles')
+    expect(nq.columns[1].table).toBe('tblLoans')
+    expect(ws.model.tables.find((t) => t.name === 'tblTitles')!.primaryKey).toEqual(['BookID'])
+    expect(ws.data.tblTitles).toHaveLength(10)
+    expect(ws.data.tblBooks).toBeUndefined()
+    expect(ws.autoCounters.tblTitles).toBe(10)
+    expect(ws.autoCounters.tblBooks).toBeUndefined()
+  })
+  it('rename does not touch expression text in calculated fields', () => {
+    const q = query({ columns: [{ field: 'X: [tblBooks].[Price] * 2', show: true, criteria: ['>tblBooks'] }] })
+    const ws0 = newWorkspace({ ...libraryModel, queries: [q] }, visibleData)
+    const r = renameTable(ws0, 'tblBooks', 'tblTitles')
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.value.model.queries[0].columns[0].field).toBe('X: [tblBooks].[Price] * 2')
+    expect(r.value.model.queries[0].columns[0].criteria).toEqual(['>tblBooks'])
+  })
+  it('refuses a duplicate or invalid new name, and an unknown table', () => {
+    const ws = newWorkspace(libraryModel, visibleData)
+    expect(renameTable(ws, 'tblBooks', 'tblMembers').ok).toBe(false)
+    expect(renameTable(ws, 'tblBooks', 'a.b').ok).toBe(false)
+    expect(renameTable(ws, 'nope', 'tblX').ok).toBe(false)
+  })
+  it('allows a case-only rename', () => {
+    const ws = newWorkspace(libraryModel, visibleData)
+    const r = renameTable(ws, 'tblBooks', 'TblBooks')
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.value.data.TblBooks).toHaveLength(10)
+  })
+})
+
+describe('deleteTable', () => {
+  it('delete refused while in a relationship', () => {
+    const ws = newWorkspace(libraryModel, visibleData)
+    const r = deleteTable(ws, 'tblBooks')
+    expect(r).toEqual({
+      ok: false,
+      message:
+        'To delete this table, you must first delete its relationships to other tables in the Relationships window.',
+    })
+  })
+  it('delete removes data, counters and any query that is not a source of another', () => {
+    const qOnly = query({ name: 'qryOnlyBooks', sources: ['tblBooks'] })
+    const qOther = query({ name: 'qryMembers', sources: ['tblMembers'] })
+    const model: DatabaseModel = { ...noRels(), queries: [qOnly, qOther] }
+    const ws = newWorkspace(model, visibleData)
+    const snapshot = JSON.stringify(ws)
+    const r = deleteTable(ws, 'tblBooks')
+    expect(JSON.stringify(ws)).toBe(snapshot)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.value.model.tables.map((t) => t.name)).toEqual(['tblMembers', 'tblLoans'])
+    expect(r.value.data.tblBooks).toBeUndefined()
+    expect(r.value.autoCounters.tblBooks).toBeUndefined()
+    expect(r.value.model.queries.map((q) => q.name)).toEqual(['qryMembers'])
+  })
+  it('delete refused when another query uses the table as a source', () => {
+    const base = query({ name: 'qryBase', sources: ['tblBooks'] })
+    const derived = query({ name: 'qryDerived', sources: ['qryBase'] })
+    const model: DatabaseModel = { ...noRels(), queries: [base, derived] }
+    const ws = newWorkspace(model, visibleData)
+    expect(deleteTable(ws, 'tblBooks')).toEqual({
+      ok: false,
+      message: "The table 'tblBooks' is used by the query 'qryBase'. Delete the query first.",
+    })
+    // a query that uses the table directly is named even when also checked first
+    const other = query({ name: 'qryOther', sources: ['tblMembers', 'tblBooks'] })
+    const ws2 = newWorkspace({ ...noRels(), queries: [other] }, visibleData)
+    const r = deleteTable(ws2, 'tblBooks')
+    expect(r.ok).toBe(true) // sole user of the table, not a source of another query: removed with it
+  })
+})
+
+describe('starter library', () => {
+  it('matches the fixture and has a relationship-free variant', () => {
+    expect(starterLibrary.model).toEqual(libraryModel)
+    expect(starterLibrary.data).toEqual(visibleData)
+    expect(starterLibraryNoRelationships.model.relationships).toEqual([])
+    expect(starterLibraryNoRelationships.model.tables).toEqual(libraryModel.tables)
+    expect(starterLibraryNoRelationships.data).toEqual(visibleData)
+  })
+})
