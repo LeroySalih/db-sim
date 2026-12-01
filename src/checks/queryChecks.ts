@@ -7,7 +7,8 @@ import { AccessDb, type ResultSet } from '../engine/database'
 import type { DatabaseModel, Dataset, GridColumn, QueryDef } from '../model/types'
 import { ALIAS, compileQuery, type CompiledQuery } from '../query/compile'
 import { runQuery } from '../query/run'
-import { compareResults } from './compare'
+import { compareResults, type CompareResult } from './compare'
+import { detectMisconceptions } from './misconceptions'
 import type { Outcome } from './schemaChecks'
 import type { QueryCheck, QueryStructureCheck } from './types'
 
@@ -36,15 +37,59 @@ function fromError(e: unknown): QueryOutcome {
   return unsure(`Couldn't check this query: ${errorText(e)}`)
 }
 
+/** The task's parameter runs; a query without prompts is compared once. */
+const parameterRunsOf = (c: QueryCheck) => c.parameterRuns ?? [{ pupil: {}, reference: [] }]
+
 /**
- * Hook for misconception detection when the pupil's query is wrong on the visible data.
- * Returns nothing for now; Task 10 replaces the body.
+ * Why a compiled query can't be compared fairly: a prompt the task never answers
+ * (most likely a field name the task's tables don't have) or a run missing an answer.
  */
-export function detectMisconceptionsHook(q: QueryDef, check: QueryCheck): Misconception[] {
-  void q
-  void check
-  return []
+export function promptProblem(cq: CompiledQuery, c: QueryCheck): string | null {
+  const runs = parameterRunsOf(c)
+  const answers = (r: (typeof runs)[number]) => new Set(Object.keys(r.pupil).map((k) => k.toLowerCase()))
+  const answered = new Set((c.parameterRuns ?? []).flatMap((r) => [...answers(r)]))
+  const unknown = cq.params.find((p) => !answered.has(p.toLowerCase()))
+  if (unknown !== undefined) {
+    return `Your query uses [${unknown}], but the table has no field with that name. Check your table design matches the task.`
+  }
+  // Every run must answer every prompt; a missing answer would silently bind Null.
+  for (const run of runs) {
+    const given = answers(run)
+    const unanswered = cq.params.find((p) => !given.has(p.toLowerCase()))
+    if (unanswered !== undefined) return `Couldn't check this query: the task gives no answer for [${unanswered}] in one of its runs.`
+  }
+  return null
 }
+
+export type DatabaseComparison =
+  | { kind: 'equal' }
+  | { kind: 'differs'; result: Exclude<CompareResult, { equal: true }> }
+  | { kind: 'referenceError'; error: unknown }
+  | { kind: 'queryError'; error: unknown }
+
+/** Runs the reference SQL and the pupil's compiled query on one database for every parameter run. */
+export function compareOnDatabase(db: AccessDb, cq: CompiledQuery, c: QueryCheck): DatabaseComparison {
+  for (const run of parameterRunsOf(c)) {
+    let ref: ResultSet
+    try {
+      ref = db.exec(c.referenceSql, run.reference)
+    } catch (error) {
+      return { kind: 'referenceError', error }
+    }
+    let mine: ResultSet
+    try {
+      mine = runQuery(db, cq, run.pupil)
+    } catch (error) {
+      return { kind: 'queryError', error }
+    }
+    const result = compareResults(mine, ref, c)
+    if (!result.equal) return { kind: 'differs', result }
+  }
+  return { kind: 'equal' }
+}
+
+/** The model a pupil's query is compiled against: the task's tables with the pupil's saved queries. */
+export const compileModel = (c: QueryCheck, pupilQueries: QueryDef[]): DatabaseModel => ({ ...c.referenceModel, queries: pupilQueries })
 
 export async function checkQuery(pupilModel: DatabaseModel, c: QueryCheck): Promise<QueryOutcome> {
   const q = findQuery(pupilModel, c.query)
@@ -52,7 +97,7 @@ export async function checkQuery(pupilModel: DatabaseModel, c: QueryCheck): Prom
 
   let cq: CompiledQuery
   try {
-    cq = compileQuery(q, { ...c.referenceModel, queries: pupilModel.queries })
+    cq = compileQuery(q, compileModel(c, pupilModel.queries))
   } catch (e) {
     // A table the task's database doesn't have may just be named differently in the pupil's design.
     const missing = e instanceof AccessError ? MISSING_SOURCE.exec(e.message) : null
@@ -63,19 +108,8 @@ export async function checkQuery(pupilModel: DatabaseModel, c: QueryCheck): Prom
   }
 
   // A name that doesn't resolve becomes a parameter; one the task doesn't answer is an unknown field.
-  const runs = c.parameterRuns ?? [{ pupil: {}, reference: [] }]
-  const answers = (r: (typeof runs)[number]) => new Set(Object.keys(r.pupil).map((k) => k.toLowerCase()))
-  const answered = new Set((c.parameterRuns ?? []).flatMap((r) => [...answers(r)]))
-  const unknown = cq.params.find((p) => !answered.has(p.toLowerCase()))
-  if (unknown !== undefined) {
-    return unsure(`Your query uses [${unknown}], but the table has no field with that name. Check your table design matches the task.`)
-  }
-  // Every run must answer every prompt; a missing answer would silently bind Null.
-  for (const run of runs) {
-    const given = answers(run)
-    const unanswered = cq.params.find((p) => !given.has(p.toLowerCase()))
-    if (unanswered !== undefined) return unsure(`Couldn't check this query: the task gives no answer for [${unanswered}] in one of its runs.`)
-  }
+  const problem = promptProblem(cq, c)
+  if (problem !== null) return unsure(problem)
 
   const datasets: [Dataset, boolean][] = [
     [c.visible, true],
@@ -88,28 +122,25 @@ export async function checkQuery(pupilModel: DatabaseModel, c: QueryCheck): Prom
     } catch (e) {
       return unsure(`Couldn't check this query: ${errorText(e)}`)
     }
+    let outcome: DatabaseComparison
     try {
-      for (const run of runs) {
-        let ref: ResultSet
-        try {
-          ref = db.exec(c.referenceSql, run.reference)
-        } catch (e) {
-          return unsure(`Couldn't check this query: ${errorText(e)}`)
-        }
-        let mine: ResultSet
-        try {
-          mine = runQuery(db, cq, run.pupil)
-        } catch (e) {
-          return fromError(e)
-        }
-        const result = compareResults(mine, ref, c)
-        if (result.equal) continue
-        if (result.reason === 'unsure') return unsure(result.detail)
-        if (visible) return fail(result.detail, detectMisconceptionsHook(q, c))
-        return fail(WORKS_ONLY_ON_VISIBLE, [{ id: 'works-only-on-visible-data', message: WORKS_ONLY_ON_VISIBLE }])
-      }
+      outcome = compareOnDatabase(db, cq, c)
     } finally {
       db.close()
+    }
+    switch (outcome.kind) {
+      case 'equal':
+        continue
+      case 'referenceError':
+        return unsure(`Couldn't check this query: ${errorText(outcome.error)}`)
+      case 'queryError':
+        return fromError(outcome.error)
+      case 'differs': {
+        const { result } = outcome
+        if (result.reason === 'unsure') return unsure(result.detail)
+        if (visible) return fail(result.detail, await detectMisconceptions(q, c, pupilModel.queries))
+        return fail(WORKS_ONLY_ON_VISIBLE, [{ id: 'works-only-on-visible-data', message: WORKS_ONLY_ON_VISIBLE }])
+      }
     }
   }
   return pass(`${q.name} gives the right answer.`)
