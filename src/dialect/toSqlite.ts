@@ -48,13 +48,14 @@ const FUNCTIONS = new Map<string, [string, number, number]>([
 const sqlString = (s: string) => `'${s.replace(/'/g, "''")}'`
 
 class Emitter {
-  readonly params: string[] = []
+  readonly params: string[]
   private readonly scope: Scope
   private readonly subject?: { sql: string; type: ValueType }
 
-  constructor(scope: Scope, subject?: { sql: string; type: ValueType }) {
+  constructor(scope: Scope, subject: { sql: string; type: ValueType } | undefined, params: string[]) {
     this.scope = scope
     this.subject = subject
+    this.params = params
   }
 
   /** The field type of a subject or resolvable ref, else null (no type check). */
@@ -186,9 +187,18 @@ class Emitter {
   }
 }
 
-/** Emits SQLite SQL; `subject.sql` is inserted verbatim wherever the criteria subject appears. */
-export function emitSqlite(e: Expr, scope: Scope, subject?: { sql: string; type: ValueType }): EmitResult {
-  const emitter = new Emitter(scope, subject)
+/**
+ * Emits SQLite SQL; `subject.sql` is inserted verbatim wherever the criteria subject appears.
+ * `registry`, when given, is a shared prompt list that this call appends to, so several
+ * expressions can share one `?N` numbering; `params` is then that same list.
+ */
+export function emitSqlite(
+  e: Expr,
+  scope: Scope,
+  subject?: { sql: string; type: ValueType },
+  registry?: string[],
+): EmitResult {
+  const emitter = new Emitter(scope, subject, registry ?? [])
   const sql = emitter.emit(e)
   return { sql, params: emitter.params }
 }
