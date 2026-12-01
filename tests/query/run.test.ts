@@ -274,3 +274,48 @@ test('a date plus a number is a date that many days later', () => {
     [2, '2019-07-15'],
   ])
 })
+
+const isoDaysAgo = (n: number) => {
+  const d = new Date()
+  d.setDate(d.getDate() - n)
+  const p = (x: number) => String(x).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} 00:00:00`
+}
+
+async function loansDb() {
+  const loan = (LoanID: number, ago: number) => ({
+    LoanID,
+    BookID: 1,
+    MemberID: 1,
+    LoanDate: isoDaysAgo(ago),
+    DueDate: isoDaysAgo(ago - 14),
+    Returned: false,
+  })
+  return AccessDb.create(libraryModel, {
+    tblBooks: visibleData.tblBooks.slice(0, 1),
+    tblMembers: visibleData.tblMembers.slice(0, 1),
+    tblLoans: [loan(1, 3), loan(2, 30)],
+  })
+}
+const loansByAge = query(['tblLoans'], [col('tblLoans', 'LoanID'), col('tblLoans', 'LoanDate', { criteria: ['>Date()-[Days]'] })])
+
+test('Days parameter filters loans by age', async () => {
+  const own = await loansDb()
+  try {
+    const r = runQuery(own, compileQuery(loansByAge, libraryModel), { Days: '7' })
+    expect(r.rows.map((x) => x[0])).toEqual([1])
+  } finally {
+    own.close()
+  }
+})
+
+test('Days of "abc" gives the Access type-mismatch error', async () => {
+  const own = await loansDb()
+  try {
+    expect(() => runQuery(own, compileQuery(loansByAge, libraryModel), { Days: 'abc' })).toThrow(
+      'Data type mismatch in criteria expression.',
+    )
+  } finally {
+    own.close()
+  }
+})

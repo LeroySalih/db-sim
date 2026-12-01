@@ -110,3 +110,21 @@ test('an alias before a bracketed expression is still an alias', () => {
   const cq = compileQuery(query(['tblBooks'], [{ field: 'Double: [Price]*2', show: true, criteria: [] }]), libraryModel)
   expect(cq.columnNames).toEqual(['Double'])
 })
+
+test('date minus a prompt types the prompt as Number', () => {
+  const cq = compileQuery(
+    query(['tblLoans'], [col('tblLoans', 'LoanID'), col('tblLoans', 'LoanDate', { criteria: ['>Date()-[Days]'] })]),
+    libraryModel,
+  )
+  expect(cq.params).toEqual(['Days'])
+  expect(cq.paramTypes).toEqual(['Number'])
+})
+
+test('a prompt compared directly with a date stays DateTime', () => {
+  const cq = compileQuery(
+    query(['tblLoans'], [col('tblLoans', 'LoanID'), col('tblLoans', 'LoanDate', { criteria: ['>[Since]'] })]),
+    libraryModel,
+  )
+  expect(cq.params).toEqual(['Since'])
+  expect(cq.paramTypes).toEqual(['DateTime'])
+})

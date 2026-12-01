@@ -1,0 +1,73 @@
+/* Theme variables shared by every screen: neutral Access-like greys and blues. */
+:root {
+  --font-sans: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --font-mono: ui-monospace, Consolas, 'Courier New', monospace;
+  --font-size: 13px;
+
+  --text: #1f2933;
+  --text-muted: #5b6770;
+  --bg: #ffffff;
+  --bg-panel: #f3f3f3;
+  --bg-ribbon: #e9ecef;
+  --bg-nav: #f7f8fa;
+  --bg-hover: #dde6f2;
+  --bg-selected: #cfe0f5;
+  --bg-header: #e6e6e6;
+  --bg-grid-alt: #f9fafb;
+
+  --accent: #2b579a;
+  --accent-contrast: #ffffff;
+  --accent-soft: #e1ebf7;
+
+  --border: #c4c9ce;
+  --border-strong: #8a9299;
+  --border-width: 1px;
+  --radius: 2px;
+
+  --danger: #b3261e;
+  --danger-bg: #fdecea;
+  --success: #1e7a3c;
+  --success-bg: #e6f4ea;
+
+  --focus-ring: 2px solid #1a73e8;
+  --focus-offset: 1px;
+
+  font: var(--font-size) / 1.4 var(--font-sans);
+  color: var(--text);
+  background: var(--bg);
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e4e7ea;
+    --text-muted: #a3adb5;
+    --bg: #1e2124;
+    --bg-panel: #2a2e32;
+    --bg-ribbon: #30353a;
+    --bg-nav: #25292d;
+    --bg-hover: #38424d;
+    --bg-selected: #2f4b6e;
+    --bg-header: #353b41;
+    --bg-grid-alt: #23272b;
+
+    --accent: #6fa0e0;
+    --accent-contrast: #101418;
+    --accent-soft: #28384c;
+
+    --border: #444b52;
+    --border-strong: #6b747c;
+
+    --danger: #f2877f;
+    --danger-bg: #3d2523;
+    --success: #6fcf8e;
+    --success-bg: #213a2a;
+
+    --focus-ring: 2px solid #8ab4f8;
+  }
+}
+
+:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}

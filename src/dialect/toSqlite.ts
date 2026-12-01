@@ -22,6 +22,8 @@ export interface EmitResult {
   sql: string
   /** Parameter prompt texts in order of first use; `?N` in `sql` binds `params[N-1]`. */
   params: string[]
+  /** Lower-cased prompts used as the day count in date ± n; they take a number, not a date. */
+  numericParams: string[]
 }
 
 const MISMATCH = 'Data type mismatch in criteria expression.'
@@ -49,6 +51,7 @@ const sqlString = (s: string) => `'${s.replace(/'/g, "''")}'`
 
 class Emitter {
   readonly params: string[]
+  readonly numericParams = new Set<string>()
   private readonly scope: Scope
   private readonly subject?: { sql: string; type: ValueType }
 
@@ -84,6 +87,16 @@ class Emitter {
   /** Emits both sides of a comparison, type-checking each against the other. */
   private pair(l: Expr, r: Expr): [string, string] {
     return [this.operand(l, this.typeOf(r)), this.operand(r, this.typeOf(l))]
+  }
+
+  /** True when `e` is a name that resolves to no field, i.e. a [Prompt]. */
+  private isPrompt(e: Expr): boolean {
+    return e.k === 'ref' && this.scope.resolve(e) === null
+  }
+
+  /** Whether the right operand of `+`/`-` is a date; a prompt after a date is a day count. */
+  private rightIsDate(l: Expr, r: Expr): boolean {
+    return !(this.isPrompt(r) && this.isDate(l)) && this.isDate(r)
   }
 
   private parameter(ref: { table?: string; name: string }): string {
@@ -123,6 +136,10 @@ class Emitter {
         const l = this.emit(e.l)
         const r = this.emit(e.r)
         if (e.op === '+' || e.op === '-') {
+          if (this.isPrompt(e.r) && this.isDate(e.l)) {
+            const ref = e.r as Extract<Expr, { k: 'ref' }>
+            this.numericParams.add((ref.table ? `${ref.table}.${ref.name}` : ref.name).toLowerCase())
+          }
           const dated = this.dateArithmetic(e.op, e.l, l, e.r, r)
           if (dated !== null) return dated
         }
@@ -177,8 +194,8 @@ class Emitter {
       case 'call':
         return ['date', 'now'].includes(e.name.toLowerCase())
       case 'bin':
-        if (e.op === '+') return this.isDate(e.l) || this.isDate(e.r)
-        if (e.op === '-') return this.isDate(e.l) && !this.isDate(e.r)
+        if (e.op === '+') return this.isDate(e.l) || this.rightIsDate(e.l, e.r)
+        if (e.op === '-') return this.isDate(e.l) && !this.rightIsDate(e.l, e.r)
         return false
       default:
         return false
@@ -191,7 +208,7 @@ class Emitter {
    */
   private dateArithmetic(op: '+' | '-', le: Expr, l: string, re: Expr, r: string): string | null {
     const ld = this.isDate(le)
-    const rd = this.isDate(re)
+    const rd = this.rightIsDate(le, re)
     if (!ld && !rd) return null
     if (op === '-' && ld && rd) return `(julianday(${l}) - julianday(${r}))`
     if (op === '-' && ld) return `ACC_DATEADD(${l}, -(${r}))`
@@ -245,5 +262,5 @@ export function emitSqlite(
 ): EmitResult {
   const emitter = new Emitter(scope, subject, registry ?? [])
   const sql = emitter.emit(e)
-  return { sql, params: emitter.params }
+  return { sql, params: emitter.params, numericParams: [...emitter.numericParams] }
 }

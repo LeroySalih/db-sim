@@ -1,32 +1,14 @@
-# React + TypeScript + Vite
+# Database Practice
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A standalone website for iGCSE ICT revision. It simulates the parts of a desktop
+database program that the course examines: designing tables, setting field types and
+validation, building relationships, and writing queries with a design grid or SQL.
 
-Currently, two official plugins are available:
+Everything runs in the browser. A small SQL engine (sql.js) stores the tables, and a
+dialect layer translates Access-style criteria and expressions into SQL. Tasks are
+checked against the learner's database structure and query results.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Commands
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+- `npm run dev` starts the development server.
+- `npm test` runs the test suite.

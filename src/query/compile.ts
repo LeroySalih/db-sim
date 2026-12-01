@@ -156,8 +156,10 @@ function build(q: QueryDef, ctx: Context): Built {
   /** Emits through the shared registry, recording the type of any new parameters. */
   const emit = (e: Expr, subject?: { sql: string; type: ValueType }, paramType: ValueType | null = 'Calculated') => {
     const before = ctx.registry.length
-    const { sql } = emitSqlite(e, scope, subject, ctx.registry)
-    for (let i = before; i < ctx.registry.length; i++) ctx.paramTypes.push(paramType)
+    const { sql, numericParams } = emitSqlite(e, scope, subject, ctx.registry)
+    for (let i = before; i < ctx.registry.length; i++) {
+      ctx.paramTypes.push(numericParams.includes(ctx.registry[i].toLowerCase()) ? 'Number' : paramType)
+    }
     return sql
   }
 
