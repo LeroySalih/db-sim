@@ -115,9 +115,8 @@ function compareRows(rows: CellValue[][], ref: ResultSet, o: CompareOptions): Co
     const sameKeys = rows.every((row, i) => keys.every((k) => valuesEqual(row[k], ref.rows[i][k])))
     return sameKeys ? { equal: true } : wrongOrder
   }
-  // Without sort keys a tie can't be told apart from a wrong sort, so only report rows that are all different.
-  const tie = ref.rows.some((r, i) => ref.rows.some((s, j) => j > i && rowsEqual(r, s)))
-  return tie ? { equal: false, reason: 'unsure', detail: ORDER_UNSURE } : wrongOrder
+  // Without sort keys a tie can't be told apart from a wrong sort.
+  return { equal: false, reason: 'unsure', detail: ORDER_UNSURE }
 }
 
 export function compareResults(pupil: ResultSet, ref: ResultSet, o: CompareOptions): CompareResult {

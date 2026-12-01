@@ -131,8 +131,12 @@ test('saved queries can be used as sources', async () => {
 
 test('right rows in the wrong order fail with the order message', async () => {
   const q = query('qryCheap', ['tblBooks'], [col('tblBooks', 'Title', { sort: 'desc' }), col('tblBooks', 'Price', { show: false, criteria: ['<10'] })])
-  const r = await one(check({ referenceSql: 'SELECT Title FROM tblBooks WHERE Price < 10 ORDER BY Title', orderMatters: true }), pupilWith(q))
+  const ref: Partial<QueryCheck> = { referenceSql: 'SELECT Title FROM tblBooks WHERE Price < 10 ORDER BY Title', orderMatters: true }
+  const c = check(ref)
+  const r = await one(check({ ...ref, sortKeys: ['Title'] }), pupilWith(q))
   expect(r).toMatchObject({ status: 'fail', message: 'Your rows are right but in the wrong order. Check the Sort row.' })
+  // Without sort keys a tie can't be told from a wrong sort.
+  expect(await one(c, pupilWith(q))).toMatchObject({ status: 'unsure', message: "Couldn't check the row order for this query." })
 })
 
 test('ties on the sort keys pass in any order', async () => {

@@ -28,7 +28,7 @@ test('multiset compare ignores order unless required', () => {
   const a = rs(['N'], [[1], [2], [2]])
   const b = rs(['N'], [[2], [1], [2]])
   expect(compareResults(a, b, loose)).toEqual({ equal: true })
-  expect(compareResults(rs(['N'], [[2], [1], [3]]), rs(['N'], [[1], [2], [3]]), { orderMatters: true, columnOrderMatters: false })).toEqual({
+  expect(compareResults(rs(['N'], [[2], [1], [3]]), rs(['N'], [[1], [2], [3]]), { orderMatters: true, columnOrderMatters: false, sortKeys: ['N'] })).toEqual({
     equal: false,
     reason: 'order',
     detail: 'Your rows are right but in the wrong order. Check the Sort row.',
@@ -115,11 +115,11 @@ test('a wrong sort still fails with sort keys', () => {
   expect(compareResults(wrong, ref, ordered(['Nope']))).toMatchObject({ equal: false, reason: 'unsure' })
 })
 
-test('without sort keys, duplicate rows make a wrong order unsure', () => {
-  const ref = rs(['N'], [[1], [2], [2]])
-  expect(compareResults(rs(['N'], [[2], [1], [2]]), ref, ordered())).toEqual({
-    equal: false,
-    reason: 'unsure',
-    detail: "Couldn't check the row order for this query.",
-  })
+test('without sort keys, a different row order is always unsure', () => {
+  const unsureOrder = { equal: false, reason: 'unsure', detail: "Couldn't check the row order for this query." }
+  // Distinct rows: could still be a legitimate tie on an unknown sort column.
+  expect(compareResults(rs(['N'], [[2], [1], [3]]), rs(['N'], [[1], [2], [3]]), ordered())).toEqual(unsureOrder)
+  expect(compareResults(rs(['N'], [[2], [1], [2]]), rs(['N'], [[1], [2], [2]]), ordered())).toEqual(unsureOrder)
+  // The same order still passes.
+  expect(compareResults(rs(['N'], [[1], [2]]), rs(['N'], [[1], [2]]), ordered())).toEqual({ equal: true })
 })
