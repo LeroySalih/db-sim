@@ -2,6 +2,7 @@
 // ACC_* UDFs registered by the engine; unresolved names become parameters.
 
 import type { Expr } from './ast'
+import { emitAccessSql } from './toAccessSql'
 import { parseUkDate } from '../model/dates'
 import type { DataType } from '../model/types'
 
@@ -26,6 +27,8 @@ export interface EmitResult {
 const MISMATCH = 'Data type mismatch in criteria expression.'
 const NUMERIC: ReadonlySet<ValueType> = new Set(['Number', 'Currency', 'AutoNumber'])
 const COMPARISON = new Set(['=', '<>', '<', '>', '<=', '>='])
+const DECIMAL = /^-?\d+(\.\d+)?$/
+const NOCASE = 'COLLATE NOCASE'
 
 /** Access function name (lower case) → [UDF, min args, max args]. */
 const FUNCTIONS = new Map<string, [string, number, number]>([
@@ -66,9 +69,8 @@ class Emitter {
     if (value.k !== 'str' || type === null) return this.emit(value)
     if (NUMERIC.has(type)) {
       const t = value.v.trim()
-      const n = Number(t)
-      if (t === '' || !Number.isFinite(n)) throw new AccessError(MISMATCH)
-      return String(n)
+      if (!DECIMAL.test(t)) throw new AccessError(MISMATCH)
+      return String(Number(t))
     }
     if (type === 'DateTime') {
       const iso = parseUkDate(value.v)
@@ -107,67 +109,79 @@ class Emitter {
       case 'subject':
         if (!this.subject) throw new Error('Criteria subject used but no subject was given')
         return this.subject.sql
+      // Boolean-valued nodes are negated so True is -1, as Access (and stored Yes/No) uses;
+      // -(NULL) stays NULL, so three-valued logic is preserved and WHERE treats -1 as true.
+      // Text compares case-insensitively everywhere via COLLATE NOCASE on the left operand.
       case 'unary':
-        return e.op === 'Not' ? `(NOT ${this.emit(e.e)})` : `(-${this.emit(e.e)})`
+        return e.op === 'Not' ? `-(NOT ${this.emit(e.e)})` : `(-${this.emit(e.e)})`
       case 'bin': {
         if (COMPARISON.has(e.op)) {
           const [l, r] = this.pair(e.l, e.r)
-          return `(${l} ${e.op} ${r})`
+          return `-(${l} ${NOCASE} ${e.op} ${r})`
         }
         const l = this.emit(e.l)
         const r = this.emit(e.r)
         switch (e.op) {
           case '&':
-            return `(COALESCE(${l}, '') || COALESCE(${r}, ''))`
+            return this.concat(e.l, l, e.r, r)
           case '/':
             return `(${l} * 1.0 / ${r})` // Access / is never integer division
           case 'And':
-            return `(${l} AND ${r})`
+            return `-(${l} AND ${r})`
           case 'Or':
-            return `(${l} OR ${r})`
+            return `-(${l} OR ${r})`
           default:
             return `(${l} ${e.op} ${r})`
         }
       }
       case 'like':
-        return `(${e.not ? 'NOT ' : ''}ACC_LIKE(${this.emit(e.e)}, ${this.emit(e.pattern)}))`
+        return `-(${e.not ? 'NOT ' : ''}ACC_LIKE(${this.emit(e.e)}, ${this.emit(e.pattern)}))`
       case 'between': {
         const type = this.typeOf(e.e)
         const lo = this.operand(e.lo, type)
         const hi = this.operand(e.hi, type)
-        return `(${this.emit(e.e)} ${e.not ? 'NOT ' : ''}BETWEEN ${lo} AND ${hi})`
+        return `-(${this.emit(e.e)} ${NOCASE} ${e.not ? 'NOT ' : ''}BETWEEN ${lo} AND ${hi})`
       }
       case 'in': {
         const type = this.typeOf(e.e)
         const list = e.list.map((x) => this.operand(x, type))
-        return `(${this.emit(e.e)} ${e.not ? 'NOT ' : ''}IN (${list.join(', ')}))`
+        return `-(${this.emit(e.e)} ${NOCASE} ${e.not ? 'NOT ' : ''}IN (${list.join(', ')}))`
       }
       case 'isnull':
-        return `(${this.emit(e.e)} IS ${e.not ? 'NOT ' : ''}NULL)`
+        return `-(${this.emit(e.e)} IS ${e.not ? 'NOT ' : ''}NULL)`
       case 'call':
-        return this.call(e.name, e.args)
+        return this.call(e)
     }
   }
 
-  private call(name: string, args: Expr[]): string {
+  /** Access `&`: Null only when both sides are Null; otherwise Null counts as ''. */
+  private concat(le: Expr, l: string, re: Expr, r: string): string {
+    const part = (e: Expr, sql: string) => (e.k === 'str' ? sql : `COALESCE(${sql}, '')`)
+    const joined = `${part(le, l)} || ${part(re, r)}`
+    if (le.k === 'str' || re.k === 'str') return `(${joined})`
+    return `(CASE WHEN ${l} IS NULL AND ${r} IS NULL THEN NULL ELSE ${joined} END)`
+  }
+
+  private call(e: Extract<Expr, { k: 'call' }>): string {
+    const { name, args } = e
     const lower = name.toLowerCase()
     if (lower === 'iif') {
-      this.arity(name, args, 3, 3)
+      this.arity(e, 3, 3)
       const [c, t, f] = args.map((a) => this.emit(a))
       return `(CASE WHEN ${c} THEN ${t} ELSE ${f} END)`
     }
     const fn = FUNCTIONS.get(lower)
     if (!fn) throw new AccessError(`Undefined function '${name}' in expression.`)
     const [udf, min, max] = fn
-    this.arity(name, args, min, max)
+    this.arity(e, min, max)
     const sql = args.map((a) => this.emit(a))
     if (udf === 'ACC_ROUND' && sql.length === 1) sql.push('0')
     return `${udf}(${sql.join(', ')})`
   }
 
-  private arity(name: string, args: Expr[], min: number, max: number): void {
-    if (args.length < min || args.length > max) {
-      throw new AccessError(`Wrong number of arguments used with function '${name}' in query expression.`)
+  private arity(e: Extract<Expr, { k: 'call' }>, min: number, max: number): void {
+    if (e.args.length < min || e.args.length > max) {
+      throw new AccessError(`Wrong number of arguments used with function in query expression '${emitAccessSql(e)}'.`)
     }
   }
 }

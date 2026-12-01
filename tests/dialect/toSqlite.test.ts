@@ -145,3 +145,65 @@ describe('emitSqlite against the library database', () => {
     expect(JSON.stringify(e)).toBe(before)
   })
 })
+
+describe('emitSqlite review fixes', () => {
+  const select = (table: string, text: string) => emitSqlite(parseExpression(text), scopeFor(table)).sql
+
+  test('text compares case-insensitively on expressions, not just columns', () => {
+    expect(countWhere('tblBooks', 'UCase([Genre]) = "mystery"')).toBe(3)
+    expect(countWhere('tblBooks', 'Left([Title],3) = "the"')).toBe(3)
+    expect(countWhere('tblMembers', '[FirstName] & " " & [Surname] = "BEN SMITH"')).toBe(1)
+    expect(countWhere('tblBooks', 'IIf([Price]>10,"High","Low") = "high"')).toBe(4)
+    expect(countWhere('tblBooks', 'UCase([Genre]) Between "m" And "n"')).toBe(3)
+    expect(countWhere('tblBooks', 'UCase([Genre]) In ("mystery","travel")')).toBe(4)
+    expect(countWhere('tblBooks', 'UCase([Genre]) Not In ("mystery","travel")')).toBe(6)
+    const calc = { sql: select('tblMembers', 'UCase([Surname])'), type: 'Calculated' as const }
+    const r = emitSqlite(parseCriteria('"smith"'), scopeFor('tblMembers'), calc)
+    expect(db.exec(`select count(*) from "tblMembers" where ${r.sql}`).rows[0][0]).toBe(1)
+  })
+
+  test('boolean results are -1/0 and match True/Yes', () => {
+    expect(countWhere('tblBooks', '([Price]>10) = True')).toBe(4)
+    expect(countWhere('tblBooks', '([Price]>10) = Yes')).toBe(4)
+    expect(countWhere('tblBooks', '([Price]>10) = False')).toBe(6)
+    expect(countWhere('tblBooks', '(Not [Price]>10) = True')).toBe(6)
+    expect(countWhere('tblBooks', '([Genre] Like "M*") = True')).toBe(3)
+    expect(countWhere('tblBooks', '([Price] Between 7 And 9) = True')).toBe(3)
+    expect(countWhere('tblBooks', '([Genre] In ("Mystery")) = True')).toBe(3)
+    expect(countWhere('tblMembers', '([Email] Is Null) = True')).toBe(1)
+    expect(countWhere('tblBooks', '([Price]>10 And [InStock]) = True')).toBe(3)
+    expect(countWhere('tblBooks', '([Price]>10 Or [InStock]) = True')).toBe(8)
+    expect(countWhere('tblBooks', '[InStock] = ([Price] < 10)')).toBe(5)
+    const calc = { sql: select('tblBooks', '[Price]>10'), type: 'Calculated' as const }
+    const r = emitSqlite(parseCriteria('True'), scopeFor('tblBooks'), calc)
+    expect(db.exec(`select count(*) from "tblBooks" where ${r.sql}`).rows[0][0]).toBe(4)
+    expect(db.exec(`select ${select('tblBooks', '[Price]>10')} from "tblBooks" where "BookID" in (1, 3) order by "BookID"`).rows).toEqual([[0], [-1]])
+  })
+
+  test('Null keeps three-valued logic', () => {
+    const sql = ['Null > 1', 'Not (Null > 1)', 'Null And True', 'Null Or True', 'Null And False'].map((t) => select('tblBooks', t))
+    expect(db.exec(`select ${sql.join(', ')}`).rows).toEqual([[null, null, null, -1, 0]])
+    expect(countWhere('tblMembers', 'Not ([Email] Like "*school*")')).toBe(0)
+  })
+
+  test('& is Null only when both sides are Null', () => {
+    const sql = ['Null & Null', '"a" & Null', 'Null & "b"'].map((t) => select('tblBooks', t))
+    expect(db.exec(`select ${sql.join(', ')}`).rows).toEqual([[null, 'a', 'b']])
+    expect(db.exec(`select ${select('tblMembers', '[Email] & [Email]')} from "tblMembers" where "MemberID" = 4`).rows).toEqual([[null]])
+    expect(db.exec(`select ${select('tblMembers', '[Email] & [FirstName]')} from "tblMembers" where "MemberID" = 4`).rows).toEqual([['Priya']])
+  })
+
+  test('numeric strings must be plain decimals', () => {
+    for (const bad of ['"0x10"', '"1e3"', '"Infinity"', '""', '"5."']) {
+      expect(() => emitCriteria(bad, priceSubject)).toThrow('Data type mismatch in criteria expression.')
+    }
+    expect(countCriteria('tblBooks', 'Price', '" 12 "')).toBe(1)
+    expect(countCriteria('tblBooks', 'Price', '>"-2.5"')).toBe(10)
+  })
+
+  test('wrong number of arguments', () => {
+    expect(() => emit('Left([Title])')).toThrow("Wrong number of arguments used with function in query expression 'Left(Title)'.")
+    expect(() => emit('iif([Price]>1,2)')).toThrow("Wrong number of arguments used with function in query expression 'IIf(Price>1,2)'.")
+    expect(() => emit('Date(1)')).toThrow(AccessError)
+  })
+})
