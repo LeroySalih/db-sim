@@ -118,6 +118,26 @@ test('validationRule fails when a value that should be rejected is accepted', as
   expect(r.message).toContain('Year')
 })
 
+test('bare words joined by Or in a text rule are quoted, as Access does', async () => {
+  const r = await one(
+    { id: 'v', kind: 'validationRule', table: 'tblBooks', field: 'Genre', shouldPass: ['Fantasy', 'horror'], shouldFail: ['Travel'] },
+    pupil(withField('tblBooks', 'Genre', { validationRule: 'Fantasy Or Horror' })),
+  )
+  expect(r.status).toBe('pass')
+})
+
+test('a validation rule that cannot be evaluated is unsure, not fail', async () => {
+  const yearCheck = { id: 'v', kind: 'validationRule', table: 'tblMembers', field: 'Year', shouldPass: ['1'], shouldFail: ['0'] } as const
+  const param = await one(yearCheck, pupil(withField('tblMembers', 'Year', { validationRule: '>[Cost]' })))
+  expect(param).toMatchObject({
+    status: 'unsure',
+    message: 'Couldn\'t check this rule: it uses [Cost], which Access can\'t work out. Check any text values are in "quotation marks".',
+  })
+  const syntax = await one(yearCheck, pupil(withField('tblMembers', 'Year', { validationRule: '>>0' })))
+  expect(syntax.status).toBe('unsure')
+  expect(syntax.message).toMatch(/^Couldn't check this rule: /)
+})
+
 // record
 
 test('record passes when one row matches, comparing text case-insensitively', async () => {

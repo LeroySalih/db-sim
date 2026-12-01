@@ -57,17 +57,29 @@ function convert(field: Field, text: string): CellValue | undefined {
   }
 }
 
-/** True/false for the rule result; a rule that cannot be evaluated fails. */
-function passesRule(db: AccessDb, field: Field, rule: string, value: CellValue): boolean {
+type RuleResult = { ok: true; passes: boolean } | { ok: false; reason: string }
+
+/** Evaluates a field's validation rule for one value, or says why it can't be evaluated. */
+function evaluateRule(db: AccessDb, field: Field, rule: string, value: CellValue): RuleResult {
   try {
     const expr = parseCriteria(autocorrectCriteria(rule, field.type))
-    const { sql, params } = emitSqlite(expr, NO_REFS, { sql: '$subject', type: field.type })
-    if (params.length > 0) return false
-    const result = db.exec(`SELECT (${sql})`, { $subject: toStorage(field, value) }).rows[0]?.[0]
-    return result === null || Number(result) !== 0
-  } catch {
-    return false
+    const emitted = emitSqlite(expr, NO_REFS, { sql: '$subject', type: field.type })
+    if (emitted.params.length > 0) {
+      return { ok: false, reason: `it uses [${emitted.params[0]}], which Access can't work out. Check any text values are in "quotation marks".` }
+    }
+    const result = db.exec(`SELECT (${emitted.sql})`, { $subject: toStorage(field, value) }).rows[0]?.[0]
+    return { ok: true, passes: result === null || Number(result) !== 0 }
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : String(e) }
   }
+}
+
+/** Why the field's validation rule can't be evaluated at all (tried on a Null value), or null. */
+export function validationRuleProblem(db: AccessDb, field: Field): string | null {
+  const rule = field.validationRule?.trim()
+  if (!rule) return null
+  const r = evaluateRule(db, field, rule, null)
+  return r.ok ? null : r.reason
 }
 
 export function validateValue(db: AccessDb, field: Field, input: string): ValueResult {
@@ -89,7 +101,9 @@ export function validateValue(db: AccessDb, field: Field, input: string): ValueR
   }
 
   const rule = field.validationRule?.trim()
-  if (rule && !passesRule(db, field, rule, value)) {
+  // A rule that can't be evaluated rejects every value, as an invalid rule would in Access.
+  const verdict = rule ? evaluateRule(db, field, rule, value) : null
+  if (rule && verdict && !(verdict.ok && verdict.passes)) {
     return invalid(
       field.validationText ||
         `One or more values are prohibited by the validation rule '${rule}' set for '${field.name}'. Enter a value that the expression for this field can accept.`,

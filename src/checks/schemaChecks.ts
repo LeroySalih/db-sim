@@ -5,7 +5,7 @@ import type { AccessDb } from '../engine/database'
 import { parseUkDate } from '../model/dates'
 import { fromStorage } from '../model/storage'
 import type { CellValue, DataType, DatabaseModel, Field, Table } from '../model/types'
-import { validateValue } from '../validation/value'
+import { validateValue, validationRuleProblem } from '../validation/value'
 import type { Check, CheckStatus } from './types'
 
 export interface Outcome {
@@ -141,6 +141,9 @@ export function checkValidationRule(model: DatabaseModel, db: AccessDb, c: Check
   if (!f) return noField(t, c.field)
   const where = `${f.name} in ${t.name}`
   const rule = f.validationRule?.trim()
+  // A rule the simulator can't evaluate may still be valid Access; don't blame the pupil.
+  const problem = validationRuleProblem(db, f)
+  if (problem !== null) return unsure(`Couldn't check this rule: ${problem}`)
   const problems: string[] = []
   for (const input of c.shouldPass) {
     if (!validateValue(db, f, input).ok) problems.push(`${where} rejects ${input}, which should be allowed.`)
