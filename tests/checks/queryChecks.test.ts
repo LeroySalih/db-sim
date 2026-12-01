@@ -182,6 +182,22 @@ test('a run that does not answer a prompt gives unsure', async () => {
   expect(await one(c, pupilWith(q))).toMatchObject({ status: 'unsure' })
 })
 
+test('a reference written to the authoring contract matches the compiled pupil query', async () => {
+  // Calculated Yes/No, Access rounding and a date criterion, end to end on both datasets.
+  const q = query('qryRecent', ['tblBooks'], [
+    col('tblBooks', 'Title'),
+    { field: 'Expensive: [Price]>10', show: true, criteria: [] },
+    { field: 'WithVAT: Round([Price]*1.2,1)', show: true, criteria: [] },
+    col('tblBooks', 'Published', { show: false, criteria: ['>=#01/01/2018#'] }),
+  ])
+  const c = check({
+    query: 'qryRecent',
+    referenceSql:
+      "SELECT Title, -(Price > 10) AS Expensive, ACC_ROUND(Price * 1.2, 1) AS WithVAT FROM tblBooks WHERE Published >= '2018-01-01'",
+  })
+  expect(await one(c, pupilWith(q))).toMatchObject({ status: 'pass' })
+})
+
 // queryStructure
 
 const structure = (extra: Partial<Extract<Check, { kind: 'queryStructure' }>>): Check => ({
