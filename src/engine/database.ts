@@ -12,6 +12,9 @@ export interface ResultSet {
   rows: CellValue[][]
 }
 
+export type SqlValue = string | number | null
+export type SqlParams = SqlValue[] | Record<string, SqlValue>
+
 export type SqlErrorCode = 'constraint_fk' | 'constraint_unique' | 'constraint_notnull' | 'syntax' | 'other'
 
 export class SqlError extends Error {
@@ -86,8 +89,8 @@ export class AccessDb {
     return adb
   }
 
-  /** Runs one statement and returns raw storage values. */
-  exec(sql: string, params: (string | number | null)[] = []): ResultSet {
+  /** Runs one statement and returns raw storage values; `params` are positional or named (`{ $name: v }`). */
+  exec(sql: string, params: SqlParams = []): ResultSet {
     try {
       const stmt = this.db.prepare(sql)
       try {

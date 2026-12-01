@@ -76,3 +76,8 @@ test('tables are created in FK order regardless of model order', async () => {
   expect(db2.exec('select count(*) from "tblLoans"').rows).toEqual([[10]])
   db2.close()
 })
+
+test('exec binds named parameters from an object', () => {
+  const r = db.exec('select "Title" from "tblBooks" where "BookID" = $id', { $id: 2 })
+  expect(r.rows).toEqual([['Stars Over Leeds']])
+})
