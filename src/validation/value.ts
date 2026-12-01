@@ -1,5 +1,5 @@
 // Validates a value typed into a datasheet cell the way Access does: Required,
-// type conversion, field size, input mask, then the field's validation rule.
+// type conversion, input mask, field size, then the field's validation rule.
 
 import { autocorrectCriteria } from '../dialect/autocorrect'
 import { parseCriteria } from '../dialect/parser'
@@ -91,13 +91,14 @@ export function validateValue(db: AccessDb, field: Field, input: string): ValueR
   if (value === undefined) return invalid()
 
   if (typeof value === 'string' && (field.type === 'ShortText' || field.type === 'LongText')) {
-    const size = field.type === 'ShortText' ? (typeof field.fieldSize === 'number' ? field.fieldSize : 255) : undefined
-    if (size !== undefined && value.length > size) return invalid()
     if (field.inputMask) {
       const m = matchInputMask(field.inputMask, value)
       if (!m.ok) return invalid(`The value you entered isn't appropriate for the input mask '${field.inputMask}' specified for this field.`)
       value = m.stored
     }
+    // Field size limits what is stored, so it is checked after the mask drops its literals.
+    const size = field.type === 'ShortText' ? (typeof field.fieldSize === 'number' ? field.fieldSize : 255) : undefined
+    if (size !== undefined && value.length > size) return invalid()
   }
 
   const rule = field.validationRule?.trim()

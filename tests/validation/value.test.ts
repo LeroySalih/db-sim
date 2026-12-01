@@ -100,3 +100,10 @@ test('input mask', () => {
     message: "The value you entered isn't appropriate for the input mask '>L<??????' specified for this field.",
   })
 })
+
+test('field size is checked on the stored value, after the input mask strips its literals', () => {
+  const f: Field = { name: 'Code', type: 'ShortText', fieldSize: 4, inputMask: '00/00' }
+  expect(validateValue(db, f, '12/34')).toEqual({ ok: true, value: '1234' })
+  const tooBig: Field = { ...f, inputMask: '00/00;0' } // literals stored: 5 characters
+  expect(validateValue(db, tooBig, '12/34')).toEqual({ ok: false, message: INVALID })
+})
