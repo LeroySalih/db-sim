@@ -36,6 +36,15 @@ function fromError(e: unknown): QueryOutcome {
   return unsure(`Couldn't check this query: ${errorText(e)}`)
 }
 
+/** Misconceptions for a query already known to be wrong; a detection bug gives none, never an error. */
+async function misconceptionsOf(q: QueryDef, c: QueryCheck, pupilQueries: QueryDef[]): Promise<Misconception[]> {
+  try {
+    return await detectMisconceptions(q, c, pupilQueries)
+  } catch {
+    return []
+  }
+}
+
 export async function checkQuery(pupilModel: DatabaseModel, c: QueryCheck): Promise<QueryOutcome> {
   const q = findQuery(pupilModel, c.query)
   if (!q) return noQuery(c.query)
@@ -83,7 +92,7 @@ export async function checkQuery(pupilModel: DatabaseModel, c: QueryCheck): Prom
       case 'differs': {
         const { result } = outcome
         if (result.reason === 'unsure') return unsure(result.detail)
-        if (visible) return fail(result.detail, await detectMisconceptions(q, c, pupilModel.queries))
+        if (visible) return fail(result.detail, await misconceptionsOf(q, c, pupilModel.queries))
         return fail(WORKS_ONLY_ON_VISIBLE, [{ id: 'works-only-on-visible-data', message: WORKS_ONLY_ON_VISIBLE }])
       }
     }
