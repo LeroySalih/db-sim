@@ -122,6 +122,10 @@ class Emitter {
         }
         const l = this.emit(e.l)
         const r = this.emit(e.r)
+        if (e.op === '+' || e.op === '-') {
+          const dated = this.dateArithmetic(e.op, e.l, l, e.r, r)
+          if (dated !== null) return dated
+        }
         switch (e.op) {
           case '&':
             return this.concat(e.l, l, e.r, r)
@@ -153,6 +157,47 @@ class Emitter {
       case 'call':
         return this.call(e)
     }
+  }
+
+  /**
+   * True when `e` is a Date/Time value: a date literal, a Date/Time field or subject, Date(),
+   * Now(), a parameter compared with a Date/Time field, or a date plus or minus days.
+   */
+  private isDate(e: Expr): boolean {
+    switch (e.k) {
+      case 'date':
+        return true
+      case 'subject':
+        return this.subject?.type === 'DateTime'
+      case 'ref': {
+        const hit = this.scope.resolve(e)
+        // An unresolved name is a parameter; in a criteria cell it takes the subject's type.
+        return hit ? hit.type === 'DateTime' : this.subject?.type === 'DateTime'
+      }
+      case 'call':
+        return ['date', 'now'].includes(e.name.toLowerCase())
+      case 'bin':
+        if (e.op === '+') return this.isDate(e.l) || this.isDate(e.r)
+        if (e.op === '-') return this.isDate(e.l) && !this.isDate(e.r)
+        return false
+      default:
+        return false
+    }
+  }
+
+  /**
+   * Access date arithmetic counts in days: date ± n is a date, date − date a number of days.
+   * Returns null when neither side is a date (plain arithmetic).
+   */
+  private dateArithmetic(op: '+' | '-', le: Expr, l: string, re: Expr, r: string): string | null {
+    const ld = this.isDate(le)
+    const rd = this.isDate(re)
+    if (!ld && !rd) return null
+    if (op === '-' && ld && rd) return `(julianday(${l}) - julianday(${r}))`
+    if (op === '-' && ld) return `ACC_DATEADD(${l}, -(${r}))`
+    if (op === '+' && ld !== rd) return ld ? `ACC_DATEADD(${l}, ${r})` : `ACC_DATEADD(${r}, ${l})`
+    // Date + date and number − date are legal in Access but meaningless; don't guess.
+    throw new Error(`Can't work out ${op === '+' ? 'adding two dates' : 'taking a date away from a number'}.`)
   }
 
   /** Access `&`: Null only when both sides are Null; otherwise Null counts as ''. */

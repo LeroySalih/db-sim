@@ -82,6 +82,26 @@ const datePart = (index: 1 | 2 | 3) => (v: Sv): number | null => {
   return m ? Number(m[index]) : null
 }
 
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}):(\d{2}))?$/
+const DAY_MS = 86_400_000
+
+/**
+ * Access date + days: the ISO date `days` later (fractions are part days). The result is
+ * date-only when it falls at midnight, else a date-time. Text that isn't an ISO date throws,
+ * so the query errors instead of quietly giving a wrong answer.
+ */
+export function accDateAdd(v: Sv, days: Sv): string | null {
+  if (v === null || days === null) return null
+  const m = ISO_DATE.exec(String(v))
+  const n = Number(days)
+  if (!m || !Number.isFinite(n)) throw new Error(`Can't add ${String(days)} days to '${String(v)}'.`)
+  const [y, mo, d, h, mi, s] = m.slice(1).map((x) => Number(x ?? 0))
+  const t = new Date(Math.round((Date.UTC(y, mo - 1, d, h, mi, s) + n * DAY_MS) / 1000) * 1000)
+  const date = `${String(t.getUTCFullYear()).padStart(4, '0')}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`
+  const hh = t.getUTCHours(), mm = t.getUTCMinutes(), ss = t.getUTCSeconds()
+  return hh === 0 && mm === 0 && ss === 0 ? date : `${date} ${pad(hh)}:${pad(mm)}:${pad(ss)}`
+}
+
 const text = <T>(f: (s: string) => T) => (v: Sv): T | null => (v === null ? null : f(String(v)))
 const count = (n: Sv) => Math.max(0, Math.trunc(Number(n)))
 
@@ -92,6 +112,7 @@ export function registerAccessFunctions(db: Database): void {
   db.create_function('ACC_DAY', (v: Sv) => datePart(3)(v))
   db.create_function('ACC_DATE', () => isoDate(new Date()))
   db.create_function('ACC_NOW', () => isoDateTime(new Date()))
+  db.create_function('ACC_DATEADD', (v: Sv, n: Sv) => accDateAdd(v, n))
   db.create_function('ACC_ROUND', (x: Sv, n: Sv) => accRound(x, n))
   db.create_function('ACC_UCASE', (v: Sv) => text((s) => s.toUpperCase())(v))
   db.create_function('ACC_LCASE', (v: Sv) => text((s) => s.toLowerCase())(v))

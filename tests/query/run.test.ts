@@ -264,3 +264,13 @@ test('number parameter must be a decimal', () => {
   expect(runQuery(db, cq, { 'Min year': ' 10 ' }).rows.map((x) => x[0])).toEqual([4, 5, 7, 9])
   expect(() => runQuery(db, cq, { 'Min year': 'ten' })).toThrow('Data type mismatch in criteria expression.')
 })
+
+test('a date plus a number is a date that many days later', () => {
+  const r = run(
+    query(['tblBooks'], [col('tblBooks', 'BookID', { sort: 'asc', criteria: ['<3'] }), { field: 'Due: [Published]+14', show: true, criteria: [] }]),
+  )
+  expect(r.rows).toEqual([
+    [1, '2015-03-26'],
+    [2, '2019-07-15'],
+  ])
+})

@@ -99,6 +99,31 @@ describe('emitSqlite against the library database', () => {
     expect(db.exec(`select ${emit('5/2').sql}, ${emit('Null & "x"').sql}`).rows).toEqual([[2.5, 'x']])
   })
 
+  test('date arithmetic counts in days', () => {
+    const value = (text: string) => db.exec(`select ${emit(text).sql}`).rows[0][0]
+    expect(value('#01/02/2026#-30')).toBe('2026-01-02')
+    expect(value('#01/02/2026#+30')).toBe('2026-03-03')
+    expect(value('30+#01/02/2026#')).toBe('2026-03-03')
+    expect(value('#15/01/2026 14:30#+1')).toBe('2026-01-16 14:30:00')
+    expect(value('#10/01/2026#-#01/01/2026#')).toBe(9)
+    expect(value('Null+1')).toBeNull()
+    // Criteria: 1 Feb 2026 - 30 is 2 Jan 2026, so no visible book was published after it.
+    expect(countCriteria('tblBooks', 'Published', '>#01/02/2026#-30')).toBe(0)
+    expect(countCriteria('tblLoans', 'LoanDate', '>#20/01/2026#-10')).toBe(7) // after 10 Jan 2026
+    expect(countWhere('tblLoans', '[DueDate]-[LoanDate] = 14')).toBe(9) // LoanID 5 has a time part
+    expect(countCriteria('tblLoans', 'DueDate', '<[LoanDate]+14')).toBe(1) // LoanID 5: 29 Jan before 29 Jan 14:30
+    // A parameter compared with a date field is a date.
+    expect(countCriteria('tblLoans', 'LoanDate', '>[Start]-10', ['2026-01-20'])).toBe(7)
+  })
+
+  test('Date()-30 is thirty days before today', () => {
+    const d = new Date()
+    d.setDate(d.getDate() - 30)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const expected = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+    expect(db.exec(`select ${emit('Date()-30').sql}`).rows[0][0]).toBe(expected)
+  })
+
   test('parameter becomes ?', () => {
     const r = emitSqlite(parseCriteria('[Enter surname] Or [enter SURNAME] Or [Second]'), scopeFor('tblMembers'), subjectOf('tblMembers', 'Surname'))
     expect(r.params).toEqual(['Enter surname', 'Second'])
