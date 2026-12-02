@@ -305,6 +305,13 @@ describe('Control Source checks', () => {
     expect(ok('=[Which genre?]', 'reportHeader', ['Which genre?'])).toMatchObject({ ok: true })
   })
 
+  it('a table name before a field must be the Record Source', () => {
+    expect(ok('=Sum([tblBooks].[Price])', { groupFooter: 0 })).toEqual({ ok: true, source: '=Sum([tblBooks].[Price])' })
+    expect(ok('=[TBLBOOKS].[Title]', 'detail')).toMatchObject({ ok: true })
+    expect(ok('=[Nope].[Price]', 'detail')).toEqual({ ok: false, message: "Can't find the field 'Nope.Price' referred to in your expression." })
+    expect(ok('=Sum([tblLoans].[Price])', 'reportFooter')).toEqual({ ok: false, message: "Can't find the field 'tblLoans.Price' referred to in your expression." })
+  })
+
   it('[Page] and [Pages] only in the Page Header or Footer; totals not there', () => {
     expect(ok('="Page " & [Page] & " of " & [Pages]', 'pageFooter')).toMatchObject({ ok: true })
     expect(ok('=[Page]', 'detail')).toEqual({ ok: false, message: '[Page] and [Pages] can only be used in the Page Header or Page Footer.' })

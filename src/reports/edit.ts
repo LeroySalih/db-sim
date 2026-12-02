@@ -466,8 +466,13 @@ export function checkControlSource(text: string, ctx: SourceContext): SourceChec
       if (!page) problem = PAGE_ONLY
       return
     }
-    const qualified = e.table !== undefined ? fieldOf(`${e.table}.${e.name}`) : undefined
-    if (qualified === undefined && fieldOf(e.name) === undefined && !ctx.prompts.some((p) => lower(p) === n)) problem = UNKNOWN_FIELD(e.name)
+    if (e.table !== undefined) {
+      // [Table].[Field]: a column literally named so, or a field of the Record Source named as its own.
+      const ok = fieldOf(`${e.table}.${e.name}`) !== undefined || (lower(e.table) === lower(ctx.source) && fieldOf(e.name) !== undefined)
+      if (!ok) problem = UNKNOWN_FIELD(`${e.table}.${e.name}`)
+      return
+    }
+    if (fieldOf(e.name) === undefined && !ctx.prompts.some((p) => lower(p) === n)) problem = UNKNOWN_FIELD(e.name)
   })
   if (problem) return { ok: false, message: problem }
   // Anything else the expression engine objects to (a total inside a total, an unknown function…).

@@ -9,7 +9,15 @@
   :root:has(.doc-panel:not([hidden]) .report-preview) #root {
     margin: 0;
     padding: 0;
+    /* index.css gives body min-height: 100svh; on paper that can push out a blank last sheet. */
+    min-height: 0;
+    height: auto;
     background: #fff;
+  }
+
+  /* The focus ring of the page area would print round the first sheet. */
+  :root:has(.doc-panel:not([hidden]) .report-preview) .rp-desk {
+    outline: none !important;
   }
 
   :root:has(.doc-panel:not([hidden]) .report-preview) .shell {

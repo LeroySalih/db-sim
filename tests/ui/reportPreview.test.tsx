@@ -134,6 +134,27 @@ describe('Print Preview', () => {
     await atPage(3, 4)
   })
 
+  it('a click on a page navigation button gives the focus back to the pages (the button may now be disabled)', async () => {
+    const user = await openReport(wsWith([tall(booksReport())]))
+    await waitFor(() => expect(pages().length).toBe(4))
+    await user.click(within(navBar()).getByRole('button', { name: 'Last page' }))
+    await atPage(4, 4)
+    expect(within(navBar()).getByRole('button', { name: 'Last page' })).toBeDisabled()
+    expect(desk()).toHaveFocus()
+    await user.keyboard('{PageUp}')
+    await atPage(3, 4)
+    await user.click(within(navBar()).getByRole('button', { name: 'Previous page' }))
+    await atPage(2, 4)
+    expect(desk()).toHaveFocus()
+  })
+
+  it('the warnings region is there (empty) when there are no warnings', async () => {
+    await openReport(wsWith([booksReport()]))
+    await waitFor(() => expect(pages().length).toBeGreaterThan(0))
+    const status = within(preview()).getByRole('status')
+    expect(status).toBeEmptyDOMElement()
+  })
+
   it('zoom changes the page scale', async () => {
     const user = await openReport(wsWith([booksReport()]))
     await waitFor(() => expect(pages().length).toBe(1))

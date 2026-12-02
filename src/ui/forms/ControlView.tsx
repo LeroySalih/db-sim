@@ -67,7 +67,8 @@ export function ControlView(props: ControlViewProps) {
       return (
         <select
           aria-label={ctl.name}
-          aria-readonly={readOnly ? true : undefined}
+          // A <select> has no read-only state: disable it so its list can't be opened and changed.
+          disabled={readOnly}
           data-ctl={pos}
           className="fv-control fv-combo"
           style={style}

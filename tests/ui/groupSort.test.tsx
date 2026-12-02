@@ -11,7 +11,7 @@ import { useApp, type AppApi } from '../../src/app/store'
 import { reportsOf, type ReportDef } from '../../src/model/types'
 import { generateReport } from '../../src/reports/generate'
 import { starterLibrary } from '../../src/starter/library'
-import { TOO_MANY_GROUPS, TOO_MANY_SORTS } from '../../src/ui/reports/GroupSortPane'
+import { NO_MORE_FIELDS, TOO_MANY_GROUPS, TOO_MANY_SORTS } from '../../src/ui/reports/GroupSortPane'
 import type { Workspace } from '../../src/workspace/types'
 import { newWorkspace } from '../../src/workspace/workspace'
 
@@ -172,5 +172,59 @@ describe('Group, Sort, and Total pane', () => {
     // Ctrl+Z undoes the last change
     await user.keyboard('{Control>}z{/Control}')
     await waitFor(() => expect(draft()?.sort).toEqual([{ field: 'Title', dir: 'desc' }]))
+  })
+
+  it("a level's Field list leaves out the fields the other levels use", async () => {
+    const user = await openPane(report([], false))
+    await addVia(user, 'Add a group', 'Genre')
+    await addVia(user, 'Add a group', 'Author')
+    const options = (r: string) => within(within(row(r)).getByRole('combobox', { name: 'Field' })).getAllByRole('option').map((o) => o.textContent)
+    expect(options('Group on Author')).toContain('Author')
+    expect(options('Group on Author')).not.toContain('Genre')
+    expect(options('Group on Genre')).not.toContain('Author')
+    await addVia(user, 'Add a sort', 'Title')
+    await addVia(user, 'Add a sort', 'Price')
+    expect(options('Sort by Price')).not.toContain('Title')
+    expect(options('Sort by Title')).not.toContain('Price')
+    expect(options('Sort by Title')).toContain('Genre') // sorting on a grouped field is allowed
+  })
+
+  it('Choose a field with nothing left to choose shows a note', async () => {
+    const ws0 = base()
+    const qry = {
+      name: 'qryTitles',
+      sources: ['tblBooks'],
+      joins: [],
+      columns: [{ field: 'Title', table: 'tblBooks', show: true, criteria: [] }],
+      totals: false,
+    }
+    const def = { ...report([], false), source: 'qryTitles' }
+    def.pageHeader = { height: 0, controls: [] }
+    def.detail = { height: 20, controls: [] }
+    const ws = { ...ws0, model: { ...ws0.model, queries: [qry], reports: [def] } }
+    const user = userEvent.setup()
+    render(<App initialWorkspace={ws} sidebar={<Probe />} />)
+    const item = within(screen.getByRole('list', { name: 'Reports' })).getByText('rptBooks').closest('li') as HTMLElement
+    await user.pointer({ keys: '[MouseRight]', target: item })
+    await user.click(screen.getByRole('menuitem', { name: 'Design View' }))
+    await screen.findByRole('region', { name: 'rptBooks: Design View' })
+    const ribbon = screen.getAllByRole('tabpanel').find((p) => p.id === 'ribbon-panel') as HTMLElement
+    await user.click(within(ribbon).getByRole('button', { name: 'Group & Sort' }))
+    await screen.findByRole('region', { name: 'Group, Sort, and Total' })
+    await addVia(user, 'Add a group', 'Title')
+    await user.click(within(pane()).getByRole('button', { name: 'Add a group' }))
+    expect(within(pane()).getByText(NO_MORE_FIELDS)).toBeInTheDocument()
+    expect(within(pane()).queryByRole('listbox', { name: 'Choose a field' })).toBeNull()
+  })
+
+  it('a group or sort on a field the new Record Source lacks is flagged', async () => {
+    const def = report(['Genre'], false)
+    def.sort = [{ field: 'Title', dir: 'asc' }]
+    const user = await openPane(def)
+    expect(within(row('Group on Genre')).queryByRole('alert')).toBeNull()
+    await user.click(within(design()).getByRole('button', { name: 'Report selector' }))
+    await user.selectOptions(within(within(design()).getByRole('region', { name: 'Property Sheet' })).getByLabelText('Record Source'), 'tblMembers')
+    await waitFor(() => expect(within(row('Group on Genre')).getByRole('alert')).toHaveTextContent("The Record Source 'tblMembers' has no field named 'Genre'."))
+    expect(within(row('Sort by Title')).getByRole('alert')).toHaveTextContent("The Record Source 'tblMembers' has no field named 'Title'.")
   })
 })

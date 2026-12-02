@@ -157,6 +157,8 @@ should never reach.
 - Print Preview ribbon tab (ui/reports/ReportPreview; tab, then groups and their buttons): Print Preview; Print (Print); Page Layout (Portrait, Landscape); Zoom (Fit Page, 100%, 50%); Navigation (First Page, Previous Page, Next Page, Last Page); Data (Refresh All); Close Preview (Close Print Preview)
 - Page navigator above the pages (ui/reports/ReportPreview; visible text, then the buttons' and box's accessible names): Page: [n] of N; First page / Previous page / Next page / Last page; Current Page
 - Accessible names (ui/reports/ReportPreview): the pages area "Report pages" (a document); each page "Page 1", "Page 2"…; the warnings line is a status region listing the report's warnings (e.g. "This report is wider than the page.")
+- Page navigator toolbar's accessible name (ui/reports/ReportPreview PageNavigator): Page navigation
+- Print Preview region label (ui/reports/ReportPreview; the document's accessible name, like "<name>: Form View"): <name>: Print Preview (e.g. "rptBooks: Print Preview")
 - Cancel on the Enter Parameter Value box when a report's source query has prompts (ui/reports/ReportPreview PARAMETERS_CANCELLED): No parameter value was entered, so the report can't be shown. Click Refresh All to enter it.
 - Print Preview of a report that is not in the database any more (ui/reports/ReportPreview MISSING_REPORT; defensive): The report 'rptName' does not exist.
 
@@ -180,6 +182,9 @@ should never reach.
 - Group, Sort, and Total pane (ui/reports/GroupSortPane; title, close button's accessible name): Group, Sort, and Total; Close Group, Sort, and Total
 - Group, Sort, and Total rows (ui/reports/GroupSortPane; row names, lead text, drop-down names and choices, buttons' text / accessible names): "Group on Genre", "Sort by Title"; Group on / Sort by; Field, Order (ascending / descending), Header section (with a header section / without a header section), Footer section (with a footer section / without a footer section); Up / Move up, Down / Move down, Delete
 - Group, Sort, and Total buttons and field chooser (ui/reports/GroupSortPane): Add a group, Add a sort; the list "Choose a field"
+- Add a group / Add a sort when every field is already used at that kind of level (ui/reports/GroupSortPane NO_MORE_FIELDS; shown in place of the list): Every field of the Record Source is already used here.
+- A group or sort row whose field the Record Source lacks, e.g. after the Record Source was changed (ui/reports/GroupSortPane; reports/edit unknownFieldMessage, an alert under the row): The Record Source 'tblMembers' has no field named 'Genre'.
+- Control Source with a table name in front of a field that is not the Record Source, e.g. =[Nope].[Price] (reports/edit; the expression message): Can't find the field 'Nope.Price' referred to in your expression.
 - A third grouping level (ui/reports/GroupSortPane TOO_MANY_GROUPS): A report can have no more than two grouping levels.
 - A third sort field (ui/reports/GroupSortPane TOO_MANY_SORTS): A report can have no more than two sort fields.
 - Deleting a group whose sections hold controls (ui/reports/GroupSortPane groupSectionsDeleted; OK/Cancel): The Group Header and Footer sections of 'Genre' and the controls in them will be deleted.

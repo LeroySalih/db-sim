@@ -63,8 +63,15 @@
   text-align: center;
 }
 
+/* Empty: kept in the accessibility tree (a live region must exist before it is filled), but takes no space. */
 .rp-warnings:empty {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .rp-warnings ul {

@@ -108,6 +108,16 @@
   border: var(--border-width) solid var(--border-strong);
 }
 
+.gs-none {
+  padding: 4px 8px;
+  color: var(--text-muted);
+}
+
+.gs-missing {
+  flex-basis: 100%;
+  color: var(--danger);
+}
+
 .gs-close:focus-visible,
 .gs-row select:focus-visible,
 .gs-row button:focus-visible,

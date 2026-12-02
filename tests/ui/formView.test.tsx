@@ -215,6 +215,51 @@ describe('Form View', () => {
     await at('Brand New', 11, 11)
   })
 
+  it('New on a new record that has been typed in saves it and opens another blank record', async () => {
+    const user = await openForm(wsWith([booksForm()]))
+    await at('The Silent Harbour', 1, 10)
+    await user.click(navButton('New (blank) record'))
+    await at('', 11, 10)
+    await user.click(box('Title'))
+    await user.type(box('Title'), 'First New')
+    expect(navButton('New (blank) record')).toBeEnabled()
+    await user.click(navButton('New (blank) record'))
+    await waitFor(() => expect(stored('tblBooks')).toHaveLength(11))
+    expect(stored('tblBooks')[10]).toMatchObject({ BookID: 11, Title: 'First New' })
+    await at('', 12, 11)
+    await user.click(box('Title'))
+    await user.type(box('Title'), 'Second New')
+    await user.click(navButton('First record'))
+    await waitFor(() => expect(stored('tblBooks')).toHaveLength(12))
+    expect(stored('tblBooks')[11]).toMatchObject({ BookID: 12, Title: 'Second New' })
+  })
+
+  it('Tab or Enter past the last control of a new record saves it and opens another blank record', async () => {
+    const user = await openForm(wsWith([booksForm()]))
+    await user.click(navButton('New (blank) record'))
+    await at('', 11, 10)
+    await user.click(box('Title'))
+    await user.type(box('Title'), 'Tabbed Book')
+    await user.click(box('txtDouble')) // the last control
+    await user.keyboard('{Tab}')
+    await waitFor(() => expect(stored('tblBooks')).toHaveLength(11))
+    expect(stored('tblBooks')[10]).toMatchObject({ Title: 'Tabbed Book' })
+    await at('', 12, 11)
+    await waitFor(() => expect(box('Title')).toHaveFocus())
+    await user.type(box('Title'), 'Entered Book')
+    await user.click(box('txtDouble'))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(stored('tblBooks')).toHaveLength(12))
+    expect(stored('tblBooks')[11]).toMatchObject({ Title: 'Entered Book' })
+    await at('', 13, 12)
+  })
+
+  it('a form opened in Form View takes the focus (its first control)', async () => {
+    await openForm(wsWith([booksForm()]))
+    await at('The Silent Harbour', 1, 10)
+    await waitFor(() => expect(box('Title')).toHaveFocus())
+  })
+
   it('Ctrl+S saves the record being typed', async () => {
     const user = await openForm(wsWith([booksForm()]))
     await at('The Silent Harbour', 1, 10)
@@ -360,6 +405,28 @@ describe('Form View', () => {
     await user.click(navButton('Next record'))
     await at('River of Glass', 2, 4)
     expect(box('Price')).toHaveValue('£6.99')
+  })
+
+  it('a combo box on a form based on a query is disabled (read-only)', async () => {
+    const qryGenres: QueryDef = {
+      name: 'qryGenres',
+      sources: ['tblBooks'],
+      joins: [],
+      columns: [
+        { field: 'Title', table: 'tblBooks', show: true, criteria: [] },
+        { field: 'Genre', table: 'tblBooks', show: true, criteria: [] },
+      ],
+      totals: false,
+    }
+    const f = booksForm({
+      source: 'qryGenres',
+      header: { height: 0, controls: [] },
+      footer: { height: 0, controls: [] },
+      detail: { height: 100, controls: [text('c1', 'Title', 'Title', 8), { id: 'c3', kind: 'combobox', name: 'Genre', source: 'Genre', rect: rect(36), rowSource: ['Mystery', 'Sci-Fi'] }] },
+    })
+    await openForm(wsWith([f], starterLibrary, [qryGenres]))
+    await at('The Silent Harbour', 1, 10)
+    expect(within(form()).getByRole('combobox', { name: 'Genre' })).toBeDisabled()
   })
 
   it('missing source shows the message', async () => {

@@ -10,12 +10,14 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { errorDialog, useApp, APP_TITLE } from '../../app/store'
 import type { ReportDef, SortDir } from '../../model/types'
-import { addGroup, addSort, MAX_GROUPS, MAX_SORTS, moveGroup, moveSort, removeGroup, removeSort, setGroup, setSort } from '../../reports/edit'
+import { addGroup, addSort, MAX_GROUPS, MAX_SORTS, moveGroup, moveSort, removeGroup, removeSort, setGroup, setSort, unknownFieldMessage } from '../../reports/edit'
 
 // Drafted wording (see docs/superpowers/plans/ui-wording-for-review.md).
 export const TOO_MANY_GROUPS = 'A report can have no more than two grouping levels.'
 export const TOO_MANY_SORTS = 'A report can have no more than two sort fields.'
 export const groupSectionsDeleted = (field: string) => `The Group Header and Footer sections of '${field}' and the controls in them will be deleted.`
+/** Choose a field, when every field of the Record Source is already used at this kind of level. */
+export const NO_MORE_FIELDS = 'Every field of the Record Source is already used here.'
 export const groupSectionDeleted = (part: 'Header' | 'Footer', field: string) => `The Group ${part} section of '${field}' and the controls in it will be deleted.`
 
 const OK_CANCEL = [
@@ -116,10 +118,18 @@ export function GroupSortPane({ def, getDef, fields, noFieldsMessage, onChange, 
     apply(removeGroup(getDef(), i))
   }
 
-  const fieldOptions = (current: string) => {
-    const list = fields ?? []
+  /** A level's Field choices: the source's fields less those the other levels of its kind use (picking one would be refused). */
+  const fieldOptions = (current: string, others: string[]) => {
+    const list = (fields ?? []).filter((f) => lower(f) === lower(current) || !others.some((o) => lower(o) === lower(f)))
     return list.some((f) => lower(f) === lower(current)) ? list : [current, ...list]
   }
+  /** A level whose field is not in the Record Source (e.g. after the Record Source changed). */
+  const missing = (field: string) =>
+    fields !== null && !fields.some((f) => lower(f) === lower(field)) ? (
+      <span role="alert" className="gs-missing">
+        {unknownFieldMessage(field, def.source)}
+      </span>
+    ) : null
 
   const moveButtons = (i: number, n: number, move: (from: number, to: number) => void, remove: () => void) => (
     <span className="gs-buttons">
@@ -148,7 +158,7 @@ export function GroupSortPane({ def, getDef, fields, noFieldsMessage, onChange, 
           <div key={`g${i}`} role="group" aria-label={`Group on ${g.field}`} className="gs-row">
             <span className="gs-lead">Group on</span>
             <select aria-label="Field" value={g.field} onChange={(e) => apply(setGroup(getDef(), i, { field: e.target.value }))}>
-              {fieldOptions(g.field).map((f) => (
+              {fieldOptions(g.field, def.groups.filter((_, j) => j !== i).map((o) => o.field)).map((f) => (
                 <option key={f} value={f}>
                   {f}
                 </option>
@@ -175,13 +185,14 @@ export function GroupSortPane({ def, getDef, fields, noFieldsMessage, onChange, 
               (from, to) => apply(moveGroup(getDef(), from, to)),
               () => void deleteGroup(i),
             )}
+            {missing(g.field)}
           </div>
         ))}
         {def.sort.map((s, i) => (
           <div key={`s${i}`} role="group" aria-label={`Sort by ${s.field}`} className="gs-row">
             <span className="gs-lead">Sort by</span>
             <select aria-label="Field" value={s.field} onChange={(e) => apply(setSort(getDef(), i, { field: e.target.value }))}>
-              {fieldOptions(s.field).map((f) => (
+              {fieldOptions(s.field, def.sort.filter((_, j) => j !== i).map((o) => o.field)).map((f) => (
                 <option key={f} value={f}>
                   {f}
                 </option>
@@ -203,6 +214,7 @@ export function GroupSortPane({ def, getDef, fields, noFieldsMessage, onChange, 
                 apply(removeSort(getDef(), i))
               },
             )}
+            {missing(s.field)}
           </div>
         ))}
       </div>
@@ -214,7 +226,12 @@ export function GroupSortPane({ def, getDef, fields, noFieldsMessage, onChange, 
           Add a sort
         </button>
       </div>
-      {choosing && (
+      {choosing && offered.length === 0 && (
+        <p className="gs-chooser gs-none" role="status">
+          {NO_MORE_FIELDS}
+        </p>
+      )}
+      {choosing && offered.length > 0 && (
         <div ref={chooserRef} role="listbox" aria-label="Choose a field" className="gs-chooser">
           {offered.map((f) => (
             <div key={f} role="option" aria-selected={false} tabIndex={0} className="fd-field" onClick={() => pick(f)} onKeyDown={(e) => onChooserKey(e, f)}>

@@ -251,7 +251,7 @@ export function ReportPreview({ doc }: ViewProps) {
 
   return (
     <section aria-label={label} data-testid="doc-body" data-doc-kind="report" data-doc-view="preview" className="report-preview" onKeyDown={onKeyDown}>
-      {report && <PageNavigator current={current} count={pageCount} goTo={goTo} />}
+      {report && <PageNavigator current={current} count={pageCount} goTo={goTo} afterClick={() => deskRef.current?.focus()} />}
       <div className="rp-warnings" role="status">
         {report && report.warnings.length > 0 && (
           <ul>
@@ -295,15 +295,21 @@ export function ReportPreview({ doc }: ViewProps) {
   )
 }
 
-function PageNavigator({ current, count, goTo }: { current: number; count: number; goTo: (i: number) => void }) {
+function PageNavigator({ current, count, goTo: goToPage, afterClick }: { current: number; count: number; goTo: (i: number) => void; afterClick: () => void }) {
   const [typed, setTyped] = useState<string | null>(null)
+  // A button that becomes disabled (Next on the last page) would drop the focus to the page body:
+  // give it to the pages instead, where PageUp/PageDown work.
+  const go = (i: number) => {
+    goToPage(i)
+    afterClick()
+  }
   return (
     <div role="toolbar" aria-label="Page navigation" className="rp-toolbar">
       <span className="rp-nav-label">Page:</span>
-      <button type="button" aria-label="First page" title="First page" disabled={current <= 0} onClick={() => goTo(0)}>
+      <button type="button" aria-label="First page" title="First page" disabled={current <= 0} onClick={() => go(0)}>
         |◀
       </button>
-      <button type="button" aria-label="Previous page" title="Previous page" disabled={current <= 0} onClick={() => goTo(current - 1)}>
+      <button type="button" aria-label="Previous page" title="Previous page" disabled={current <= 0} onClick={() => go(current - 1)}>
         ◀
       </button>
       <input
@@ -317,15 +323,15 @@ function PageNavigator({ current, count, goTo }: { current: number; count: numbe
             e.preventDefault()
             const n = Number((typed ?? '').trim())
             setTyped(null)
-            if (Number.isInteger(n) && n >= 1) goTo(n - 1)
+            if (Number.isInteger(n) && n >= 1) goToPage(n - 1)
           } else if (e.key === 'Escape') setTyped(null)
         }}
       />
       <span className="rp-nav-count">{`of ${count}`}</span>
-      <button type="button" aria-label="Next page" title="Next page" disabled={current >= count - 1} onClick={() => goTo(current + 1)}>
+      <button type="button" aria-label="Next page" title="Next page" disabled={current >= count - 1} onClick={() => go(current + 1)}>
         ▶
       </button>
-      <button type="button" aria-label="Last page" title="Last page" disabled={current >= count - 1} onClick={() => goTo(count - 1)}>
+      <button type="button" aria-label="Last page" title="Last page" disabled={current >= count - 1} onClick={() => go(count - 1)}>
         ▶|
       </button>
     </div>

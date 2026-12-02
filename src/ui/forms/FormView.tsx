@@ -319,7 +319,10 @@ export function FormView({ doc }: ViewProps) {
     if (!(await commitCell())) return false
     let rows = rowsNow()
     const target = keyAt(clampIndex(to(indexOf(ui.current, rows, ctxNow()), rows), rows, ctxNow()), rows)
-    if (target !== curKey(ui.current, rows)) {
+    const here = curKey(ui.current, rows)
+    // Leaving the record saves it. A typed-in new record is saved even when the move lands on the
+    // new record again (New, or Next/Tab past the last control): Access then opens another blank one.
+    if (target !== here || (here === 'new' && ui.current.dirty?.key === 'new')) {
       if (!(await commitRecord())) return false
     }
     rows = rowsNow()
