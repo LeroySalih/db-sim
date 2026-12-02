@@ -52,6 +52,8 @@ const TOO_MANY_TAGS = 'The text is too complicated: it has more than 2000 tags (
 const TOO_DEEP = 'The text is too complicated: it has more than 100 nested or unclosed elements.'
 const TOO_MANY_DISALLOWED = 'The text is too complicated: it has more than 200 tags that are removed with their content (script, style, svg, form controls …).'
 const TOO_MANY_ATTRIBUTES = 'The text is too complicated: a tag has more than 100 attributes. If you meant a less-than sign, write &lt;.'
+/** The backstop's own wording (final review I3): a long run between '<' and '>' that the tokenizer does not see as one tag. */
+const LONG_RUN = 'The text is too complicated: it has a very long run of words or attributes between a "<" and the next ">" (more than 200). If you pasted a page with a "<" sign in its text, write &lt; instead; otherwise remove very long attribute lists.'
 const TOO_MANY_OUTPUT_TAGS = 'The text is too complicated: it would make more than 2000 tags (each stray </p> or </br> makes a new element).'
 const UNCLOSED_FORMATTING = 'The text is too complicated: too many unclosed formatting tags (<em>, <b> …). Close each one, e.g. <em>text</em>.'
 const TOO_MUCH_NESTING = 'The text is too complicated: too much of it is inside deeply nested elements. Use fewer levels of nesting (close each element when it ends).'
@@ -838,7 +840,9 @@ describe('sanitizeLessonHtml: attribute backstop (review fix round 7)', () => {
     const t0 = performance.now()
     const r = sanitizeLessonHtml(html, { stats })
     const ms = performance.now() - t0
-    expect(r, html.slice(0, 80)).toEqual({ html: '', removed: [], error: TOO_MANY_ATTRIBUTES })
+    expect(r.html, html.slice(0, 80)).toBe('')
+    expect(r.removed).toEqual([])
+    expect([TOO_MANY_ATTRIBUTES, LONG_RUN], html.slice(0, 80)).toContain(r.error) // the tokenizer's or the backstop's wording
     expect(stats.passes).toBe(0) // refused before parsing
     expect(ms).toBeLessThan(500) // measured 1–9 ms; the bound is generous for a loaded machine
   }
@@ -883,6 +887,56 @@ describe('sanitizeLessonHtml: attribute backstop (review fix round 7)', () => {
     const style = 'style="' + Array.from({ length: 30 }, (_, i) => `mso-x${i}: 1pt;`).join(' ') + '"'
     expect(sanitizeLessonHtml(`<p ${style} ` + Array.from({ length: 10 }, (_, i) => `a${i}="v"`).join(' ') + '>x</p>').error).toBeUndefined()
     // The backstop's slack is 200: values full of spaces on a tag with many attributes go over it.
-    expect(sanitizeLessonHtml('<p ' + Array.from({ length: 100 }, (_, i) => `data-a${i}="v ${i}"`).join(' ') + '>x</p>').error).toBe(TOO_MANY_ATTRIBUTES)
+    expect(sanitizeLessonHtml('<p ' + Array.from({ length: 100 }, (_, i) => `data-a${i}="v ${i}"`).join(' ') + '>x</p>').error).toBe(LONG_RUN)
+  })
+})
+
+// Final review (I3): a value ending in '=' (`href="…?a="`, `title="a="`, a data: image ending in "==")
+// after a <style>/<title>/<textarea> no longer keeps the backstop's window open over the rest of the text.
+describe('sanitizeLessonHtml: backstop false refusals (final review I3)', () => {
+  const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ')
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+  const accepted = (html: string) => {
+    const r = sanitizeLessonHtml(html)
+    expect(r.error, html.slice(0, 120)).toBeUndefined()
+    return r
+  }
+  for (const raw of ['<style>p{}</style>', '<title>Notes</title>', '<textarea>x</textarea>']) {
+    it(`accepts ${raw} + a link ending in "=" + 200 words`, () => {
+      accepted(`${raw}<p><a href="https://x.org/?a=">link</a> ${words(200)}</p>`)
+    })
+    it(`accepts ${raw} + a link ending in "=" + the words across 30 paragraphs`, () => {
+      accepted(`${raw}<p><a href="https://x.org/?a=">link</a></p>` + Array.from({ length: 30 }, (_, i) => `<p>${words(200).split(' ').slice(i * 7, i * 7 + 7).join(' ')}</p>`).join(''))
+    })
+    it(`accepts ${raw} + <p title="a="> + 200 words`, () => {
+      accepted(`${raw}<p title="a=">${words(200)}</p>`)
+    })
+  }
+  it('accepts a whole LLM-style HTML file with a data: image ending in "=="', () => {
+    const html = `<!DOCTYPE html><html><head><title>Primary keys</title><meta charset="utf-8"></head><body><h1>Primary keys</h1>`
+      + `<img src="data:image/png;base64,${PNG}"><p>${words(90)}</p><p>${words(90)}</p><p>${words(90)}</p></body></html>`
+    const r = accepted(html)
+    expect(r.html).toContain('<img src="data:image/png;base64,')
+  })
+  it('a Google Docs style paste (<style> plus styled spans and a link ending in "=") is accepted', () => {
+    const span = (t: string) => `<span style="font-size:11pt;font-family:Arial;color:#000000">${t}</span>`
+    accepted('<meta charset="utf-8"><style type="text/css">.c1{color:#000}</style><p class="c1">' + span(words(60)) + '<a href="https://docs.example/?q=">a</a>' + span(words(150)) + '</p>' + `<p dir="ltr">${span(words(120))}</p>`)
+  })
+  it('still refuses a real tag hidden behind an ambiguous `="` (the value can only end at the next quote)', () => {
+    const A = (n: number) => Array.from({ length: n }, (_, i) => `n${i.toString(36)}`).join(' ')
+    for (const html of [
+      `<script><!--<script></script><!--</script><p a='="' b=">" ${A(15_000)}>-->`,
+      `<svg><p><textarea></svg><style></textarea><p a='="' b=">" ${A(15_000)}></style>`,
+      `<script><!--<script></script><!--</script><p a="=" b='>' ${A(15_000)}>-->`,
+      `<style></style><script><!--<script></script><!--</script><p a='="' b="> <q " ${A(15_000)}>-->`,
+    ]) {
+      expect(backstopAttributesPerTag(html), html.slice(0, 80)).toBeGreaterThan(2 * SANITIZE_LIMITS.maxAttributes)
+      expect(sanitizeLessonHtml(html).error, html.slice(0, 80)).toBeDefined()
+    }
+  })
+  it('stays linear with many ambiguous `="` values', () => {
+    const t0 = performance.now()
+    backstopAttributesPerTag('<style></style>' + '<p a="=" b=\'=\' c="x=">t '.repeat(4000))
+    expect(performance.now() - t0).toBeLessThan(1_000)
   })
 })

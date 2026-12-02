@@ -119,6 +119,7 @@ const ERR = {
   unsupported: "This environment's DOM can't be used for sanitising.",
   tooManyDisallowed: `The text is too complicated: it has more than ${SANITIZE_LIMITS.maxDisallowedTags} tags that are removed with their content (script, style, svg, form controls …).`,
   tooManyAttributes: `The text is too complicated: a tag has more than ${SANITIZE_LIMITS.maxAttributes} attributes. If you meant a less-than sign, write &lt;.`,
+  longRunInTag: `The text is too complicated: it has a very long run of words or attributes between a "<" and the next ">" (more than ${2 * SANITIZE_LIMITS.maxAttributes}). If you pasted a page with a "<" sign in its text, write &lt; instead; otherwise remove very long attribute lists.`,
   tooMuchNesting: 'The text is too complicated: too much of it is inside deeply nested elements. Use fewer levels of nesting (close each element when it ends).',
   unclosedFormatting: 'The text is too complicated: too many unclosed formatting tags (<em>, <b> …). Close each one, e.g. <em>text</em>.',
   tooManyOutputTags: `The text is too complicated: it would make more than ${SANITIZE_LIMITS.maxTags} tags (each stray </p> or </br> makes a new element).`,
@@ -344,27 +345,47 @@ const BACKSTOP_ATTRIBUTES = 2 * SANITIZE_LIMITS.maxAttributes
  * so a real tag whose attribute values contain no '>' has at most
  * (tokens - 1) + quotes / 2 attributes in its window. Text between a '>' and the next '<letter' is in
  * no window. Linear: each character is in at most one window.
+ * Windows do not open at '</letter': an end tag's attributes create no element (parse5 also drops
+ * duplicates after the first 64 names), so they cost nothing later; `tokenize` still counts them.
  */
 function backstopAttributes(s: string, valueAware = TOKENIZER_SWITCH.test(s)): number {
   const n = s.length
   let max = 0
-  let i = 0
-  for (;;) {
-    let j = s.indexOf('<', i)
-    while (j >= 0 && !isAsciiLetter(s.charCodeAt(j + 1))) j = s.indexOf('<', j + 1)
-    if (j < 0) break
+  // Value-aware windows (only when the text has a tag that switches the tokenizer's state): a quote
+  // right after '=' (spaces allowed between) opens a possible quoted value; the next quote of that kind
+  // not after '=' closes it; a '>' ends the window only when no value is open. Every real quoted value
+  // is open here at least as long as in the tokenizer, so a '>' inside a real value never ends the window.
+  // A quote right after '=' while a value of that kind is already open is ambiguous: either it closes
+  // the open value (the value ended with '=', as in href="…?a=" or a data: image ending in "=="), or
+  // the open value was not real and this quote starts a real value, which can only end at the NEXT
+  // quote of that kind. Both are followed: the window takes the first reading (the value is closed),
+  // and the count so far is carried to that next quote ("pending"), where it continues (merged with
+  // the window open there, if any, by taking the larger counts). With no next quote such a value runs
+  // to the end of the text, so its tag adds no more attributes. Still linear: each character is read
+  // by at most one window, and each lookahead for the next quote ends where the next one could start.
+  let nextLt = -2 // the next '<letter' at or after the scan position (-1: none left)
+  const pending = { dq: -1, dqTokens: 0, dqQuotes: 0, sq: -1, sqTokens: 0, sqQuotes: 0 }
+  let k = 0
+  while (k < n) {
+    if (nextLt !== -1 && nextLt < k) {
+      let j = s.indexOf('<', k)
+      while (j >= 0 && !isAsciiLetter(s.charCodeAt(j + 1))) j = s.indexOf('<', j + 1)
+      nextLt = j
+    }
+    let start = nextLt < 0 ? n : nextLt
+    if (pending.dq >= 0 && pending.dq < start) start = pending.dq
+    if (pending.sq >= 0 && pending.sq < start) start = pending.sq
+    if (start >= n) break
+    k = start
     let tokens = 0
     let quotes = 0
     let inToken = false
-    // Value-aware windows: a quote right after '=' (spaces allowed between) opens a possible quoted
-    // value (again, even if one is open); the next quote of that kind not after '=' closes it; a '>'
-    // ends the window only when no value is open. Every real quoted value is open here at least as
-    // long as in the tokenizer, so a '>' inside a real value never ends the window.
     let openDq = false
     let openSq = false
     let lastNonSpace = 0
-    let k = j
     for (; k < n; k++) {
+      if (k === pending.dq) { tokens = Math.max(tokens, pending.dqTokens); quotes = Math.max(quotes, pending.dqQuotes); pending.dq = -1 }
+      if (k === pending.sq) { tokens = Math.max(tokens, pending.sqTokens); quotes = Math.max(quotes, pending.sqQuotes); pending.sq = -1 }
       const c = s.charCodeAt(k)
       if (c === 0x3e && !(valueAware && (openDq || openSq))) break
       if (isSpaceCode(c) || c === 0x2f) { inToken = false; if (c === 0x2f) lastNonSpace = c; continue }
@@ -372,15 +393,22 @@ function backstopAttributes(s: string, valueAware = TOKENIZER_SWITCH.test(s)): n
       if (c === 0x22 || c === 0x27) {
         quotes++
         const afterEquals = lastNonSpace === 0x3d
-        if (c === 0x22) openDq = afterEquals ? true : false
-        else openSq = afterEquals ? true : false
+        const dq = c === 0x22
+        if (valueAware && afterEquals && (dq ? openDq : openSq)) {
+          const q = s.indexOf(dq ? '"' : "'", k + 1)
+          if (q >= 0) {
+            if (dq) { pending.dq = q; pending.dqTokens = tokens; pending.dqQuotes = quotes } else { pending.sq = q; pending.sqTokens = tokens; pending.sqQuotes = quotes }
+          }
+          if (dq) openDq = false
+          else openSq = false
+        } else if (dq) openDq = afterEquals
+        else openSq = afterEquals
       }
       lastNonSpace = c
     }
     const bound = tokens - 1 + Math.floor(quotes / 2)
     if (bound > max) max = bound
-    if (k >= n) break
-    i = k + 1
+    k++
   }
   return max
 }
@@ -425,10 +453,11 @@ function scan(s: string): { error?: string; names: Set<string> } {
   let lastTagEnd = 0
   // Attributes are counted by a real (small) tokenizer, which also tells which characters are inside
   // tags: character references there are attribute values, not text insertions (no nesting work).
-  // The state-independent backstop first: it cannot be fooled by a mis-modelled comment or raw text.
-  if (backstopAttributes(s) > BACKSTOP_ATTRIBUTES) return { error: ERR.tooManyAttributes, names }
+  // Then the state-independent backstop: it cannot be fooled by a mis-modelled comment or raw text.
+  // Its own wording: what it found is a long run between '<' and '>', not necessarily one tag.
   const tokens = tokenize(s, SANITIZE_LIMITS.maxAttributes)
   if (tokens.maxAttributes > SANITIZE_LIMITS.maxAttributes) return { error: ERR.tooManyAttributes, names }
+  if (backstopAttributes(s) > BACKSTOP_ATTRIBUTES) return { error: ERR.longRunInTag, names }
   const inTag = tokens.inTag
   for (let j = s.indexOf('<'); j >= 0; j = s.indexOf('<', j + 1)) {
     const c = s[j + 1]
