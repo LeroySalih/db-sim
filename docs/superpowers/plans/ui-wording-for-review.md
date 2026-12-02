@@ -347,6 +347,30 @@ Task feedback under a check (checks/formReportChecks). Names in quotes are examp
 - Check, Reset task and Export progress first finish the cell being typed (ui/tasks/TaskProvider). If that value is refused, the field's own message shows (for example "The value you entered isn't valid for this field.") and nothing else happens: no question, no reset, no file.
 - Check feedback (src/checks, the messages under each check): drafted by the checker, not by the sidebar. Every message a prepared wrong answer gets is listed, task by task, in task-content-for-review.md (generated). The row and column counts read "returned 1 row" / "shows 1 column" in the singular.
 
+### Lesson content validation and sanitising (Plan 5 Task 1, shown to the MCP client)
+
+Each validator message comes with the path of the value at fault (for example `exercise.successCriteria[2].text`); `<…>` marks a value filled in.
+
+- Not an object (src/content/validate): Expected an object ({ … }).
+- Missing field (src/content/validate): Required field is missing.
+- Unknown field (src/content/validate): Unknown field "<key>": remove it. Allowed fields here: <field, field, …>.
+- Not text (src/content/validate): Expected text (a string).
+- Text length (src/content/validate): Must be <min>–<max> characters after trimming spaces (it has <n>).
+- Text too long (src/content/validate, summary and lesson body): Must be at most <max> characters (it has <n>).
+- Bad id (src/content/validate): Must be a slug: lowercase letters a–z, digits and hyphens, starting with a letter or digit, at most 64 characters (got "<value>").
+- Not a number (src/content/validate): Expected a finite number.
+- Bad revision (src/content/validate): Expected a whole number of 0 or more.
+- Bad status (src/content/validate): Must be "draft" or "published".
+- Not true/false (src/content/validate): Expected true or false.
+- Not a list (src/content/validate): Expected a list ([ … ]).
+- Too many items (src/content/validate): At most <max> items allowed (it has <n>).
+- Duplicate id (src/content/validate): Duplicate id "<id>": every <criterion|check> id in this lesson must be different.
+- Criterion without checks (src/content/validate): Add at least one check, or make this a self-check criterion with "selfCheck": true.
+- Bad selfCheck (src/content/validate): "selfCheck" must be true; leave it out for a criterion decided by checks.
+- Self-check with checks (src/content/validate): A self-check criterion has no checks: remove "checks" or remove "selfCheck".
+- Id differs from where the file is stored (src/content/validate): Must be "<expected>" (where this file is stored), got "<value>".
+- Removed from lesson HTML (src/content/sanitize, the `removed` list): "<tag> element"; "<name> attribute"; "comment"; "CDATA section"; "link href not allowed: <value>"; "target attribute not allowed: <value>"; "img src not allowed: <value>"; "img src not allowed: <value> (too large: <n> characters; the limit is 204800)"; "<width|height> attribute not allowed: <value>"; "<img> element without an allowed src". Values are cut to 60 characters (…) and control characters shown as \uXXXX.
+
 ## Check in real Access
 
 Wording to confirm against UK Access:
