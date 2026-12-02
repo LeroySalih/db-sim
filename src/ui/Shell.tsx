@@ -11,6 +11,7 @@ import { TableDesign } from './design/TableDesign'
 import { DocumentTabs } from './DocumentTabs'
 import { DocErrorBoundary } from './ErrorBoundary'
 import { formWizardHandler, quickFormHandler } from './forms/createForms'
+import { FormView } from './forms/FormView'
 import { NavPane } from './NavPane'
 import { Ribbon } from './Ribbon'
 import { RelationshipsWindow } from './relationships/RelationshipsWindow'
@@ -54,7 +55,8 @@ export interface ViewProps {
  *   'relationships': RelationshipsView, // Task 11
  *   'query:design': QueryDesignView,    // Task 13
  *   'query:datasheet' / 'query:sql'     // Task 14
- *   'form:form' / 'form:design'         // Plan 4 Tasks 5, 6 (placeholders until then)
+ *   'form:form': FormView               // Plan 4 Task 5
+ *   'form:design'                       // Plan 4 Task 6 (placeholder until then)
  *   'report:preview' / 'report:design'  // Plan 4 Tasks 9, 10 (placeholders until then)
  * Views publish contextual ribbon groups and a save handler with `useRibbonGroups` /
  * `useDocHandlers` from ./viewHost.
@@ -66,7 +68,7 @@ const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {
   'query:design': QueryDesign,
   'query:datasheet': QueryResults,
   'query:sql': SqlView,
-  'form:form': ObjectPlaceholderView,
+  'form:form': FormView,
   'form:design': ObjectPlaceholderView,
   'report:preview': ObjectPlaceholderView,
   'report:design': ObjectPlaceholderView,

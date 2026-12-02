@@ -1,0 +1,165 @@
+/* Form View (Plan 4 Task 5): sections at their heights, controls at their bounds, navigation bar. */
+
+.form-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size);
+}
+
+.fv-problem,
+.fv-readonly {
+  margin: 8px;
+  padding: 6px 10px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.fv-problem {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.fv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.fv-detail {
+  flex: 0 0 auto;
+}
+
+.fv-section {
+  position: relative;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  background: var(--bg);
+}
+
+.fv-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--bg-header);
+}
+
+.fv-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  border-top: var(--border-width) solid var(--border);
+  background: var(--bg-header);
+}
+
+.fv-record + .fv-record {
+  border-top: var(--border-width) solid var(--border);
+}
+
+.fv-record.current {
+  background: var(--accent-soft);
+}
+
+.fv-control {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.fv-label {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.fv-text,
+.fv-combo {
+  padding: 2px 4px;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.fv-text.readonly {
+  background: var(--bg-panel);
+}
+
+.fv-control:focus-visible,
+.fv-control:focus {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.fv-check {
+  display: inline-block;
+  max-width: 16px;
+  max-height: 16px;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  cursor: default;
+}
+
+.fv-check[aria-checked='true']::after {
+  content: '✓';
+  display: block;
+  line-height: 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.fv-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-top: var(--border-width) solid var(--border);
+  background: var(--bg-header);
+}
+
+.fv-nav button {
+  min-width: 26px;
+  height: 22px;
+  padding: 0 4px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font: inherit;
+  color: var(--text);
+}
+
+.fv-nav button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.fv-nav button:disabled {
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+.fv-nav button:focus-visible,
+.fv-nav-current:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.fv-nav-current {
+  width: 44px;
+  padding: 1px 4px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  font: inherit;
+  text-align: center;
+}

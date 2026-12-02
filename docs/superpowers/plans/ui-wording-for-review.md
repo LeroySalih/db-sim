@@ -99,6 +99,17 @@ should never reach.
 - Create → Form with no table or query selected in the navigation pane and none open as the active datasheet (ui/forms/createForms QUICK_FORM_NO_SOURCE): Select a table or query in the Navigation Pane first, and then click Form.
 - Title label of a generated form (forms/generate; control name, Access's own naming): Auto_Header0, caption = the title typed (default the source name)
 
+### Form View (Plan 4 Task 5)
+
+- Form on a saved query (ui/forms/FormView READ_ONLY_QUERY_FORM, note above the form): This form is read-only because it is based on a query.
+- Form View of a form that is not saved and has no draft (ui/forms/FormView, in the document area): The form 'frmX' does not exist.
+- Record navigation bar (ui/forms/FormView; toolbar name, then visible text): Record navigation; "Record:" [current record box] "of N"
+- Record navigation buttons (ui/forms/FormView; accessible name and tooltip; Access's own tooltips except Delete): First record / Previous record / Next record / Last record / New (blank) record / Delete record
+- Record number box (ui/forms/FormView; accessible name, Access's own): Current Record
+- Each record of the Detail section (ui/forms/FormView; group name, mainly for continuous forms): Record 1, Record 2, …
+- Calculated control whose expression can't be worked out (ui/forms/FormView CALC_ERROR; the reason is the control's tooltip): #Error
+- AutoNumber control on the new record (ui/forms/FormView, Access's own text): (New)
+
 ### Table Design
 
 - Switch an unsaved table design to Datasheet view (ui/design/TableDesign canSwitchView, Yes/No): You must save the table first. Do you want to save it now?
@@ -303,3 +314,9 @@ previous section.
 - Create → Form (quick form) saves the form straight away under the source's name plus a number (Access opens it unsaved in Layout view, and allows a form to share a table's name).
 - A Form Wizard field added goes to the end of Selected Fields (Access inserts it below the highlighted selected field).
 - Generated form sizes are the simulator's own (Columnar: label 120 wide at x 16, control 220 wide at x 144, rows 32px apart; Tabular column widths by type).
+- Form View (Plan 4 Task 5): a form on a saved query is always read-only (Access lets you edit an updatable query's records); the navigation bar has a Delete button (Access's has none; you use Home → Delete or the record selector); the bar has no Search box or Filter indicator.
+- Form View: deleting the last record shows the new last record (the record number otherwise stays the same); check where Access goes.
+- Form View: a calculated control that fails shows #Error for every problem (Access shows #Name? for an unknown name); Sum/Avg/Count/Min/Max in the Form Header/Footer count saved records only, not the record being typed.
+- Form View: bound controls in the Form Header/Footer show the current record but can't be edited there (Access lets you edit them).
+- Form View: Cancel on a query form's parameter prompts leaves the form open with no records (Access does not open the form).
+- Form View: opening a form puts the focus in its first control, already in edit (Access selects the control's text).
