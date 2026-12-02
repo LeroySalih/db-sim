@@ -28,8 +28,19 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Add a relationship on a field pair that already has one (relationships/addRelationship): A relationship between these fields already exists.
 - Relationship on a table or field that does not exist (relationships/addRelationship; defensive): The table 'X' does not exist. / The field 'F' does not exist in 'T'.
 - Edit or delete a relationship id that does not exist (relationships/editRelationship, deleteRelationship; defensive): The relationship 'ID' does not exist.
+- Delete a table from the navigation pane (ui/commands deleteQuestion, Yes/No): Do you want to permanently delete the table 'X'?
+- Delete a query from the navigation pane (ui/commands deleteQuestion, Yes/No): Do you want to permanently delete the query 'X'?
+- Delete a table that one saved query uses (ui/commands deleteQuestion, appended to the delete question): The query 'Q' uses this table and will also be deleted.
+- Delete a table that several saved queries use (ui/commands deleteQuestion, appended to the delete question): The queries 'Q1', 'Q2' use this table and will also be deleted.
+- Delete a query that another query uses as a source (workspace/deleteQuery): The query 'X' is used by the query 'Y'. Delete that query first.
+- Rename or delete a query that does not exist (workspace/renameQuery, deleteQuery; defensive): The query 'X' does not exist.
+- Title of every message box (ui/Dialog, store errorDialog): Database Practice
 
 ## Check in real Access
 
 - Renaming a field: does Access rewrite [Field] references inside calculated-field text in queries? design.ts leaves them alone.
 - Type change conversions (design.ts): Yes/No to Number and Number to Yes/No are not converted (values become Null); check what Access does.
+- Renaming an object that is open in a tab (NavPane): the simulator allows it and renames the tab; Access may refuse to rename an open object. Check.
+- Deleting a table that is in a relationship (NavPane): the simulator shows the refusal straight away without asking "Do you want to permanently delete…?" first; check Access's order.
+- Navigation pane order (NavPane): objects are listed alphabetically (case-insensitive) within Tables and Queries; check this matches Access's default "Sort by Name".
+- Escape in a Yes/No message box (Dialog): answers No (Cancel when there is one, OK when it is the only button); check Access.

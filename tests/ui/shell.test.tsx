@@ -1,0 +1,243 @@
+// @vitest-environment jsdom
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import App from '../../src/App'
+import { starterLibrary, starterLibraryNoRelationships } from '../../src/starter/library'
+import { newWorkspace } from '../../src/workspace/workspace'
+
+const noRelsWs = () => newWorkspace(starterLibraryNoRelationships.model, starterLibraryNoRelationships.data)
+
+function setup(ws = newWorkspace(starterLibrary.model, starterLibrary.data)) {
+  const user = userEvent.setup()
+  render(<App initialWorkspace={ws} sidebar={<p>sidebar content</p>} />)
+  return user
+}
+
+const tablesList = () => screen.getByRole('list', { name: 'Tables' })
+const navItem = (name: string) => within(tablesList()).getByText(name).closest('li') as HTMLElement
+const activeBody = () => screen.getByTestId('doc-body')
+
+describe('shell', () => {
+  it('navigation pane lists the three tables (sorted by name, as Access does)', () => {
+    setup()
+    expect(screen.getByText('All Objects')).toBeInTheDocument()
+    const items = within(tablesList()).getAllByRole('listitem')
+    expect(items.map((i) => i.textContent)).toEqual(['tblBooks', 'tblLoans', 'tblMembers'])
+    expect(screen.getByRole('list', { name: 'Queries' })).toBeInTheDocument()
+    expect(screen.getByRole('complementary', { name: 'Task sidebar' })).toHaveTextContent('sidebar content')
+  })
+
+  it('groups collapse and expand', async () => {
+    const user = setup()
+    const header = screen.getByRole('button', { name: 'Tables' })
+    expect(header).toHaveAttribute('aria-expanded', 'true')
+    await user.click(header)
+    expect(header).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('list', { name: 'Tables' })).toBeNull()
+  })
+
+  it('double-click opens a table in a tab (datasheet view)', async () => {
+    const user = setup()
+    await user.dblClick(navItem('tblBooks'))
+    const tab = screen.getByRole('tab', { name: 'tblBooks' })
+    expect(tab).toHaveAttribute('aria-selected', 'true')
+    expect(activeBody()).toHaveAttribute('data-doc-kind', 'table')
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'datasheet')
+  })
+
+  it('right-click shows Open, Design View, Rename, Delete', async () => {
+    const user = setup()
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    const menu = screen.getByRole('menu')
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+      'Open',
+      'Design View',
+      'Rename',
+      'Delete',
+    ])
+    await user.click(within(menu).getByRole('menuitem', { name: 'Design View' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByRole('tab', { name: 'tblMembers' })).toHaveAttribute('aria-selected', 'true')
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'design')
+  })
+
+  it('Create → Table Design opens a new Table1 in design view', async () => {
+    const user = setup()
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: 'Table Design' }))
+    expect(screen.getByRole('tab', { name: 'Table1' })).toHaveAttribute('aria-selected', 'true')
+    expect(activeBody()).toHaveAttribute('data-doc-kind', 'table')
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'design')
+    // a second new table is Table2
+    await user.click(screen.getByRole('button', { name: 'Table Design' }))
+    expect(screen.getByRole('tab', { name: 'Table2' })).toBeInTheDocument()
+  })
+
+  it('Create → Query Design opens a new Query1 in design view', async () => {
+    const user = setup()
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: 'Query Design' }))
+    expect(screen.getByRole('tab', { name: 'Query1' })).toHaveAttribute('aria-selected', 'true')
+    expect(activeBody()).toHaveAttribute('data-doc-kind', 'query')
+  })
+
+  it('Database Tools → Relationships opens that tab', async () => {
+    const user = setup()
+    await user.click(screen.getByRole('tab', { name: 'Database Tools' }))
+    await user.click(screen.getByRole('button', { name: 'Relationships' }))
+    expect(screen.getByRole('tab', { name: 'Relationships' })).toHaveAttribute('aria-selected', 'true')
+    expect(activeBody()).toHaveAttribute('data-doc-kind', 'relationships')
+  })
+
+  it('Home → View switches the active document view', async () => {
+    const user = setup()
+    await user.dblClick(navItem('tblBooks'))
+    await user.click(screen.getByRole('button', { name: 'View' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Design View' }))
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'design')
+  })
+
+  it('closing a tab removes it and selects the neighbour', async () => {
+    const user = setup()
+    for (const t of ['tblBooks', 'tblMembers', 'tblLoans']) await user.dblClick(navItem(t))
+    await user.click(screen.getByRole('tab', { name: 'tblMembers' }))
+    await user.click(screen.getByRole('button', { name: 'Close tblMembers' }))
+    expect(screen.queryByRole('tab', { name: 'tblMembers' })).toBeNull()
+    expect(screen.getByRole('tab', { name: 'tblLoans' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getAllByRole('tab', { name: /^tbl/ })).toHaveLength(2)
+  })
+
+  it('closing a new unsaved table asks the exact question; Cancel keeps it, No closes it', async () => {
+    const user = setup()
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: 'Table Design' }))
+    await user.click(screen.getByRole('button', { name: 'Close Table1' }))
+    let dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent("Do you want to save changes to the design of table 'Table1'?")
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Yes', 'No', 'Cancel'])
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('tab', { name: 'Table1' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close Table1' }))
+    dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'No' }))
+    expect(screen.queryByRole('tab', { name: 'Table1' })).toBeNull()
+  })
+
+  it('rename to an existing name shows the duplicate message and keeps the old name', async () => {
+    const user = setup()
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = within(tablesList()).getByRole('textbox')
+    expect(input).toHaveValue('tblMembers')
+    await user.clear(input)
+    await user.type(input, 'tblBooks{Enter}')
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent("The object 'tblBooks' already exists. Use a different name.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    expect(within(tablesList()).getAllByRole('listitem').map((i) => i.textContent)).toEqual([
+      'tblBooks',
+      'tblLoans',
+      'tblMembers',
+    ])
+  })
+
+  it('rename updates the navigation pane and the open tab', async () => {
+    const user = setup()
+    await user.dblClick(navItem('tblMembers'))
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = within(tablesList()).getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, 'tblPeople{Enter}')
+    expect(await within(tablesList()).findByText('tblPeople')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'tblPeople' })).toBeInTheDocument()
+  })
+
+  it('delete asks first and Cancel keeps the table', async () => {
+    const user = setup(noRelsWs())
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent("Do you want to permanently delete the table 'tblMembers'?")
+    await user.click(within(dialog).getByRole('button', { name: 'No' }))
+    expect(within(tablesList()).getByText('tblMembers')).toBeInTheDocument()
+  })
+
+  it('delete with Yes removes the table and closes its tab', async () => {
+    const user = setup(noRelsWs())
+    await user.dblClick(navItem('tblMembers'))
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes' }))
+    await within(tablesList()).findAllByRole('listitem')
+    expect(within(tablesList()).queryByText('tblMembers')).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'tblMembers' })).toBeNull()
+  })
+
+  it('deleting a table names the saved query that goes with it', async () => {
+    const base = noRelsWs()
+    const qry = { name: 'qryMembers', sources: ['tblMembers'], joins: [], columns: [], totals: false }
+    const user = setup({ ...base, model: { ...base.model, queries: [qry] } })
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent(
+      "Do you want to permanently delete the table 'tblMembers'? The query 'qryMembers' uses this table and will also be deleted.",
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Yes' }))
+    expect(await screen.findByRole('list', { name: 'Queries' })).toBeEmptyDOMElement()
+  })
+
+  it('delete in a relationship shows the Relationships-window message', async () => {
+    const user = setup()
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblLoans') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent(
+      'To delete this table, you must first delete its relationships to other tables in the Relationships window.',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    expect(within(tablesList()).getByText('tblLoans')).toBeInTheDocument()
+  })
+
+  it('Escape closes a dialog; focus returns to the opener', async () => {
+    const user = setup(noRelsWs())
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(navItem('tblMembers')).toHaveFocus()
+    expect(within(tablesList()).getByText('tblMembers')).toBeInTheDocument()
+  })
+
+  it('the ribbon shows only supported commands', async () => {
+    const user = setup()
+    const tabs = within(screen.getByRole('tablist', { name: 'Ribbon' })).getAllByRole('tab')
+    expect(tabs.map((t) => t.textContent)).toEqual(['File', 'Home', 'Create', 'Database Tools'])
+    const commands: string[] = []
+    for (const name of ['Home', 'Create', 'Database Tools']) {
+      await user.click(screen.getByRole('tab', { name }))
+      const panel = screen.getByRole('tabpanel', { name })
+      commands.push(...within(panel).getAllByRole('button').map((b) => b.textContent ?? ''))
+    }
+    expect(commands).toEqual(['View', 'Table Design', 'Query Design', 'Relationships'])
+    expect(screen.queryByText(/Form|Report/)).toBeNull()
+  })
+
+  it('keyboard: Enter opens a nav item and the context-menu key opens its menu', async () => {
+    const user = setup()
+    navItem('tblLoans').focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('tab', { name: 'tblLoans' })).toHaveAttribute('aria-selected', 'true')
+    navItem('tblBooks').focus()
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    expect(screen.getAllByRole('menuitem')[0]).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(navItem('tblBooks')).toHaveFocus()
+  })
+})

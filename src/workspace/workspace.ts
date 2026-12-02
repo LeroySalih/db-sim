@@ -119,3 +119,34 @@ export function deleteTable(ws: Workspace, name: string): OpResult {
     },
   }
 }
+
+export function renameQuery(ws: Workspace, oldName: string, newName: string): OpResult {
+  if (!ws.model.queries.some((q) => q.name === oldName)) {
+    return { ok: false, message: `The query '${oldName}' does not exist.` }
+  }
+  const msg = checkObjectName(ws, newName, oldName)
+  if (msg) return { ok: false, message: msg }
+  const re = (n: string) => (n === oldName ? newName : n)
+  const queries: QueryDef[] = ws.model.queries.map((q) => ({
+    ...q,
+    name: re(q.name),
+    sources: q.sources.map(re),
+    joins: q.joins.map((j) => ({ ...j, leftTable: re(j.leftTable), rightTable: re(j.rightTable) })),
+    columns: q.columns.map((c) => (c.table === undefined ? c : { ...c, table: re(c.table) })),
+  }))
+  return { ok: true, value: { ...ws, model: { ...ws.model, queries } } }
+}
+
+export function deleteQuery(ws: Workspace, name: string): OpResult {
+  if (!ws.model.queries.some((q) => q.name === name)) {
+    return { ok: false, message: `The query '${name}' does not exist.` }
+  }
+  const user = ws.model.queries.find((q) => q.name !== name && q.sources.includes(name))
+  if (user) {
+    return { ok: false, message: `The query '${name}' is used by the query '${user.name}'. Delete that query first.` }
+  }
+  return {
+    ok: true,
+    value: { ...ws, model: { ...ws.model, queries: ws.model.queries.filter((q) => q.name !== name) } },
+  }
+}

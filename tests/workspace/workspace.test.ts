@@ -3,8 +3,10 @@ import { libraryModel, visibleData } from '../fixtures/library'
 import {
   checkObjectName,
   createTable,
+  deleteQuery,
   deleteTable,
   newWorkspace,
+  renameQuery,
   renameTable,
 } from '../../src/workspace/workspace'
 import { starterLibrary, starterLibraryNoRelationships } from '../../src/starter/library'
@@ -192,5 +194,57 @@ describe('starter library', () => {
     expect(starterLibraryNoRelationships.model.relationships).toEqual([])
     expect(starterLibraryNoRelationships.model.tables).toEqual(libraryModel.tables)
     expect(starterLibraryNoRelationships.data).toEqual(visibleData)
+  })
+})
+
+describe('renameQuery', () => {
+  it('renames the query and every reference to it in other queries', () => {
+    const base = query({ name: 'qryBase' })
+    const derived = query({
+      name: 'qryDerived',
+      sources: ['qryBase'],
+      joins: [{ leftTable: 'qryBase', leftField: 'Title', rightTable: 'qryBase', rightField: 'Title' }],
+      columns: [{ field: 'Title', table: 'qryBase', show: true, criteria: [''] }],
+    })
+    const ws = newWorkspace({ ...noRels(), queries: [base, derived] }, visibleData)
+    const snapshot = JSON.stringify(ws)
+    const r = renameQuery(ws, 'qryBase', 'qryTitles')
+    expect(JSON.stringify(ws)).toBe(snapshot)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    const [a, b] = r.value.model.queries
+    expect(a.name).toBe('qryTitles')
+    expect(b.sources).toEqual(['qryTitles'])
+    expect(b.joins[0]).toMatchObject({ leftTable: 'qryTitles', rightTable: 'qryTitles' })
+    expect(b.columns[0].table).toBe('qryTitles')
+  })
+  it('refuses a duplicate name and an unknown query', () => {
+    const ws = newWorkspace({ ...noRels(), queries: [query()] }, visibleData)
+    expect(renameQuery(ws, 'qryBooks', 'tblBooks')).toEqual({
+      ok: false,
+      message: "The object 'tblBooks' already exists. Use a different name.",
+    })
+    expect(renameQuery(ws, 'nope', 'qryX')).toEqual({ ok: false, message: "The query 'nope' does not exist." })
+  })
+})
+
+describe('deleteQuery', () => {
+  it('removes the query', () => {
+    const ws = newWorkspace({ ...noRels(), queries: [query()] }, visibleData)
+    const r = deleteQuery(ws, 'qryBooks')
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.value.model.queries).toEqual([])
+    expect(ws.model.queries).toHaveLength(1)
+  })
+  it('is refused while another query uses it as a source', () => {
+    const base = query({ name: 'qryBase' })
+    const derived = query({ name: 'qryDerived', sources: ['qryBase'] })
+    const ws = newWorkspace({ ...noRels(), queries: [base, derived] }, visibleData)
+    expect(deleteQuery(ws, 'qryBase')).toEqual({
+      ok: false,
+      message: "The query 'qryBase' is used by the query 'qryDerived'. Delete that query first.",
+    })
+    expect(deleteQuery(ws, 'nope')).toEqual({ ok: false, message: "The query 'nope' does not exist." })
   })
 })

@@ -1,0 +1,90 @@
+// Tabbed documents: one tab per open document, with a close button beside each tab.
+import type { KeyboardEvent, ReactNode } from 'react'
+import { useApp } from '../app/store'
+import { docLabel, type Doc } from '../app/state'
+import { useCommands } from './commands'
+import { CloseIcon, DesignIcon, QueryIcon, RelationshipsIcon, TableIcon } from './icons'
+
+const tabId = (doc: Doc) => `doc-tab-${doc.id}`
+export const panelId = (doc: Doc) => `doc-panel-${doc.id}`
+
+function DocIcon({ doc }: { doc: Doc }) {
+  if (doc.kind === 'relationships') return <RelationshipsIcon />
+  if (doc.view === 'design') return <DesignIcon />
+  return doc.kind === 'table' ? <TableIcon /> : <QueryIcon />
+}
+
+export function DocumentTabs({ children }: { children: (doc: Doc) => ReactNode }) {
+  const { state, dispatch } = useApp()
+  const cmd = useCommands()
+  const active = state.docs.find((d) => d.id === state.activeId) ?? null
+
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>, i: number) => {
+    const n = state.docs.length
+    let next = -1
+    if (e.key === 'ArrowRight') next = (i + 1) % n
+    else if (e.key === 'ArrowLeft') next = (i - 1 + n) % n
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = n - 1
+    else if (e.key === 'Delete' || (e.key === 'F4' && e.ctrlKey)) {
+      e.preventDefault()
+      void cmd.closeDocument(state.docs[i].id)
+      return
+    }
+    if (next < 0) return
+    e.preventDefault()
+    dispatch({ type: 'activate', id: state.docs[next].id })
+    document.getElementById(tabId(state.docs[next]))?.focus()
+  }
+
+  return (
+    <div className="documents">
+      {state.docs.length > 0 && (
+        <div className="doc-tabs" role="tablist" aria-label="Documents">
+          {state.docs.map((doc, i) => {
+            const selected = doc.id === state.activeId
+            const label = docLabel(doc)
+            return (
+              <div key={doc.id} className={`doc-tab${selected ? ' selected' : ''}`} role="presentation">
+                <button
+                  type="button"
+                  role="tab"
+                  id={tabId(doc)}
+                  aria-selected={selected}
+                  aria-controls={selected ? panelId(doc) : undefined}
+                  tabIndex={selected ? 0 : -1}
+                  className="doc-tab-label"
+                  onClick={() => dispatch({ type: 'activate', id: doc.id })}
+                  onMouseDown={(e) => {
+                    if (e.button === 1) {
+                      e.preventDefault()
+                      void cmd.closeDocument(doc.id)
+                    }
+                  }}
+                  onKeyDown={(e) => onKeyDown(e, i)}
+                >
+                  <DocIcon doc={doc} />
+                  <span>{label}</span>
+                </button>
+                <button
+                  type="button"
+                  className="doc-tab-close"
+                  aria-label={`Close ${label}`}
+                  title={`Close ${label}`}
+                  onClick={() => void cmd.closeDocument(doc.id)}
+                >
+                  <CloseIcon />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {active && (
+        <div className="doc-panel" role="tabpanel" id={panelId(active)} aria-labelledby={tabId(active)}>
+          {children(active)}
+        </div>
+      )}
+    </div>
+  )
+}

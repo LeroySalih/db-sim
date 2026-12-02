@@ -1,0 +1,370 @@
+/* Application shell: title bar, ribbon, navigation pane, document tabs, sidebar, menus, dialogs. */
+
+.shell {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  height: 100svh;
+  min-height: 600px;
+  min-width: 1024px;
+  overflow: hidden;
+}
+
+.title-bar {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  padding: 4px 12px;
+  font-weight: 600;
+}
+
+/* ---- ribbon ---- */
+
+.ribbon {
+  background: var(--bg-ribbon);
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.ribbon-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 6px;
+  background: var(--bg-ribbon);
+}
+
+.ribbon-tab {
+  font: inherit;
+  border: var(--border-width) solid transparent;
+  border-bottom: none;
+  background: transparent;
+  color: var(--text);
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.ribbon-tab:hover {
+  background: var(--bg-hover);
+}
+
+.ribbon-tab[aria-selected='true'] {
+  background: var(--bg-panel);
+  border-color: var(--border);
+  position: relative;
+  top: 1px;
+}
+
+.ribbon-tab.file {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.ribbon-tab.contextual {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ribbon-panel {
+  display: flex;
+  gap: 4px;
+  min-height: 78px;
+  padding: 4px 6px;
+  background: var(--bg-panel);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.ribbon-group {
+  display: flex;
+  flex-direction: column;
+  padding: 0 6px;
+  border-right: var(--border-width) solid var(--border);
+}
+
+.ribbon-group-commands {
+  display: flex;
+  gap: 2px;
+  flex: 1;
+}
+
+.ribbon-group-label {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.ribbon-command {
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 56px;
+  padding: 4px 6px;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ribbon-command:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+
+.ribbon-command[aria-pressed='true'] {
+  background: var(--bg-selected);
+  border-color: var(--border-strong);
+}
+
+.ribbon-command:disabled {
+  color: var(--text-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ribbon-command svg {
+  color: var(--accent);
+}
+
+/* ---- main area ---- */
+
+.shell-main {
+  display: grid;
+  grid-template-columns: 220px 1fr 260px;
+  min-height: 0;
+}
+
+.nav-pane {
+  background: var(--bg-nav);
+  border-right: var(--border-width) solid var(--border);
+  overflow: auto;
+}
+
+.nav-title {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  padding: 4px 8px;
+  font-weight: 600;
+}
+
+.nav-group-header {
+  font: inherit;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 4px 8px;
+  border: none;
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--bg-header);
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 16px;
+  cursor: default;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.nav-item:hover {
+  background: var(--bg-hover);
+}
+
+.nav-item:focus {
+  background: var(--bg-selected);
+}
+
+.nav-icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.nav-rename {
+  font: inherit;
+  width: 100%;
+  padding: 0 2px;
+}
+
+.shell-documents {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.documents {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.doc-tabs {
+  display: flex;
+  gap: 1px;
+  background: var(--bg-panel);
+  border-bottom: var(--border-width) solid var(--border);
+  overflow-x: auto;
+}
+
+.doc-tab {
+  display: flex;
+  align-items: center;
+  border: var(--border-width) solid var(--border);
+  border-bottom: none;
+  background: var(--bg-header);
+}
+
+.doc-tab.selected {
+  background: var(--bg);
+  border-top: 2px solid var(--accent);
+}
+
+.doc-tab-label {
+  font: inherit;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.doc-tab-label svg {
+  color: var(--accent);
+}
+
+.doc-tab-close {
+  display: flex;
+  align-items: center;
+  padding: 4px 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.doc-tab-close:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.doc-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg);
+}
+
+.doc-placeholder {
+  height: 100%;
+}
+
+.task-sidebar {
+  background: var(--bg-nav);
+  border-left: var(--border-width) solid var(--border);
+  overflow: auto;
+}
+
+/* ---- context menu ---- */
+
+.context-menu {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 2px;
+  background: var(--bg);
+  border: var(--border-width) solid var(--border-strong);
+  box-shadow: 2px 2px 6px rgb(0 0 0 / 0.25);
+}
+
+.context-menu [role='menuitem'] {
+  font: inherit;
+  text-align: left;
+  padding: 4px 24px 4px 12px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: default;
+}
+
+.context-menu [role='menuitem']:hover:not(:disabled),
+.context-menu [role='menuitem']:focus {
+  background: var(--bg-selected);
+  outline: none;
+}
+
+.context-menu [role='menuitem']:disabled {
+  color: var(--text-muted);
+}
+
+/* ---- message box ---- */
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.15);
+}
+
+.dialog {
+  min-width: 320px;
+  max-width: 520px;
+  background: var(--bg-panel);
+  border: var(--border-width) solid var(--border-strong);
+  box-shadow: 4px 4px 16px rgb(0 0 0 / 0.3);
+}
+
+.dialog-title {
+  padding: 4px 10px;
+  background: var(--bg-ribbon);
+  border-bottom: var(--border-width) solid var(--border);
+  font-weight: 600;
+}
+
+.dialog-body {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 16px 16px 8px;
+}
+
+.dialog-icon {
+  flex: none;
+}
+
+.dialog-message {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.dialog-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px 14px;
+}
+
+.dialog-buttons button {
+  font: inherit;
+  min-width: 76px;
+  padding: 3px 10px;
+}

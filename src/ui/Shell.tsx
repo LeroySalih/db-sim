@@ -1,0 +1,111 @@
+// The application window: title bar, ribbon, navigation pane, tabbed documents, task sidebar.
+import type { ComponentType, ReactNode } from 'react'
+import { APP_TITLE, useApp, type AppApi } from '../app/store'
+import type { Doc } from '../app/state'
+import { MenuHost } from './ContextMenu'
+import { DialogHost } from './Dialog'
+import { DocumentTabs } from './DocumentTabs'
+import { NavPane } from './NavPane'
+import { Ribbon } from './Ribbon'
+import { ViewHostProvider, useViewHost, type RibbonGroup } from './viewHost'
+import './shell.css'
+
+// ---- view registry --------------------------------------------------------------------------
+
+/** Every document view the shell can show. */
+export type ViewKey = 'table:datasheet' | 'table:design' | 'query:design' | 'query:datasheet' | 'query:sql' | 'relationships'
+
+export const viewKey = (doc: Doc): ViewKey =>
+  doc.kind === 'relationships' ? 'relationships' : (`${doc.kind}:${doc.view}` as ViewKey)
+
+/** Props every document view receives. A view is mounted only while its document is active. */
+export interface ViewProps {
+  doc: Doc
+}
+
+/**
+ * Register a view here (one line per view key) when it is built:
+ *   'table:datasheet': DatasheetView,   // Task 8
+ *   'table:design': TableDesignView,    // Task 9
+ *   'relationships': RelationshipsView, // Task 11
+ *   'query:design': QueryDesignView,    // Task 13
+ *   'query:datasheet' / 'query:sql'     // Task 14
+ * Views publish contextual ribbon groups and a save handler with `useRibbonGroups` /
+ * `useDocHandlers` from ./viewHost.
+ */
+const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {}
+
+/** Placeholder for views not built yet. */
+function PlaceholderView({ doc }: ViewProps) {
+  const view = doc.kind === 'relationships' ? undefined : doc.view
+  return <div data-testid="doc-body" data-doc-kind={doc.kind} data-doc-view={view} className="doc-placeholder" />
+}
+
+export function viewFor(doc: Doc): ComponentType<ViewProps> {
+  return views[viewKey(doc)] ?? PlaceholderView
+}
+
+/**
+ * Static contextual ribbon groups per view key, for commands that need nothing from inside the
+ * view (they get the document and the app API). Commands that need view state (selected rows,
+ * the query draft) are published by the view itself with `useRibbonGroups`.
+ */
+const contextualRibbon: Partial<Record<ViewKey, (doc: Doc, app: AppApi) => RibbonGroup[]>> = {}
+
+export function ribbonGroupsFor(doc: Doc | null, app: AppApi): RibbonGroup[] {
+  if (!doc) return []
+  return contextualRibbon[viewKey(doc)]?.(doc, app) ?? []
+}
+
+// ---- shell ----------------------------------------------------------------------------------
+
+export interface ShellProps {
+  /** Content of the right-hand task sidebar (filled by Plan 3). */
+  sidebar?: ReactNode
+}
+
+export function Shell(props: ShellProps) {
+  return (
+    <ViewHostProvider>
+      <ShellLayout {...props} />
+    </ViewHostProvider>
+  )
+}
+
+function ShellLayout({ sidebar }: ShellProps) {
+  const app = useApp()
+  const host = useViewHost()
+  const active = app.state.docs.find((d) => d.id === app.state.activeId) ?? null
+
+  const staticGroups = ribbonGroupsFor(active, app)
+  const published = host.ribbonFor(active?.id ?? null)
+  const invoke = (groupId: string, commandId: string) => {
+    const fromStatic = staticGroups.find((g) => g.id === groupId)?.commands.find((c) => c.id === commandId)
+    if (fromStatic) {
+      if (!fromStatic.disabled) fromStatic.onClick()
+    } else if (active) host.invoke(active.id, groupId, commandId)
+  }
+
+  return (
+    <div className="shell">
+      <header className="title-bar">{APP_TITLE}</header>
+      <Ribbon contextual={[...staticGroups, ...published]} invoke={invoke} />
+      <div className="shell-main">
+        <NavPane />
+        <main className="shell-documents">
+          <DocumentTabs>
+            {(doc) => {
+              const View = viewFor(doc)
+              return <View key={doc.id} doc={doc} />
+            }}
+          </DocumentTabs>
+        </main>
+        <aside className="task-sidebar" aria-label="Task sidebar">
+          {sidebar}
+        </aside>
+      </div>
+      <MenuHost />
+      <DialogHost />
+    </div>
+  )
+}

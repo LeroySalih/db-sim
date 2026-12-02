@@ -1,0 +1,222 @@
+// Application state: the workspace, open documents, active tab, dialog and context menu.
+// Pure reducer plus a React-free operation queue (store.tsx wires both into React).
+import type { QueryDef, Table } from '../model/types'
+import type { OpResult, Workspace } from '../workspace/types'
+
+export type DocView = 'design' | 'datasheet' | 'sql'
+
+export type Doc =
+  | { id: string; kind: 'table'; name: string; view: 'design' | 'datasheet'; draft?: Table }
+  | { id: string; kind: 'query'; name: string; view: DocView; draft?: QueryDef }
+  | { id: string; kind: 'relationships' }
+
+export type ObjectKind = 'table' | 'query'
+
+export interface DialogSpec {
+  title: string
+  message: string
+  buttons: { label: string; value: string }[]
+  kind?: 'info' | 'warning' | 'error' | 'question'
+}
+
+export interface MenuItem {
+  label: string
+  onSelect: () => void
+  disabled?: boolean
+}
+
+/** A context or drop-down menu at a screen position (`position: fixed` coordinates). */
+export interface MenuSpec {
+  x: number
+  y: number
+  items: MenuItem[]
+  /** Accessible name of the menu. */
+  label?: string
+}
+
+export interface AppState {
+  ws: Workspace
+  docs: Doc[]
+  activeId: string | null
+  dialog: DialogSpec | null
+  menu: MenuSpec | null
+}
+
+export type Action =
+  | { type: 'openDoc'; doc: Doc }
+  | { type: 'closeDoc'; id: string }
+  | { type: 'activate'; id: string }
+  | { type: 'setView'; id: string; view: DocView }
+  | { type: 'setWorkspace'; ws: Workspace }
+  /**
+   * Sets or clears a document's unsaved draft. Passing `name` as well renames the document
+   * (used when a new object is saved for the first time: clear the draft and give the saved name;
+   * the document keeps its id).
+   */
+  | { type: 'setDraft'; id: string; draft: Table | QueryDef | undefined; name?: string }
+  | { type: 'showDialog'; dialog: DialogSpec }
+  | { type: 'closeDialog' }
+  | { type: 'renameDoc'; kind: ObjectKind; oldName: string; newName: string }
+  | { type: 'dropDocs'; kind: ObjectKind; name: string }
+  | { type: 'showMenu'; menu: MenuSpec }
+  | { type: 'closeMenu' }
+
+// ---- document helpers ---------------------------------------------------------------------
+
+// Document ids are opaque and stay the same for the life of a tab (through renames and a new
+// object's first save). A saved object has at most one tab: documents are matched by kind + name.
+let seq = 0
+const nextId = (prefix: string) => `${prefix}-${++seq}`
+
+export const tableDoc = (name: string, view: 'design' | 'datasheet'): Doc => ({ id: nextId('table'), kind: 'table', name, view })
+export const queryDoc = (name: string, view: DocView): Doc => ({ id: nextId('query'), kind: 'query', name, view })
+export const relationshipsDoc = (): Doc => ({ id: 'relationships', kind: 'relationships' })
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** The open document for a saved object (or the Relationships window), if any. */
+export function findDoc(docs: Doc[], kind: Doc['kind'], name?: string): Doc | undefined {
+  return docs.find((d) => d.kind === kind && (d.kind === 'relationships' || (name !== undefined && sameName(d.name, name))))
+}
+
+export const docLabel = (doc: Doc) => (doc.kind === 'relationships' ? 'Relationships' : doc.name)
+
+/** First free `Table1`, `Table2`… (or `Query1`…) among saved objects and open documents. */
+export function nextNewName(state: AppState, base: 'Table' | 'Query'): string {
+  const used = new Set<string>()
+  for (const t of state.ws.model.tables) used.add(t.name.toLowerCase())
+  for (const q of state.ws.model.queries) used.add(q.name.toLowerCase())
+  for (const d of state.docs) if (d.kind !== 'relationships') used.add(d.name.toLowerCase())
+  let n = 1
+  while (used.has(`${base}${n}`.toLowerCase())) n++
+  return `${base}${n}`
+}
+
+export function newTableDoc(state: AppState): Doc {
+  const name = nextNewName(state, 'Table')
+  return { id: nextId('table'), kind: 'table', name, view: 'design', draft: { name, fields: [], primaryKey: [] } }
+}
+
+export function newQueryDoc(state: AppState): Doc {
+  const name = nextNewName(state, 'Query')
+  return {
+    id: nextId('query'),
+    kind: 'query',
+    name,
+    view: 'design',
+    draft: { name, sources: [], joins: [], columns: [], totals: false },
+  }
+}
+
+export function initialState(ws: Workspace): AppState {
+  return { ws, docs: [], activeId: null, dialog: null, menu: null }
+}
+
+// ---- reducer --------------------------------------------------------------------------------
+
+function closeIds(state: AppState, ids: Set<string>): AppState {
+  if (ids.size === 0) return state
+  const docs = state.docs.filter((d) => !ids.has(d.id))
+  let activeId = state.activeId
+  if (activeId !== null && ids.has(activeId)) {
+    // Activate the next remaining tab to the right of the closed one, else the one to its left.
+    const idx = state.docs.findIndex((d) => d.id === activeId)
+    const right = state.docs.slice(idx + 1).find((d) => !ids.has(d.id))
+    const left = state.docs
+      .slice(0, idx)
+      .reverse()
+      .find((d) => !ids.has(d.id))
+    activeId = (right ?? left)?.id ?? null
+  }
+  return { ...state, docs, activeId }
+}
+
+export function reducer(state: AppState, action: Action): AppState {
+  switch (action.type) {
+    case 'openDoc': {
+      const { doc } = action
+      // A draft of a new object always gets its own tab; a saved object has at most one.
+      const existing =
+        doc.kind === 'relationships'
+          ? findDoc(state.docs, 'relationships')
+          : doc.draft === undefined
+            ? findDoc(state.docs, doc.kind, doc.name)
+            : undefined
+      if (!existing) return { ...state, docs: [...state.docs, doc], activeId: doc.id }
+      const docs =
+        doc.kind !== 'relationships' && existing.kind !== 'relationships' && existing.view !== doc.view
+          ? state.docs.map((d) => (d === existing ? ({ ...existing, view: doc.view } as Doc) : d))
+          : state.docs
+      return { ...state, docs, activeId: existing.id }
+    }
+    case 'closeDoc':
+      return closeIds(state, new Set([action.id]))
+    case 'activate':
+      return state.docs.some((d) => d.id === action.id) ? { ...state, activeId: action.id } : state
+    case 'setView':
+      return {
+        ...state,
+        docs: state.docs.map((d) => {
+          if (d.id !== action.id || d.kind === 'relationships') return d
+          if (d.kind === 'table' && action.view === 'sql') return d
+          return { ...d, view: action.view } as Doc
+        }),
+      }
+    case 'setWorkspace':
+      return { ...state, ws: action.ws }
+    case 'setDraft':
+      return {
+        ...state,
+        docs: state.docs.map((d): Doc => {
+          if (d.id !== action.id || d.kind === 'relationships') return d
+          return { ...d, draft: action.draft, ...(action.name !== undefined ? { name: action.name } : {}) } as Doc
+        }),
+      }
+    case 'showDialog':
+      return { ...state, dialog: action.dialog }
+    case 'closeDialog':
+      return { ...state, dialog: null }
+    case 'renameDoc': {
+      const target = findDoc(state.docs, action.kind, action.oldName)
+      if (!target) return state
+      return { ...state, docs: state.docs.map((d) => (d === target ? ({ ...d, name: action.newName } as Doc) : d)) }
+    }
+    case 'dropDocs': {
+      const target = findDoc(state.docs, action.kind, action.name)
+      return target ? closeIds(state, new Set([target.id])) : state
+    }
+    case 'showMenu':
+      return { ...state, menu: action.menu }
+    case 'closeMenu':
+      return state.menu ? { ...state, menu: null } : state
+  }
+}
+
+// ---- operation queue --------------------------------------------------------------------------
+
+export type Op = (ws: Workspace) => Promise<OpResult> | OpResult
+
+/**
+ * Serialises workspace operations: each op starts only after the previous one has committed,
+ * and receives the workspace as it is at that moment. A successful result is committed; a failed
+ * one is reported through `fail` and leaves the workspace unchanged. A thrown error counts as a
+ * failure (its message is reported) and never blocks later operations.
+ */
+export function createOpQueue(io: { get: () => Workspace; commit: (ws: Workspace) => void; fail: (message: string) => void }) {
+  let tail: Promise<unknown> = Promise.resolve()
+  return function run(op: Op): Promise<OpResult> {
+    const p = tail.then(async (): Promise<OpResult> => {
+      let result: OpResult
+      try {
+        result = await op(io.get())
+      } catch (e) {
+        result = { ok: false, message: e instanceof Error ? e.message : String(e) }
+      }
+      if (result.ok) io.commit(result.value)
+      else io.fail(result.message)
+      return result
+    })
+    tail = p.catch(() => {})
+    return p
+  }
+}
