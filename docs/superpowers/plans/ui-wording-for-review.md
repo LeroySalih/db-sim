@@ -434,6 +434,47 @@ Check and start errors come with a path (for example `exercise.successCriteria[0
 - Validation failure (src/content/validateLesson): The lesson could not be validated: <error>
 - describe_check_kinds (src/content/describe): one purpose sentence per kind and one description per field, plus the common fields id ("Required. A short id, unique in the lesson (the compiler renames it <criterionId>/<n>)."), kind ("Required. One of the kinds below.") and failMessage ("Optional. Shown to the pupil instead of the built-in message when the check fails (not when it is unsure)."), and the reference SQL rules ("SQLite SQL run on the scenario's data: Yes/No values are -1/0, round with ACC_ROUND(x, n), today is ACC_DATE(), dates are ISO text ('2018-01-01'), add COLLATE NOCASE to text comparisons."). The full text is in src/content/describe.ts (DOCS), to be reviewed there.
 
+### Content store (Plan 5 Task 3, mcp/store.ts, shown to the MCP client)
+
+Errors are `{ path, message }`; `<…>` marks a value filled in. The slug and reserved-word messages repeat the Task 1 validator wording on purpose.
+- Id not text (any store call taking an id): Expected text (a string).
+- Id not a slug (getUnit/deleteUnit/deleteLesson): Must be a slug: lowercase letters a–z, digits and hyphens, starting with a letter or digit, at most 64 characters (got "<id>").
+- Reserved word id: "<id>" is a reserved word: choose another id.
+- Windows device name as an id (con, prn, aux, nul, com0–9, lpt0–9): "<id>" is a reserved device name on Windows: choose another id.
+- Revision conflict (expectedRevision is not the stored revision; 0 means "must not exist yet"): "<title>" changed since you read it: the current revision is <n>. Read it again and retry.
+- Unit missing (deleteUnit): Unit "<id>" does not exist.
+- Lesson's unit missing (putLesson): Unit "<id>" does not exist: create it first or use an existing unit id.
+- Lesson missing (deleteLesson): Lesson "<id>" does not exist.
+- Lesson id used in another unit: Lesson "<id>" already exists in unit "<unitId>": lesson ids must be unique across all units.
+- Lesson HTML the sanitiser changed (the store also sanitises on write): The lesson text has content that is not allowed: <what was removed, separated by "; ">. Remove it and try again.
+- A store folder or file is a link (symbolic link): "<content/units/…>" is a link to somewhere outside the content folder: the store will not write there. Remove the link.
+- Something else where a folder should be: "<path>" is not a folder: move it away and try again.
+- Something else where a content file should be: "<path>" is not a file: move it away and try again.
+- Disk error while saving: The file could not be saved (<error code>). Try again.
+- Picture not bytes: Expected the picture's bytes.
+- Empty picture: The picture is empty.
+- Picture too large: The picture is <n.n> MB; pictures can be at most 1 MB. Make it smaller and try again.
+- Not a picture (decided by the first bytes, not the name or type): This file is not a PNG, JPEG, GIF or WebP picture (HTML, SVG and other files are not allowed).
+- Picture sent with the wrong type: The picture is a <PNG|JPEG|GIF|WebP> image but was sent as "<type>": send it as <image/png|image/jpeg|image/gif|image/webp>.
+- Bad picture name: A picture name must be text of 1 to 255 characters without control characters.
+- Picture name ending in a dot or space: A picture name cannot end with a dot or a space.
+- Picture named like a Windows device: "<name>" is a reserved device name on Windows: choose another name.
+- Picture cap: There are already 200 pictures, the most allowed. Remove pictures that are no longer used first.
+- Different picture, same stored name (8-hex hash clash, very unlikely): A different picture already has this name. Rename the picture and try again.
+- problems(), file not JSON: This file is not valid JSON, so it was skipped.
+- problems(), file fails validation: This file has invalid content, so it was skipped: <path: message; … (and <n> more)>
+- problems(), stored id differs from the folder or file name: id: Must be "<expected>" (where this file is stored), got "<id>".
+- problems(), file over 1 MB: This file is larger than 1 MB, so it was skipped.
+- problems(), a link: This is a link to somewhere outside the content folder, so it was skipped.
+- problems(), a folder where a file should be: This is not a file, so it was skipped.
+- problems(), a file where a folder should be: This is not a folder, so it was skipped.
+- problems(), stray file in content/units: This file does not belong in the content folder, so it was ignored.
+- problems(), unit folder name not an id: This folder name is not a valid unit id, so it was skipped.
+- problems(), lesson file name not an id: This file name is not a valid lesson id, so it was skipped.
+- problems(), unit folder without unit.json: This unit folder has no unit.json, so it was skipped.
+- problems(), read error: This could not be read (<error code>), so it was skipped.
+- problems(), same lesson id in two units: A lesson with this id is also in unit "<unitId>": lesson ids must be unique, so this copy was skipped.
+
 ## Check in real Access
 
 Wording to confirm against UK Access:
