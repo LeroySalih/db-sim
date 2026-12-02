@@ -4,7 +4,7 @@ import { runChecks } from '../../src/checks/runChecks'
 import { compileLesson } from '../../src/content/compile'
 import { resolveStart } from '../../src/content/scenarios'
 import type { ExerciseStart } from '../../src/content/types'
-import { checkLesson, findKeyLiteral, lintReferenceSql } from '../../src/content/validateLesson'
+import { checkLesson, findKeyLiteral, lintReferenceSql, referenceDependsOnKeys } from '../../src/content/validateLesson'
 import type { QueryDef } from '../../src/model/types'
 import { batchA } from '../../src/tasks/batchA'
 import { batchC } from '../../src/tasks/batchC'
@@ -550,5 +550,118 @@ describe('checkLesson: quoted key spellings are refused (round 3)', () => {
     const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
     expect(report.problems).toEqual([keyProblem(where)])
     expect(report.ok).toBe(false)
+  })
+})
+
+// ----- fix round 4 (Task 2 re-review round 3): text lint gaps and the key-shuffle net -----
+
+const SHUFFLE = 'Criterion "right-books", check 1: The reference query returns different records when the ID numbers are different (it probably picks records by their ID numbers), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead.'
+const EXAMPLE_SHUFFLE = 'Criterion "right-books", check 1: The model answer\'s query returns different records when the ID numbers are different (it probably picks records by their ID numbers); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead.'
+/** The t10 model answer with one hidden extra column carrying a criterion. */
+const exampleWith = (field: string, criterion: string): QueryDef => ({ name: 'qrySciFiBooks', sources: ['tblBooks'], joins: [], totals: false, columns: [
+  { field: 'Title', table: 'tblBooks', show: true, criteria: [] }, { field: 'Author', table: 'tblBooks', show: true, criteria: [] },
+  { field: 'Price', table: 'tblBooks', show: true, criteria: [] }, { field, table: field.includes(':') ? undefined : 'tblBooks', show: false, criteria: [criterion] }] })
+
+describe('findKeyLiteral round 4', () => {
+  const KEYS = ['BookID', 'MemberID', 'LoanID']
+  it.each([
+    ['SELECT Title FROM tblBooks WHERE BookID = "5"', 'BookID = "5"'],
+    ['SELECT Title FROM tblBooks WHERE BookID IN ("5","6")', 'BookID IN ("5","6")'],
+    ['SELECT Title FROM tblBooks WHERE BookID BETWEEN "5" AND "8"', 'BookID BETWEEN "5" AND "8"'],
+    ['SELECT Title FROM tblBooks WHERE BookID NOT BETWEEN 5 AND 8', 'BookID NOT BETWEEN 5 AND 8'],
+    ['SELECT Title FROM tblBooks WHERE BookID = (5)', 'BookID = (5)'],
+    ['SELECT Title FROM tblBooks WHERE BookID = 5 + Price AND Genre = \'x\'', 'BookID = 5 + Price'],
+    ['BookID=5', 'BookID=5'],
+    ['BookID IN (5,6)', 'BookID IN (5,6)'],
+    ['5=BookID', '5=BookID'],
+    ['[BookID]=5', '[BookID]=5'],
+    ['WHERE 5 = [BookID]', '5 = [BookID]'],
+  ])('flags %s', (sql, fragment) => expect(findKeyLiteral(sql, KEYS)).toBe(fragment))
+  it('does not read a spaced bracketed name as a key', () => {
+    expect(findKeyLiteral('SELECT Title FROM tblBooks WHERE [Book ID] = 5', ['ID', 'BookID'])).toBeUndefined()
+    expect(findKeyLiteral('SELECT Title FROM tblBooks WHERE `Loan ID` = 5', ['ID'])).toBeUndefined()
+  })
+})
+
+describe('checkLesson round 4: each spelling gives exactly one problem', () => {
+  it.each([
+    ['BookID = "5"'], ['BookID IN ("5","6")'], ['BookID BETWEEN "5" AND "8"'], ['BookID NOT BETWEEN 5 AND 8'], ['BookID = (5)'],
+  ])('reference: %s', async (where) => {
+    const l = queryWithSql(`SELECT Title, Author, Price FROM tblBooks WHERE ${where}`)
+    const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
+    expect(report.problems).toEqual([keyProblem(where)])
+  })
+  it.each([
+    ['BookID IN (SELECT 5 UNION SELECT 6)'],
+    ["CAST('5' AS INTEGER) = BookID"],
+    ['BookID - 4 = 1'],
+    ['abs(BookID) < 9'],
+  ])('reference, caught only by the key-shuffle net: %s', async (where) => {
+    expect(findKeyLiteral(`SELECT Title FROM tblBooks WHERE ${where}`, ['BookID'])).toBeUndefined()
+    const l = queryWithSql(`SELECT Title, Author, Price FROM tblBooks WHERE ${where}`)
+    const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
+    expect(report.problems).toEqual([SHUFFLE])
+  })
+  it('a reference with LIMIT that depends on IDs is only a warning', async () => {
+    const l = queryWithSql("SELECT Title, Author, Price FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE AND BookID - 4 >= 2 LIMIT 10")
+    const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
+    expect(report.warnings).toEqual(['Criterion "right-books", check 1: The reference query returns different records when the ID numbers are different; it uses LIMIT, so this may only be the order of tied rows. Check it does not pick records by their ID numbers.'])
+  })
+  it.each([
+    ['BookID', 'In (?, 5)'], ['BookID', 'Not Between 5 And 8'], ['BookID', 'Is 5'], ['BookID', 'Is Not 5'],
+    ['BookID', '>2+3'], ['BookID', '=(5)'], ['BookID', '"5"'],
+  ])('model answer: %s %s', async (field, criterion) => {
+    const l = queryLesson()
+    const report = await checkLesson(withExample(l, withQueries(l, [exampleWith(field, criterion)])) as never)
+    expect(report.problems).toEqual([EXAMPLE_KEYS(`${field}: ${criterion}`)])
+  })
+  it('model answer caught only by the key-shuffle net (a calculated column)', async () => {
+    const l = queryLesson()
+    const report = await checkLesson(withExample(l, withQueries(l, [exampleWith('Pick: [BookID]*1', '5 Or 6 Or 7 Or 8')])) as never)
+    expect(report.problems).toEqual([EXAMPLE_SHUFFLE])
+  })
+})
+
+describe('key-shuffle net: no false positives', () => {
+  const lib = startOf({ scenario: 'library', relationships: true })
+  it.each([
+    "SELECT Title FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE",
+    'SELECT Title FROM tblBooks WHERE Price > 10',
+    'SELECT FirstName FROM tblMembers WHERE Year = 7',
+    'SELECT b.Title, m.Surname FROM tblBooks b JOIN tblLoans l ON l.BookID = b.BookID JOIN tblMembers m ON m.MemberID = l.MemberID WHERE l.Returned = 0',
+    'SELECT Genre, COUNT(*), SUM(Price) FROM tblBooks GROUP BY Genre',
+    'SELECT Title FROM tblBooks WHERE BookID IN (SELECT BookID FROM tblLoans WHERE Returned = 0)',
+    'SELECT BookID, Title FROM tblBooks WHERE Price > 10 ORDER BY BookID',
+    'SELECT MemberID, COUNT(*) AS Loans FROM tblLoans GROUP BY MemberID',
+    'SELECT COUNT(*) FROM tblBooks',
+  ])('%s', async (sql) => expect(await referenceDependsOnKeys(sql, lib.model, lib.data)).toBe(false))
+  it('flags a key-dependent one (sanity)', async () => {
+    expect(await referenceDependsOnKeys('SELECT Title FROM tblBooks WHERE BookID < 9', lib.model, lib.data)).toBe(true)
+  })
+  it('flags none of the existing tasks\' reference SQL (query checks with their parameter runs, report totals)', async () => {
+    const flagged: string[] = []
+    for (const task of taskSet.tasks) {
+      for (const c of task.checks) {
+        if (c.kind === 'query') {
+          if (await referenceDependsOnKeys(c.referenceSql, c.referenceModel, c.visible, c.parameterRuns?.map((r) => r.reference))) flagged.push(c.referenceSql)
+        } else if (c.kind === 'report' && c.result) {
+          for (const t of c.result.totals) if (await referenceDependsOnKeys(t.referenceSql, c.result.referenceModel, c.result.visible)) flagged.push(t.referenceSql)
+        }
+      }
+    }
+    expect(flagged).toEqual([])
+  })
+  it('does not mutate the model or data', async () => {
+    const s = deepFreeze(startOf({ scenario: 'library', relationships: true }))
+    expect(await referenceDependsOnKeys('SELECT Title FROM tblBooks WHERE BookID < 9', s.model, s.data)).toBe(true)
+  })
+  it('a 12-criterion query lesson validates in under 3 s', async () => {
+    const l: Obj = queryLesson()
+    l.exercise.successCriteria = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, text: `Criterion ${i}`, checks: [
+      { id: `q${i}`, kind: 'query', query: 'qrySciFiBooks', referenceSql: "SELECT Title, Author, Price FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE", orderMatters: false, columnOrderMatters: false }] }))
+    const t0 = Date.now()
+    const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
+    expect(report.problems).toEqual([])
+    expect(Date.now() - t0).toBeLessThan(3000)
   })
 })

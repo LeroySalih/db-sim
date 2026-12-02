@@ -66,6 +66,12 @@ const MSG = {
     `${label}: the model answer's query picks records by their ID numbers (${fragment}), but the hidden data has different IDs, so it only works for the visible rows.`,
   exampleKeyProblem: (label: string, fragment: string) =>
     `${label}: The model answer's query picks records by ID numbers (${fragment}); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead.`,
+  keyShuffle: (label: string, what: string, check: 'query' | 'report') =>
+    `${label}: ${what} ${check === 'query' ? 'returns different records' : 'gives a different total'} when the ID numbers are different (it probably picks records by their ID numbers), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead.`,
+  keyShuffleLimit: (label: string, what: string) =>
+    `${label}: ${what} returns different records when the ID numbers are different; it uses LIMIT, so this may only be the order of tied rows. Check it does not pick records by their ID numbers.`,
+  exampleKeyShuffle: (label: string) =>
+    `${label}: The model answer's query returns different records when the ID numbers are different (it probably picks records by their ID numbers); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead.`,
   mayBeCreated: (label: string, name: string, check: 'query' | 'report') =>
     `${label}: if this lesson's exercise creates "${name}", note that ${check} checks only see the start database (see describe_check_kinds); otherwise check the spelling.`,
   noRows: (label: string, what: string, dataset: string) => `${label}: ${what} gives no rows on the ${dataset} data; the first column of the first row is the expected total.`,
@@ -239,13 +245,16 @@ function keyScan(sql: string): { code: string; text: string } {
         // SQLite reads "x" as a name where a name fits, else as text: best effort, a name next to a dot,
         // or followed by a comparison, IN, BETWEEN or IS.
         const ident = /\.\s*$/.test(code.slice(0, i)) || /^\s*(?:\.|==|=|<>|!=|<=|>=|<|>|(?:not\s+)?in\b|between\b|is\b)/i.test(code.slice(end))
-        text += ident ? inner : blanked
+        // A number in double quotes in a value position is text that SQLite compares as a number.
+        const number = /^"\s*[-+]?\d+(?:\.\d+)?\s*"$/.test(lit)
+        text += ident ? inner : number ? "'" + lit.slice(1, -1) + "'" : blanked
       }
       i = end
     } else if (ch === '[' || ch === '`') {
       const close = code.indexOf(ch === '[' ? ']' : '`', i + 1)
       if (close < 0) { text += ch; i++; continue }
-      text += ' ' + code.slice(i + 1, close) + ' '
+      // A name with spaces ([Book ID]) is one name: join it so its last word cannot look like a key.
+      text += ' ' + code.slice(i + 1, close).replace(/\s/g, '_') + ' '
       i = close + 1
     } else {
       text += ch
@@ -267,10 +276,14 @@ export function findKeyLiterals(sql: string, keys: string[]): string[] {
   const { code, text } = keyScan(sql)
   const key = `(?:\\w+\\s*\\.\\s*)?(?:${keys.map(escapeRe).join('|')})\\b`
   const op = '(?:==|=|<>|!=|<=|>=|<|>|\\bis(?:\\s+not)?\\b)'
-  const expr = `${VAL}(?:\\s*[-+*/%]\\s*${VAL})*(?![\\w.'])`
+  const arith = '\\s*[-+*/%]\\s*'
+  const term = `(?:${VAL}|\\(\\s*${VAL}(?:${arith}${VAL})*\\s*\\))`
+  const expr = `${term}(?:${arith}${term})*(?![\\w.'])`
+  // After a comparison the whole arithmetic term is shown, names included (BookID = 5 + Price).
+  const rhs = `${term}(?:${arith}(?:${term}|[\\w.]+))*(?![\\w.'])`
   const item = `(?:${VAL}|\\?\\d*|[:@$]\\w+)`
   const patterns = [
-    `(?<![\\w.])${key}\\s*(?:(?:not\\s+)?in\\s*\\(\\s*${item}\\s*(?:,\\s*${item}\\s*)*\\)|between\\s+${expr}\\s+and\\s+${expr}|${op}\\s*${expr})`,
+    `(?<![\\w.])${key}\\s*(?:(?:not\\s+)?in\\s*\\(\\s*${item}\\s*(?:,\\s*${item}\\s*)*\\)|(?:not\\s+)?between\\s+${expr}\\s+and\\s+${expr}|${op}\\s*${rhs})`,
     `(?<![\\w.'])${VAL}\\s*${op}\\s*${key}`,
   ]
   const spans: [number, number][] = []
@@ -280,8 +293,8 @@ export function findKeyLiterals(sql: string, keys: string[]): string[] {
       if (/\bin\s*\(/i.test(m[0]) && !/[(,]\s*'?\s*[-+]?\d/.test(m[0].slice(m[0].search(/\(/)))) continue
       let a = m.index
       let b = m.index + m[0].length
-      if ('["`'.includes(code[a - 1] ?? '')) a--
-      if (']"`'.includes(code[b] ?? '')) b++
+      if (a > 0 && '["`'.includes(code[a - 1])) a--
+      if (b < code.length && ']"`'.includes(code[b])) b++
       spans.push([a, b])
     }
   }
@@ -306,18 +319,96 @@ export function findKeyLiteral(sql: string, keys: string[]): string | undefined 
 const keyNames = (model: DatabaseModel) =>
   [...new Set(model.tables.flatMap((t) => [...t.primaryKey, ...t.fields.filter((f) => f.type === 'AutoNumber').map((f) => f.name)]))]
 
-/** The criteria of the model answer's query that pick records by literal ID numbers, as "Field: criterion". */
+/**
+ * The criteria of the model answer's query that pick records by literal ID numbers, as "Field: criterion".
+ * Each criterion on a key column is read as SQL ("[Field] <criterion>", "= " added when it starts with a
+ * value) and checked with findKeyLiterals, so both sides have the same coverage.
+ */
 function exampleKeyLiteral(c: QueryCheck, example: { model: DatabaseModel }): string | undefined {
   const keys = keyNames(c.referenceModel).map(lower)
   const q = example.model.queries.find((x) => lower(x.name) === lower(c.query))
-  const literal = new RegExp(`^\\s*(?:(?:not\\s+)?in\\s*\\(\\s*["']?${NUM}|between\\s+["']?${NUM}|(?:=|<>|<=|>=|<|>)?\\s*["']?${NUM}["']?\\s*$)`, 'i')
   const hits: string[] = []
   for (const col of q?.columns ?? []) {
     const name = col.field.split('.').pop()!.trim().replace(/^\[|\]$/g, '')
     if (!keys.includes(lower(name))) continue
-    for (const cr of col.criteria) if (literal.test(cr)) hits.push(`${name}: ${cr.trim()}`)
+    for (const cr of col.criteria) {
+      const t = cr.trim()
+      const sql = /^(?:==|=|<>|!=|<=|>=|<|>|in\b|not\b|between\b|is\b)/i.test(t) ? `[${name}] ${t}` : `[${name}] = ${t}`
+      if (findKeyLiterals(sql, [name]).length > 0) hits.push(`${name}: ${t}`)
+    }
   }
   return hits.length ? hits.join(', ') : undefined
+}
+
+// ----- the key-shuffle net: does a result depend on the ID numbers themselves? -----
+
+/** Added to every ID value; results are mapped back by subtracting it from integers at least this big. */
+const KEY_OFFSET = 1_000_000
+
+/** A copy of the data with every key-named number field (in any table, so foreign keys follow) moved up by KEY_OFFSET. */
+function remapKeys(model: DatabaseModel, data: Dataset): Dataset {
+  const keys = new Set(keyNames(model).map(lower))
+  const out: Dataset = {}
+  for (const [name, rows] of Object.entries(data)) {
+    const table = model.tables.find((t) => t.name === name)
+    const cols = (table?.fields ?? []).filter((f) => keys.has(lower(f.name)) && (f.type === 'AutoNumber' || f.type === 'Number')).map((f) => f.name)
+    out[name] = rows.map((r) => {
+      const n = { ...r }
+      for (const col of cols) if (typeof n[col] === 'number') n[col] = (n[col] as number) + KEY_OFFSET
+      return n
+    })
+  }
+  return out
+}
+
+const unmapKey = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= KEY_OFFSET ? v - KEY_OFFSET : v)
+const resultKey = (rows: unknown[][]) => rows.map((r) => rowKey(r.map(unmapKey))).sort().join('\n')
+
+/**
+ * True when `run` gives a different result (as a multiset of rows, key values mapped back) on the data
+ * and on the same data with every ID moved. Errors count as "no difference" (other gates report them).
+ */
+async function differsWhenKeysMove(model: DatabaseModel, data: Dataset, run: (db: AccessDb) => unknown[][]): Promise<boolean> {
+  let a: AccessDb | undefined
+  let b: AccessDb | undefined
+  try {
+    a = await AccessDb.create(model, data)
+    b = await AccessDb.create(model, remapKeys(model, data))
+    return resultKey(run(a)) !== resultKey(run(b))
+  } catch {
+    return false
+  } finally {
+    a?.close()
+    b?.close()
+  }
+}
+
+/**
+ * Whether a reference SQL's result depends on the ID numbers themselves (whatever its spelling): it is
+ * run on the data and on a copy whose primary-key/AutoNumber values (and fields of the same name in other
+ * tables) are moved, for each parameter run. Never mutates its inputs.
+ */
+export async function referenceDependsOnKeys(sql: string, model: DatabaseModel, data: Dataset, runs: (string | number)[][] = [[]]): Promise<boolean> {
+  for (const params of runs.length ? runs : [[]]) {
+    if (await differsWhenKeysMove(model, data, (db) => db.exec(sql, params).rows)) return true
+  }
+  return false
+}
+
+/** The same test for the model answer's saved query, compiled as the query check compiles it. */
+async function exampleDependsOnKeys(c: QueryCheck, example: { model: DatabaseModel }): Promise<boolean> {
+  const q = example.model.queries.find((x) => lower(x.name) === lower(c.query))
+  if (!q) return false
+  let cq: ReturnType<typeof compileQuery>
+  try {
+    cq = compileQuery(q, { ...c.referenceModel, queries: example.model.queries })
+  } catch {
+    return false
+  }
+  for (const run of c.parameterRuns ?? [{ pupil: {}, reference: [] }]) {
+    if (await differsWhenKeysMove(c.referenceModel, c.visible, (db) => runQuery(db, cq, run.pupil).rows)) return true
+  }
+  return false
 }
 
 // ----- reference SQL on the scenario's data -----
@@ -379,10 +470,19 @@ async function referenceFindings(c: Check, created: Set<string>): Promise<Findin
   for (const job of jobs) {
     const what = job.check === 'query' ? 'the reference SQL' : job.what
     for (const m of lintReferenceSql(job.sql)) f.problems.push(MSG.lint(label, what, m))
-    const ids = job.optIns?.allowKeyLiterals ? undefined : findKeyLiteral(job.sql, keys)
+    if (job.optIns?.allowKeyLiterals) continue
+    const What = job.check === 'query' ? 'The reference query' : `The ${job.what.replace(/^the /, '')}`
+    const ids = findKeyLiteral(job.sql, keys)
     if (ids !== undefined) {
       f.keyLiteral = true
-      f.problems.push(MSG.keyLiteral(label, job.check === 'query' ? 'The reference query' : `The ${job.what.replace(/^the /, '')}`, ids))
+      f.problems.push(MSG.keyLiteral(label, What, ids))
+    } else if (await referenceDependsOnKeys(job.sql, model, visible, job.runs)) {
+      // Spelling-independent: the result changes when only the ID numbers change.
+      if (/\blimit\b/i.test(blankStrings(job.sql))) f.warnings.push(MSG.keyShuffleLimit(label, What))
+      else {
+        f.keyLiteral = true
+        f.problems.push(MSG.keyShuffle(label, What, job.check))
+      }
     }
   }
   const startTables = new Set(model.tables.map((t) => lower(t.name)))
@@ -550,11 +650,13 @@ export async function checkLesson(input: Lesson, opts: CheckLessonOptions = {}):
     const problems: string[] = []
     const created = createdNames(task)
     const quiet = new Set<string>() // checks already explained by an author-voiced problem
+    const keyFlagged = new Set<string>() // checks whose reference picks records by ID
     for (const c of task.checks) {
       const f = await referenceFindings(c, created)
       problems.push(...f.problems)
       warnings.push(...f.warnings)
       if (f.createdName || f.keyLiteral) quiet.add(c.id)
+      if (f.keyLiteral) keyFlagged.add(c.id)
     }
 
     const startResults = await runChecks(task.checks, structuredClone(task.start))
@@ -579,13 +681,15 @@ export async function checkLesson(input: Lesson, opts: CheckLessonOptions = {}):
     for (const c of task.checks) {
       if (c.kind !== 'query' || (c as QueryCheckOptIns).allowKeyLiterals) continue
       const ids = exampleKeyLiteral(c, example)
-      if (ids === undefined) continue
-      // With a clean reference, the model answer's key list is the only thing that makes this pass.
-      if (findKeyLiteral(c.referenceSql, keyNames(c.referenceModel)) !== undefined) warnings.push(MSG.exampleKeyLiteral(labelOf(c.id), ids))
-      else {
-        problems.push(MSG.exampleKeyProblem(labelOf(c.id), ids))
-        quiet.add(c.id)
+      if (ids === undefined && !(await exampleDependsOnKeys(c, example))) continue
+      // When the reference is flagged too, that problem already stops the lesson: a warning is enough.
+      if (keyFlagged.has(c.id)) {
+        if (ids !== undefined) warnings.push(MSG.exampleKeyLiteral(labelOf(c.id), ids))
+        continue
       }
+      // With a clean reference, the model answer's ID numbers are the only thing that makes this pass.
+      problems.push(ids !== undefined ? MSG.exampleKeyProblem(labelOf(c.id), ids) : MSG.exampleKeyShuffle(labelOf(c.id)))
+      quiet.add(c.id)
     }
     const results = await runChecks(task.checks, structuredClone({ model: example.model, data: example.data }))
     const withExample = criteria.map((c) => {
