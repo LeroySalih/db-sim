@@ -184,4 +184,30 @@ describe('form design edits', () => {
     const odd: FormDef = { ...f, detail: { ...f.detail, controls: [box('x', 'a', 0, 0), box('ctl3', 'b', 0, 0)] } }
     expect(['x', 'ctl3', 'ctl7']).not.toContain(nextControlId(odd))
   })
+  it('non-finite deltas and sizes count as 0: the same object comes back, never a NaN rect', () => {
+    const f = form()
+    expect(moveControl(f, 'ctl1', Number.NaN, Number.NaN)).toBe(f)
+    expect(moveControl(f, 'ctl1', Infinity, -Infinity)).toBe(f)
+    expect(resizeControl(f, 'ctl1', Number.NaN, Infinity)).toBe(f)
+    expect(setSectionHeight(f, 'detail', Number.NaN)).toBe(f)
+    // a finite delta still applies when the other one is not
+    expect(ctl(moveControl(f, 'ctl1', Number.NaN, 8), 'ctl1').rect).toMatchObject({ x: 100, y: 48 })
+    const added = addControl(f, 'detail', 'textbox', { x: Number.NaN, y: Infinity })
+    expect(added.detail.controls.at(-1)!.rect).toMatchObject({ x: 0, y: 0 })
+  })
+
+  it('setControl only sets what the kind of control has (a label gets no Control Source)', () => {
+    const f = addControl(form(), 'detail', 'label', { x: 0, y: 0 })
+    const label = f.detail.controls.at(-1)!
+    expect(setControl(f, label.id, { source: 'Title' })).toBe(f)
+    expect(setControl(f, label.id, { rowSource: ['a'] })).toBe(f)
+    const g = setControl(f, label.id, { source: 'Title', caption: 'Book' })
+    expect(ctl(g, label.id).caption).toBe('Book')
+    expect(ctl(g, label.id).source).toBeUndefined()
+    // a text box gets no caption or row source; a combo box gets a row source
+    expect(setControl(f, 'ctl1', { caption: 'x', rowSource: ['a'] })).toBe(f)
+    const cbo = addControl(f, 'detail', 'combobox', { x: 0, y: 0 })
+    const id = cbo.detail.controls.at(-1)!.id
+    expect(ctl(setControl(cbo, id, { rowSource: ['a'] }), id).rowSource).toEqual(['a'])
+  })
 })

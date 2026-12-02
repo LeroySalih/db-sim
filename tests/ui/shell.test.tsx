@@ -747,10 +747,11 @@ describe('forms and reports in the shell', () => {
 
   it('a new unsaved form or report cannot be switched to Form View / Print Preview: save it first', async () => {
     const user = setup(wsWithForms())
-    // Form Design (Plan 4 Task 6) asks its own save-first question first; No keeps Design view.
+    // Form Design (Plan 4 Task 6) and Report Design (Task 10) ask their own save-first question
+    // first; No keeps Design view.
     for (const [cmd, view, message, button] of [
       ['Form Design', 'Form View', 'You must save the form first. Do you want to save it now?', 'No'],
-      ['Report Design', 'Print Preview', 'Save the report first.', 'OK'],
+      ['Report Design', 'Print Preview', 'You must save the report first. Do you want to save it now?', 'No'],
     ] as const) {
       await createTab(user)
       await user.click(screen.getByRole('button', { name: cmd }))

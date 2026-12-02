@@ -30,6 +30,8 @@ import type { ControlStyle, FormControlKind, FormDef } from '../../model/types'
 import { formsOf } from '../../model/types'
 import { emptyForm, missingSourceMessage, saveForm, sourceExists } from '../../workspace/forms'
 import { checkObjectName } from '../../workspace/workspace'
+import { followRenames, sourceRenames } from '../../designer/renames'
+import { usePointerDrag } from '../designer/usePointerDrag'
 import { ViewIcon } from '../icons'
 import { SaveAsDialog } from '../SaveAsDialog'
 import type { ViewProps } from '../Shell'
@@ -50,7 +52,6 @@ const YES_NO = [
 const STEP = 4
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 const FIELD_X = 16
-const DRAG_THRESHOLD = 3
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' })
@@ -107,6 +108,20 @@ export function FormDesign({ doc }: ViewProps) {
     if (JSON.stringify(uiRef.current.def) === JSON.stringify(saved)) return
     setUi({ def: saved, sel: uiRef.current.sel })
   }, [saved])
+
+  // Unsaved changes follow a rename of the table or query they use (and so does the undo step).
+  const prevModel = useRef(model)
+  useEffect(() => {
+    const renames = sourceRenames(prevModel.current, model)
+    prevModel.current = model
+    if (renames.size === 0) return
+    if (undoRef.current) undoRef.current = { ...undoRef.current, def: followRenames(undoRef.current.def, renames) }
+    if (!dirty.current) return
+    const def = followRenames(uiRef.current.def, renames)
+    if (def === uiRef.current.def) return
+    setUi({ ...uiRef.current, def })
+    dispatch({ type: 'setDraft', id: doc.id, draft: def })
+  }, [model, dispatch, doc.id])
 
   // ---- focus (only after a user action, and only while this document is active) ----
 
@@ -387,41 +402,23 @@ export function FormDesign({ doc }: ViewProps) {
   )
 
   const [ghost, setGhost] = useState<{ field: string; x: number; y: number } | null>(null)
-  const stopFieldDrag = useRef<(() => void) | null>(null)
-  useEffect(() => () => stopFieldDrag.current?.(), [])
+  const drag = usePointerDrag()
   const beginFieldDrag = (field: SourceField, e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0) return
-    stopFieldDrag.current?.()
-    const sx = e.clientX
-    const sy = e.clientY
-    let moved = false
-    const move = (ev: PointerEvent) => {
-      if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < DRAG_THRESHOLD) return
-      moved = true
-      setGhost({ field: field.name, x: ev.clientX, y: ev.clientY })
-    }
-    const up = (ev: PointerEvent) => {
-      stop()
-      if (!moved || !latest.current.isActive) return
-      // Look under the pointer (a touch pointer stays captured by the element it started on).
-      const hit = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(ev.clientX, ev.clientY) : null
-      const start = hit ?? (ev.target instanceof Element ? ev.target : null)
-      const sectionEl = start?.closest<HTMLElement>('[data-fd-section]')
-      if (!sectionEl || !rootRef.current?.contains(sectionEl)) return
-      const r = sectionEl.getBoundingClientRect()
-      addField(field, sectionEl.getAttribute('data-fd-section') as SectionKey, { x: ev.clientX - r.left, y: ev.clientY - r.top })
-    }
-    const stop = () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', stop)
-      stopFieldDrag.current = null
-      setGhost(null)
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', stop)
-    stopFieldDrag.current = stop
+    drag(e, {
+      onMove: (_dx, _dy, ev) => setGhost({ field: field.name, x: ev.clientX, y: ev.clientY }),
+      onStop: () => setGhost(null),
+      onDrop: (_dx, _dy, ev) => {
+        if (!latest.current.isActive) return
+        // Look under the pointer (a touch pointer stays captured by the element it started on).
+        const hit = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(ev.clientX, ev.clientY) : null
+        const start = hit ?? (ev.target instanceof Element ? ev.target : null)
+        const sectionEl = start?.closest<HTMLElement>('[data-fd-section]')
+        if (!sectionEl || !rootRef.current?.contains(sectionEl)) return
+        const r = sectionEl.getBoundingClientRect()
+        addField(field, sectionEl.getAttribute('data-fd-section') as SectionKey, { x: ev.clientX - r.left, y: ev.clientY - r.top })
+      },
+    })
   }
 
   const onFieldKeyDown = (field: SourceField, e: KeyboardEvent<HTMLElement>) => {

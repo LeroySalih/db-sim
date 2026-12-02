@@ -21,7 +21,7 @@ export interface ControlViewProps {
   onToggle?: () => void
 }
 
-export function controlStyle(ctl: FormControl): CSSProperties {
+export function controlStyle(ctl: Pick<FormControl, 'rect' | 'style'>): CSSProperties {
   const s = ctl.style ?? {}
   return {
     left: ctl.rect.x,

@@ -12,6 +12,7 @@ import { DocumentTabs } from './DocumentTabs'
 import { DocErrorBoundary } from './ErrorBoundary'
 import { formWizardHandler, quickFormHandler } from './forms/createForms'
 import { quickReportHandler, reportWizardHandler } from './reports/createReports'
+import { ReportDesign } from './reports/ReportDesign'
 import { ReportPreview } from './reports/ReportPreview'
 import { FormDesign } from './forms/FormDesign'
 import { FormView } from './forms/FormView'
@@ -61,7 +62,7 @@ export interface ViewProps {
  *   'form:form': FormView               // Plan 4 Task 5
  *   'form:design': FormDesign           // Plan 4 Task 6
  *   'report:preview': ReportPreview     // Plan 4 Task 9
- *   'report:design'                     // Plan 4 Task 10 (placeholder until then)
+ *   'report:design': ReportDesign       // Plan 4 Task 10
  * Views publish contextual ribbon groups and a save handler with `useRibbonGroups` /
  * `useDocHandlers` from ./viewHost.
  */
@@ -75,7 +76,7 @@ const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {
   'form:form': FormView,
   'form:design': FormDesign,
   'report:preview': ReportPreview,
-  'report:design': ObjectPlaceholderView,
+  'report:design': ReportDesign,
 }
 
 /**
@@ -89,33 +90,6 @@ export function registerView(key: ViewKey, view: ComponentType<ViewProps>): () =
     if (previous) views[key] = previous
     else delete views[key]
   }
-}
-
-const OBJECT_VIEW_LABELS: Partial<Record<string, string>> = {
-  'form:form': 'Form View',
-  'form:design': 'Design View',
-  'report:preview': 'Print Preview',
-  'report:design': 'Design View',
-}
-
-/**
- * Placeholder for the form and report views until Plan 4 registers the real ones: a region named
- * after the object and its view. It publishes nothing, so it never takes focus or keys.
- */
-function ObjectPlaceholderView({ doc }: ViewProps) {
-  if (doc.kind === 'relationships') return null
-  const label = `${doc.name}: ${OBJECT_VIEW_LABELS[viewKey(doc)] ?? doc.view}`
-  return (
-    <section
-      aria-label={label}
-      data-testid="doc-body"
-      data-doc-kind={doc.kind}
-      data-doc-view={doc.view}
-      className="doc-placeholder doc-placeholder-object"
-    >
-      <h2>{label}</h2>
-    </section>
-  )
 }
 
 // Create → Form and Create → Form Wizard (Plan 4 Task 4); Report and Report Wizard (Task 8).

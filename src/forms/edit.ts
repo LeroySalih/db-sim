@@ -3,15 +3,14 @@
 // FormDef (or the SAME object when nothing changes, e.g. an unknown control id) and never mutates
 // its input. Positions and sizes snap to a 4px grid and stay inside the control's section; control
 // ids and names (ignoring case) are never duplicated.
-import type { ControlStyle, FormControl, FormControlKind, FormDef, FormSection, Rect } from '../model/types'
+import { clamp, finite, GRID, MIN_SIZE, nextId, numberedName as numbered, patchControl, sameRect, snap, snapUp, uniqueName, withStyle } from '../designer/geometry'
+import type { ControlStyle, FormControl, FormControlKind, FormDef, FormSection } from '../model/types'
+
+export { GRID, MIN_SIZE, snap }
 
 export type SectionKey = 'header' | 'detail' | 'footer'
 export const SECTIONS: SectionKey[] = ['header', 'detail', 'footer']
 
-/** The design grid (pixels). */
-export const GRID = 4
-/** The smallest width or height a control can be resized to. */
-export const MIN_SIZE = 8
 /** Gap between a bound control's label and the control (label width + gap = 128, as the wizard). */
 const LABEL_W = 120
 const PAIR_GAP = 8
@@ -30,11 +29,16 @@ const BOUND_W: Record<FormControlKind, number> = { label: LABEL_W, textbox: 220,
 const BOUND_PREFIX: Record<FormControlKind, string> = { label: 'lbl', textbox: 'txt', checkbox: 'chk', combobox: 'cbo' }
 /** Name stem of an unbound control (Access's Text0, Label1, Check2, Combo3…). */
 const UNBOUND_STEM: Record<FormControlKind, string> = { label: 'Label', textbox: 'Text', checkbox: 'Check', combobox: 'Combo' }
+/** The properties each kind of control has (setControl ignores the others). */
+const PROPS: Record<FormControlKind, readonly string[]> = {
+  label: ['name', 'caption', 'style'],
+  textbox: ['name', 'source', 'style'],
+  checkbox: ['name', 'source', 'style'],
+  combobox: ['name', 'source', 'style', 'rowSource'],
+}
 
-export const snap = (n: number): number => Math.round(n / GRID) * GRID
-const snapUp = (n: number): number => Math.ceil(n / GRID) * GRID
-const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, Math.max(lo, hi)))
 const lower = (s: string) => s.toLowerCase()
+const names = (f: FormDef) => allControls(f).map(({ control }) => control.name)
 
 /** Every control with its section, in order (Form Header, Detail, Form Footer). */
 export function allControls(f: FormDef): { section: SectionKey; control: FormControl }[] {
@@ -52,32 +56,17 @@ export function findControl(f: FormDef, id: string): { section: SectionKey; cont
 
 /** `base` if no control has that name (ignoring case), else `base1`, `base2`… */
 export function uniqueControlName(f: FormDef, base: string): string {
-  const taken = new Set(allControls(f).map(({ control }) => lower(control.name)))
-  if (!taken.has(lower(base))) return base
-  let n = 1
-  while (taken.has(lower(`${base}${n}`))) n++
-  return `${base}${n}`
+  return uniqueName(names(f), base)
 }
 
 /** The first free `stem<n>` from 0 (Text0, Text1…), ignoring case. */
-function numberedName(f: FormDef, stem: string, alsoTaken: string[] = []): string {
-  const taken = new Set([...allControls(f).map(({ control }) => lower(control.name)), ...alsoTaken.map(lower)])
-  let n = 0
-  while (taken.has(lower(`${stem}${n}`))) n++
-  return `${stem}${n}`
+function numberedName(f: FormDef, stem: string): string {
+  return numbered(names(f), stem)
 }
 
 /** A control id no control has: `ctl<n>` after the highest `ctl` number in use. */
 export function nextControlId(f: FormDef, alsoTaken: string[] = []): string {
-  const ids = new Set([...allControls(f).map(({ control }) => control.id), ...alsoTaken])
-  let n = 0
-  for (const id of ids) {
-    const m = /^ctl(\d+)$/.exec(id)
-    if (m) n = Math.max(n, Number(m[1]))
-  }
-  let id = `ctl${n + 1}`
-  while (ids.has(id)) id = `ctl${++n + 1}`
-  return id
+  return nextId([...allControls(f).map(({ control }) => control.id), ...alsoTaken])
 }
 
 /** The y just below the lowest control of a section (8px gap), or 8 for an empty one. */
@@ -97,8 +86,6 @@ function updateControl(f: FormDef, id: string, fn: (c: FormControl, s: FormSecti
   if (next === at.control) return f
   return withSection(f, at.section, { ...s, controls: s.controls.map((c, i) => (i === at.index ? next : c)) })
 }
-
-const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
 
 export interface AddOptions {
   /** Bind to this field: adds a label (caption = field) and the control side by side, like dropping a field. */
@@ -120,9 +107,9 @@ export function addControl(f: FormDef, section: SectionKey, kind: FormControlKin
   const bound = opts.field !== undefined && opts.field !== '' && kind !== 'label'
   const size = bound ? { w: BOUND_W[kind], h: ROW_H } : SIZE[kind]
   const total = bound ? LABEL_W + PAIR_GAP + size.w : size.w
-  const x = clamp(snap(at.x), 0, f.width - total)
+  const x = clamp(snap(finite(at.x)), 0, f.width - total)
   const height = s.height < size.h ? snapUp(size.h) : s.height
-  const y = clamp(snap(at.y), 0, height - size.h)
+  const y = clamp(snap(finite(at.y)), 0, height - size.h)
   const added: FormControl[] = []
   const rowSource = opts.rowSource ? { rowSource: [...opts.rowSource] } : {}
   if (bound) {
@@ -155,6 +142,9 @@ export function addControl(f: FormDef, section: SectionKey, kind: FormControlKin
 
 /** Moves control `id` by (dx, dy), snapped to the grid and kept inside its section. */
 export function moveControl(f: FormDef, id: string, dx: number, dy: number): FormDef {
+  dx = finite(dx)
+  dy = finite(dy)
+  if (dx === 0 && dy === 0) return f
   return updateControl(f, id, (c, s) => {
     const r = c.rect
     const rect = { ...r, x: clamp(snap(r.x + dx), 0, f.width - r.w), y: clamp(snap(r.y + dy), 0, s.height - r.h) }
@@ -164,6 +154,9 @@ export function moveControl(f: FormDef, id: string, dx: number, dy: number): For
 
 /** Resizes control `id` by (dw, dh): snapped, at least 8×8, and not past its section's edges. */
 export function resizeControl(f: FormDef, id: string, dw: number, dh: number): FormDef {
+  dw = finite(dw)
+  dh = finite(dh)
+  if (dw === 0 && dh === 0) return f
   return updateControl(f, id, (c, s) => {
     const r = c.rect
     const w = Math.max(MIN_SIZE, Math.min(snap(r.w + dw), f.width - r.x))
@@ -183,8 +176,9 @@ export function deleteControl(f: FormDef, id: string): FormDef {
 export type ControlPatch = Partial<Omit<FormControl, 'id' | 'rect' | 'kind'>>
 
 /**
- * Applies `patch` to control `id` (keys set to undefined are removed). A blank name, or a name
- * another control already has (ignoring case), is refused: the same `f` is returned.
+ * Applies `patch` to control `id` (keys set to undefined are removed; keys the kind of control does
+ * not have, e.g. a label's Control Source, are ignored). A blank name, or a name another control
+ * already has (ignoring case), is refused: the same `f` is returned.
  */
 export function setControl(f: FormDef, id: string, patch: ControlPatch): FormDef {
   if (patch.name !== undefined) {
@@ -192,19 +186,12 @@ export function setControl(f: FormDef, id: string, patch: ControlPatch): FormDef
     if (name.trim() === '') return f
     if (allControls(f).some(({ control }) => control.id !== id && lower(control.name) === lower(name))) return f
   }
-  return updateControl(f, id, (c) => {
-    const next: FormControl = { ...c }
-    const out = next as unknown as Record<string, unknown>
-    for (const [k, v] of Object.entries(patch)) {
-      if (v === undefined) delete out[k]
-      else out[k] = Array.isArray(v) ? [...v] : v
-    }
-    return JSON.stringify(next) === JSON.stringify(c) ? c : next
-  })
+  return updateControl(f, id, (c) => patchControl(c, patch, PROPS[c.kind]))
 }
 
 /** Sets a section's height (snapped), never above the bottom of its lowest control. */
 export function setSectionHeight(f: FormDef, section: SectionKey, h: number): FormDef {
+  if (!Number.isFinite(h)) return f
   const s = f[section]
   const lowest = Math.max(0, ...s.controls.map((c) => c.rect.y + c.rect.h))
   const height = Math.max(lowest, snap(Math.max(0, h)))
@@ -227,19 +214,7 @@ export function setRecordSource(f: FormDef, source: string): FormDef {
 export function setControlStyle(f: FormDef, ids: string[], patch: Partial<ControlStyle>): FormDef {
   let next = f
   for (const id of ids) {
-    next = updateControl(next, id, (c) => {
-      const style: Record<string, unknown> = { ...c.style }
-      for (const [k, v] of Object.entries(patch)) {
-        if (v === undefined || v === false) delete style[k]
-        else style[k] = v
-      }
-      const cleaned = Object.keys(style).length === 0 ? undefined : (style as ControlStyle)
-      if (JSON.stringify(cleaned) === JSON.stringify(c.style)) return c
-      const out: FormControl = { ...c }
-      if (cleaned) out.style = cleaned
-      else delete out.style
-      return out
-    })
+    next = updateControl(next, id, (c) => withStyle(c, patch))
   }
   return next
 }

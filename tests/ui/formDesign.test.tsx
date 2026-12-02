@@ -3,7 +3,7 @@
 // resize by keyboard and pointer, delete, one-level undo), the property sheet (Record Source,
 // Caption, Control Source…), saving (Save As, the close prompt, save before Form View, flushing a
 // half-typed property) and the shell rules (a hidden design ignores keys).
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from '../../src/App'
@@ -444,5 +444,45 @@ describe('Form Design view', () => {
     expect(within(fieldList()).getByRole('alert')).toHaveTextContent("Cannot find the input table or query 'qryGone'.")
     expect(prop('Record Source')).toHaveValue('qryGone')
     expect(option('txtTitle')).toBeInTheDocument()
+  })
+  it('keys typed in the property sheet never move or delete the control; Ctrl+Z there is the text box\'s own', async () => {
+    const user = await openDesign()
+    await user.click(option('lblTitle'))
+    const before = controlIn(savedForm(), 'lblTitle')
+    const caption = prop('Caption')
+    await user.click(caption)
+    await user.keyboard('{ArrowLeft}{ArrowRight}{Shift>}{ArrowLeft}{/Shift}{Delete}{Backspace}')
+    expect(controlIn(draftOf() ?? savedForm(), 'lblTitle')?.rect).toEqual(before!.rect)
+    expect(option('lblTitle')).toBeInTheDocument()
+    // a change, then Ctrl+Z inside the box: the design's undo is not run
+    await user.type(caption, 'X{Enter}')
+    const after = controlIn(draftOf(), 'lblTitle')?.caption
+    await user.click(prop('Caption'))
+    await user.keyboard('{Control>}z{/Control}')
+    expect(controlIn(draftOf(), 'lblTitle')?.caption).toBe(after)
+  })
+
+  it('unsaved changes follow a rename of the source table, and so does the undo step', async () => {
+    const user = await openDesign()
+    await user.click(within(design()).getByRole('button', { name: 'Form selector' }))
+    await user.selectOptions(prop('Record Source'), 'qryCheap')
+    // tblBooks is no longer used by the open design, so it can be renamed
+    await act(async () => {
+      await api!.run((ws) => renameTable(ws, 'tblBooks', 'tblTitles'))
+    })
+    // undo puts back the source from before the change: under its new name
+    fireEvent.keyDown(design(), { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(draftOf()?.source).toBe('tblTitles'))
+    expect(prop('Record Source')).toHaveValue('tblTitles')
+    // a dirty draft on the renamed table follows it too, and saves
+    await user.click(option('txtTitle'))
+    await user.keyboard('{ArrowRight}')
+    await act(async () => {
+      await api!.run((ws) => renameTable(ws, 'tblTitles', 'tblNames'))
+    })
+    await waitFor(() => expect(draftOf()?.source).toBe('tblNames'))
+    await user.keyboard('{Control>}s{/Control}')
+    await waitFor(() => expect(savedForm()?.source).toBe('tblNames'))
+    expect(draftOf()).toBeUndefined()
   })
 })

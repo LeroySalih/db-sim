@@ -1,0 +1,117 @@
+/* Report Design view (Plan 4 Task 10): builds on Form Design's canvas, field list and property
+   sheet (../forms/formDesign.css). The canvas column also holds the wide-report warning and the
+   Group, Sort, and Total pane. Theme variables only. */
+
+.rd-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.rd-main > .fd-canvas-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
+.rd-warning {
+  margin: 8px 8px 0;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.rd-page-edge {
+  position: absolute;
+  top: 16px;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed var(--danger);
+  pointer-events: none;
+}
+
+.report-design .fd-line {
+  min-height: 6px;
+  padding: 0;
+  border: none;
+  border-top: 2px solid var(--text);
+  background: transparent;
+}
+
+.report-design .fd-line.selected {
+  outline: 2px solid var(--accent);
+}
+
+.gs-pane {
+  flex: 0 1 auto;
+  max-height: 40%;
+  overflow: auto;
+  border-top: var(--border-width) solid var(--border-strong);
+  background: var(--bg);
+}
+
+.gs-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gs-close {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.gs-rows {
+  padding: 4px 8px;
+}
+
+.gs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.gs-lead {
+  font-weight: 600;
+}
+
+.gs-row select,
+.gs-row button,
+.gs-add button {
+  font: inherit;
+}
+
+.gs-buttons {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.gs-add {
+  display: flex;
+  gap: 8px;
+  padding: 4px 8px 8px;
+}
+
+.gs-chooser {
+  margin: 0 8px 8px;
+  max-height: 160px;
+  overflow: auto;
+  border: var(--border-width) solid var(--border-strong);
+}
+
+.gs-close:focus-visible,
+.gs-row select:focus-visible,
+.gs-row button:focus-visible,
+.gs-add button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
