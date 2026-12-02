@@ -434,6 +434,15 @@ describe('checkLesson: references that pick records by ID (re-review Important 1
     const report = await checkLesson(withExample(l, fromBuild(l, fixturesA.t04.correct)) as never)
     expect(report.problems).toContain('Criterion "rep", check 1: The reference SQL of total 1 picks records by their ID numbers (BookID <= 20), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead, e.g. Genre = \'Sci-Fi\'.')
   })
+  it('a report total that depends on the ID numbers gets report-specific advice (no allowKeyLiterals, which report checks do not have)', async () => {
+    const l: Obj = ruleLesson()
+    l.exercise.successCriteria.push({ id: 'rep', text: 'A report.', checks: [{ id: 'r', kind: 'report', source: 'tblBooks',
+      result: { totals: [{ band: 'reportFooter', fn: 'Sum', field: 'Price', referenceSql: 'SELECT SUM(Price) FROM tblBooks WHERE BookID - 20 <= 0' }] } }] })
+    const report = await checkLesson(withExample(l, fromBuild(l, fixturesA.t04.correct)) as never)
+    const p = report.problems.find(x => x.startsWith('Criterion "rep", check 1: The reference SQL of total 1 gives a different total'))
+    expect(p).toBe('Criterion "rep", check 1: The reference SQL of total 1 gives a different total when the ID numbers are different (it probably picks records by their ID numbers), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead (for example WHERE Genre = \'Sci-Fi\'), or total every record the report shows. A report total cannot pick records by ID number: if that is really what you want, use a query check instead.')
+    expect(p).not.toContain('allowKeyLiterals')
+  })
   const KEYS = ['BookID', 'MemberID', 'LoanID']
   it.each([
     ['SELECT Title FROM tblBooks WHERE BookID = 5', 'BookID = 5'],

@@ -36,6 +36,13 @@ export interface CheckLessonOptions extends CompileOptions {
 export const MAX_EXAMPLE_RECORDS = 5000
 
 // Drafted wording (docs/superpowers/plans/ui-wording-for-review.md).
+/** The last sentence of the "depends on the ID numbers" problems: only query checks have allowKeyLiterals. */
+const MSG_KEY_OPT_IN = {
+  query: 'Describe the records by their values instead. If picking by ID number is really what you want, set "allowKeyLiterals": true on this check.',
+  report: 'Describe the records by their values instead (for example WHERE Genre = \'Sci-Fi\'), or total every record the report shows. A report total cannot pick records by ID number: if that is really what you want, use a query check instead.',
+  reportOnly: 'A report total cannot pick records by ID number: if that is really what you want, use a query check instead.',
+}
+
 const MSG = {
   noCriteria: 'Add at least one success criterion with checks: with only self-check criteria the exercise can never be marked.',
   alreadyPasses: (id: string) => `Criterion "${id}" already passes before the pupil does anything: change its checks or the starting database so that it fails at the start.`,
@@ -67,9 +74,9 @@ const MSG = {
   exampleKeyProblem: (label: string, fragment: string) =>
     `${label}: The model answer's query picks records by ID numbers (${fragment}); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead.`,
   keyShuffle: (label: string, what: string, check: 'query' | 'report') =>
-    `${label}: ${what} ${check === 'query' ? 'returns different records' : 'gives a different total'} when the ID numbers are different (it probably picks records by their ID numbers), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead. If picking by ID number is really what you want, set "allowKeyLiterals": true on this check.`,
-  keyShuffleLimit: (label: string, what: string) =>
-    `${label}: ${what} returns different records when the ID numbers are different; it uses LIMIT with random() or a sort that can tie, so this may only be the order of tied rows. Check it does not pick records by their ID numbers. If picking by ID number is really what you want, set "allowKeyLiterals": true on this check.`,
+    `${label}: ${what} ${check === 'query' ? 'returns different records' : 'gives a different total'} when the ID numbers are different (it probably picks records by their ID numbers), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. ${check === 'query' ? MSG_KEY_OPT_IN.query : MSG_KEY_OPT_IN.report}`,
+  keyShuffleLimit: (label: string, what: string, check: 'query' | 'report') =>
+    `${label}: ${what} ${check === 'query' ? 'returns different records' : 'gives a different total'} when the ID numbers are different; it uses LIMIT with random() or a sort that can tie, so this may only be the order of tied rows. Check it does not pick records by their ID numbers. ${check === 'query' ? 'If picking by ID number is really what you want, set "allowKeyLiterals": true on this check.' : MSG_KEY_OPT_IN.reportOnly}`,
   keyShiftFailed: (label: string, why: string) => `${label}: could not run the ID-shift test: ${why}`,
   exampleKeyShuffle: (label: string) =>
     `${label}: The model answer's query returns different records when the ID numbers are different (it probably picks records by their ID numbers); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead. If picking by ID number is really what you want, set "allowKeyLiterals": true on this check.`,
@@ -570,7 +577,7 @@ async function referenceFindings(c: Check, created: Set<string>): Promise<Findin
       const shift = await referenceKeyShift(job.sql, model, visible, job.runs)
       if (shift.error !== undefined) f.warnings.push(MSG.keyShiftFailed(label, shift.error))
       else if (shift.differs) {
-        if (/\blimit\b/i.test(blankStrings(job.sql)) && limitMayTie(job.sql, keys)) f.warnings.push(MSG.keyShuffleLimit(label, What))
+        if (/\blimit\b/i.test(blankStrings(job.sql)) && limitMayTie(job.sql, keys)) f.warnings.push(MSG.keyShuffleLimit(label, What, job.check))
         else {
           f.keyLiteral = true
           f.problems.push(MSG.keyShuffle(label, What, job.check))
