@@ -27,6 +27,10 @@ should never reach.
 - Delete a table that several saved queries use (ui/commands deleteQuestion, appended to the delete question): The queries 'Q1', 'Q2' use this table and will also be deleted.
 - Delete a query that another query uses as a source (workspace/deleteQuery): The query 'X' is used by the query 'Y'. Delete that query first.
 - Rename or delete a query that does not exist (workspace/renameQuery, deleteQuery; defensive): The query 'X' does not exist.
+- Rename a table that is open in a tab or used by an open unsaved query design (ui/commands renameObject): You can't rename the table 'X' while it is open.
+- Delete a table that is open in a tab or used by an open unsaved query design (ui/commands deleteObject; shown instead of the delete question): You can't delete the table 'X' while it is open. Close it, and then delete it.
+- Rename a query that is open in a tab or used by an open unsaved query design (ui/commands renameObject): You can't rename the query 'X' while it is open.
+- Delete a query that is open in a tab or used by an open unsaved query design (ui/commands deleteObject; shown instead of the delete question): You can't delete the query 'X' while it is open. Close it, and then delete it.
 
 ### Shell
 
@@ -34,7 +38,11 @@ should never reach.
 - Ribbon, accessible name of the whole ribbon and of its tab list (ui/Ribbon): Ribbon
 - File tab save command (ui/Ribbon): Save (group caption: Save)
 - Close a query tab with unsaved design changes (ui/commands closeDocument, Yes/No/Cancel; mirrors the exact table wording): Do you want to save changes to the design of query 'Query1'?
-- Ctrl+S anywhere in the window (ui/Shell; no visible text): saves the active table or query design, as File → Save does
+- Ctrl+S anywhere in the window (ui/Shell; no visible text): saves the active table or query design, or the record being typed in a table datasheet, as File → Save does; nothing while a message box, the view's own dialog or a menu is open
+- Close a tab whose record being typed can't be saved, after the reason has been shown (ui/commands closeDocument, Yes/No; Access's own message names the product): This record can't be saved. Close anyway and lose your changes?
+- A document's view fails while showing (ui/ErrorBoundary, in place of the view in its tab): Something went wrong showing this document. Close it, and then open it again.
+- The whole app fails while showing (ui/ErrorBoundary, in place of the app): Something went wrong. Reload the page to start again.
+- Leaving or reloading the page with unsaved work (app/store beforeunload; no text of ours, the browser shows its own "Leave site?" question): (browser's own wording)
 
 ### Table Design
 
@@ -65,6 +73,7 @@ should never reach.
 - Record operation on a table that does not exist (records/insertRecord, updateRecord, deleteRecord; defensive): The table 'X' does not exist.
 - Record operation on a field that does not exist (records/validateField, updateRecord; defensive): The field 'F' does not exist in 'T'.
 - Update or delete a record number that does not exist (records/updateRecord, deleteRecord; defensive): The record N does not exist in 'T'.
+- Save a record that was deleted (or replaced, e.g. by a cascade) after editing it began (ui/datasheet/Datasheet; the edit is dropped): The record was changed or deleted after you started editing it.
 - Datasheet column header menu button, accessible name (ui/datasheet/Datasheet; the button shows ▾): Sort options for <field>
 - Datasheet sort menu, accessible name (ui/datasheet/Datasheet): Sort <field>
 - Datasheet column sort menu items (ui/datasheet/Datasheet; wording from the plan): Sort A to Z / Sort Z to A
@@ -92,6 +101,7 @@ should never reach.
 - Join fields of different data types in Query Design (ui/query/QueryDesign; drag or Join to Field box; Plan 1 type-mismatch wording): You can't join fields of different data types.
 - Delete a join line in Query Design (ui/query/QueryDesign; double-click or Delete on the line, Yes/No): Are you sure you want to delete the join?
 - Save a query that uses itself as a source, directly or through another query (workspace/queries saveQuery; defensive, Show Table never offers such a query): Circular reference caused by 'Q'.
+- Save a query whose source table or query no longer exists (workspace/queries saveQuery; modelled on Access's compile message, check the exact text): Cannot find the input table or query 'X'.
 - Save As box for a new query (ui/query/QueryDesign via ui/SaveAsDialog; title, label, buttons): Save As / Query Name: / OK, Cancel
 - Query Design contextual ribbon tab (ui/query/QueryDesign): tab "Query Design"; group "Results" with "View" (menu: Datasheet View, Design View, SQL View) and "Run"; group "Query Setup" with "Show Table", "Insert Columns", "Delete Columns"; group "Show/Hide" with "Totals"
 - Show Table box for queries (ui/query/ShowTableDialog; title, tabs, list names, buttons): Show Table / Tables, Queries, Both / Add, Close
@@ -126,8 +136,8 @@ Wording to confirm against UK Access:
 Behaviour noted while building, with the simulator's choice:
 
 - Renaming a field: does Access rewrite [Field] references inside calculated-field text in queries? design.ts leaves them alone.
-- Type change conversions (design.ts): Yes/No to Number and Number to Yes/No are not converted (values become Null); check what Access does.
-- Renaming an object that is open in a tab (NavPane): the simulator allows it and renames the tab; Access may refuse to rename an open object. Check.
+- Type change conversions (design.ts): Yes/No to Number is not converted (values become Null); Number to Yes/No turns every value into No (a Yes/No is never Null), counted in the "can't be converted" warning; check what Access does.
+- Renaming or deleting an object that is open (ui/commands renameObject, deleteObject): the simulator refuses while the object has an open tab or an open unsaved query design uses it, with "You can't rename the table 'X' while it is open." / "You can't delete the table 'X' while it is open. Close it, and then delete it." (and the query equivalents). Check Access's exact wording, and whether an unsaved query design that uses the table counts as "open".
 - Navigation pane order (NavPane): objects are listed alphabetically (case-insensitive) within Tables and Queries; check this matches Access's default "Sort by Name".
 - Escape in a Yes/No message box (Dialog): answers No (Cancel when there is one, OK when it is the only button); check Access.
 - Datasheet record navigator on the new-record row (ui/datasheet/Datasheet): shows "Record: 11 of 10" on the blank new row of a 10-record table, and "Record: 11 of 11" once typing has started; check Access's numbers.
@@ -136,7 +146,7 @@ Behaviour noted while building, with the simulator's choice:
 - Datasheet new-record row (ui/datasheet/Datasheet): the AutoNumber cell shows "(AutoNumber)" (per the plan) and default values are not shown; Access shows "(New)" and the field defaults. Check.
 - Table Design primary-key question (ui/design/TableDesign): asked only on a new table's first save (after Save As), not when saving an existing table that has no key. Yes with no selected rows adds an AutoNumber "ID" at the top (or keys an existing AutoNumber "ID"; if a non-AutoNumber "ID" exists the new field is "ID1"). Check Access.
 - Table Design data type change (ui/design/TableDesign): choosing a new type clears the field size so the new type's default applies. Check Access.
-- Table Design delete rows (ui/design/TableDesign): the data-loss question is asked at Delete Rows time only; saving afterwards does not warn again about those deleted fields. Check Access.
+- Table Design delete rows (ui/design/TableDesign): the data-loss question is asked at Delete Rows time only; saving afterwards in the same Design session does not warn again about those deleted fields (after the view was remounted the save warns again). Check Access.
 - Table Design (ui/design/TableDesign): at least 12 rows are shown, blank ones below the fields; Escape on the primary-key question answers Cancel. Check Access.
 - Datasheet keyboard (ui/datasheet/Datasheet): Shift+Space selects the record (Access's key). Alt+Down opening the column sort menu is the simulator's choice; check whether Access has a keyboard route to the column filter/sort menu.
 - Property sheet validation rule refused (ui/design/PropertySheet): This validation rule can't be used: <reason>. The reason is the engine's own text (e.g. "Unexpected end of expression") and the rule stays editable, uncommitted. Check Access.
@@ -145,7 +155,7 @@ Behaviour noted while building, with the simulator's choice:
 - Query Design joins (ui/query/QueryDesign): double-clicking a join line asks "Are you sure you want to delete the join?" and deletes it (per the plan); in Access double-click opens Join Properties and Delete removes a selected line. Joins are inner joins only. Number, AutoNumber and Currency join each other, Short and Long Text join each other, Date/Time and Yes/No only themselves; a calculated column of a saved query joins anything. Check Access.
 - Query Design Show Table (ui/query/ShowTableDialog): a source already in the query is not added a second time (Access adds a copy such as tblBooks_1); the Queries tab leaves out the query itself and every query that uses it. Check Access.
 - Query Design grid (ui/query/QueryGrid): Sort, Show and Total controls appear only in columns with a field; a column set to Where has Show unticked and disabled (controller ruling); 8 columns are shown at least; the Field list shows bare field names with one source and Table.Field with several. Check Access.
-- New query close prompt (ui/commands closeDocument): a new query asks "Do you want to save changes to the design of query 'Query1'?" even when nothing has been added yet. Check whether Access closes an empty new query silently.
+- New table or query close prompt (ui/commands closeDocument): a new table or query that is still empty closes without asking; once anything has been added, closing asks "Do you want to save changes to the design of table 'Table1'?" (or query 'Query1'). Check Access.
 - Query results, calculated columns (query/exprType, format/display): a calculated date (date ± days, Min/Max of a date, Date()) shows as dd/mm/yyyy (plus the time when it has one) and a calculated Yes/No shows Yes/No; calculated numbers, including arithmetic on Currency fields and Sum/Avg/Min/Max of Currency, show as plain numbers with no £. Check Access (it may show a calculated Date/Time in General Date form and Currency aggregates with £).
 
 ## Behaviours to check in real Access
@@ -163,8 +173,18 @@ previous section.
 - A datasheet sort re-applies after a record is saved, so the edited record can jump to a new place.
 - The General Date format shows 00:00:00 for a value at midnight; Access hides a midnight time.
 - Show Table never adds a second copy of a table (Access adds tblBooks_1) (above).
-- A brand-new, empty query asks to be saved on close (above).
-- A record that cannot be saved when its tab is closed is lost without a prompt.
+- A brand-new, empty table or query closes without asking to be saved (above).
+- A record that cannot be saved when its tab is closed: the reason is shown, then "This record can't be saved. Close anyway and lose your changes?" (Yes closes and drops it); leaving for another tab is refused instead.
+- Deleting a table also deletes the saved queries that use it (after saying so in the delete question); Access keeps such queries, which then fail when run.
+- A Yes/No field is never Null: a blank or untouched box is No, a new Yes/No field fills existing records with No, and text values that won't convert become No when a field is changed to Yes/No.
+- A new field's Default Value is filled into the existing records when the design is saved (when the default is valid for the type).
+- Deleting a field and then adding a field with the same name in the same design keeps the old field's data.
+- Retyping a field (changing its data type) keeps its Default Value and Validation Rule.
+- Shrinking a Number field's Field Size (e.g. Double to Long Integer) rounds the values without a warning; only values that fall outside the new range are counted in the data-loss warning.
+- Indexed on a primary key: a single-field key shows "Yes (No Duplicates)" and can't be changed; each field of a composite key shows its own Indexed setting.
+- Rename or delete while the object is open is refused with drafted wording (above).
+- Medium Date / Long Date of a stored value whose month is outside 1–12 or day outside 1–31 shows the stored text as it is; and a number's edit text keeps at most 10 significant digits (editText truncates; known, deferred).
+- Ctrl+S in a table datasheet saves the record being typed (as File → Save does).
 - Lookup (Combo Box) is offered only for Short Text and Number fields.
 - Changing a field's type keeps its default value and validation rule without re-checking them.
 - Escape does not cancel a field drag in the Relationships window.
