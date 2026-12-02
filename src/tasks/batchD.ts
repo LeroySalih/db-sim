@@ -170,17 +170,21 @@ const t19: TaskDef = {
   ],
   start: withSavedQuery(baseSnapshot(), QRY_EXPENSIVE),
   checks: [
-    { id: 't19-layout', kind: 'report', source: 'qryExpensive', sortedBy: [{ field: 'Title', dir: 'asc' }], orientation: 'landscape', fitsPage: true },
+    // One check, so a single report must do everything (two checks could each pass on a different report).
     {
-      id: 't19-vat',
+      id: 't19-report',
       kind: 'report',
       source: 'qryExpensive',
+      sortedBy: [{ field: 'Title', dir: 'asc' }],
+      orientation: 'landscape',
+      fitsPage: true,
       calculated: [{ expression: '=[Price]*1.2', label: 'Price inc VAT' }],
       result: { referenceModel: withSavedQuery(baseSnapshot(), QRY_EXPENSIVE).model, visible: taskVisibleData, hidden: taskHiddenData, totals: [] },
     },
   ],
   reference:
-    'Any report whose Record Source is qryExpensive (a report from tblBooks does not count). Layout: exactly one sort, Title ascending; landscape; no control past the right margin (the same rule as the "wider than the page" warning in Design view and Print Preview). '
+    'One check (t19-report): a single report must meet every point below; a landscape report without the VAT box plus a portrait report with it does not pass. '
+    + 'Any report whose Record Source is qryExpensive (a report from tblBooks does not count). Layout: exactly one sort, Title ascending; landscape; no control past the right margin (the same rule as the "wider than the page" warning in Design view and Print Preview). '
     + 'The calculated text box is checked by building the report on the visible and hidden data: some text box in the Detail section must print the same as =[Price]*1.2 for every book, so =Price*1.2, =1.2*[Price] or =[Price]+[Price]*0.2 also pass. '
     + 'The label is any label in the report containing "Price inc VAT". The pupil\'s own copy of qryExpensive is not used: the report is built on the task\'s qryExpensive, so changing the query does not change the result.',
 }

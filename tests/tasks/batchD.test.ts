@@ -69,6 +69,14 @@ describe.each(Object.keys(fixtures))('%s fixtures', (id) => {
   })
 })
 
+describe('task 19 needs one report that does everything', () => {
+  it('a landscape report without the VAT box plus a portrait report with it does not complete the task', async () => {
+    const w = fixtures.t19.wrong.find((x) => x.name.startsWith('two reports, neither complete'))!
+    const rs = await run(byId.t19, w.build)
+    expect(rs.every((r) => r.status === 'pass')).toBe(false)
+  })
+})
+
 describe('batch D coverage', () => {
   it('the wrong fixtures exercise the four report misconceptions', () => {
     const ids = new Set(Object.values(fixtures).flatMap((f) => f.wrong.flatMap((w) => (w.misconception ? [w.misconception] : []))))

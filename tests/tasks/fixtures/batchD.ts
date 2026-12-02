@@ -273,28 +273,43 @@ export const fixtures: Record<string, FormReportFixture> = {
       return withReports(ws, r)
     } }],
     wrong: [
-      { name: 'no report made', build: copy, checkId: 't19-layout', fragment: 'There is no report based on qryExpensive yet. Create one with the Report Wizard.' },
+      { name: 'no report made', build: copy, checkId: 't19-report', fragment: 'There is no report based on qryExpensive yet. Create one with the Report Wizard.' },
       {
         name: 'made from tblBooks instead of qryExpensive',
         build: (ws) => withReports(ws, vatReport(ws, { source: 'tblBooks' })),
-        checkId: 't19-layout',
+        checkId: 't19-report',
         fragment: 'There is no report based on qryExpensive yet. Create one with the Report Wizard.',
       },
-      { name: 'left as portrait', build: (ws) => withReports(ws, vatReport(ws, { orientation: 'portrait' })), checkId: 't19-layout', fragment: 'The report rptExpensive should be landscape. Choose Landscape on the Page Setup tab.' },
+      { name: 'left as portrait', build: (ws) => withReports(ws, vatReport(ws, { orientation: 'portrait' })), checkId: 't19-report', fragment: 'The report rptExpensive should be landscape. Choose Landscape on the Page Setup tab.' },
       {
         name: 'sorted Z to A',
         build: (ws) => withReports(ws, vatReport(ws, { sort: [{ field: 'Title', dir: 'desc' }] })),
-        checkId: 't19-layout',
+        checkId: 't19-report',
         fragment: 'The report rptExpensive should be sorted by Title (Ascending). Add a sort in Group, Sort, and Total.',
       },
       {
         name: 'the VAT text box stretched past the edge of the page',
         build: (ws) => withReports(ws, vatReport(ws, { width: 600 })),
-        checkId: 't19-layout',
+        checkId: 't19-report',
         fragment: 'Some controls on rptExpensive go past the right edge of the page. Make them narrower or move them left so the report fits the page.',
       },
-      { name: 'only the VAT worked out (=[Price]*0.2)', build: (ws) => withReports(ws, vatReport(ws, { vat: '=[Price]*0.2' })), checkId: 't19-vat', fragment: 'The Detail section of rptExpensive has no text box showing =[Price]*1.2.' },
-      { name: 'label missing', build: (ws) => withReports(ws, vatReport(ws, { label: 'VAT' })), checkId: 't19-vat', fragment: 'rptExpensive has no label saying "Price inc VAT".' },
+      { name: 'only the VAT worked out (=[Price]*0.2)', build: (ws) => withReports(ws, vatReport(ws, { vat: '=[Price]*0.2' })), checkId: 't19-report', fragment: 'The Detail section of rptExpensive has no text box showing =[Price]*1.2.' },
+      { name: 'label missing', build: (ws) => withReports(ws, vatReport(ws, { label: 'VAT' })), checkId: 't19-report', fragment: 'rptExpensive has no label saying "Price inc VAT".' },
+      {
+        name: 'two reports, neither complete: a landscape one without the VAT box and a portrait one with it',
+        build: (ws) => {
+          const a = vatReport(ws)
+          a.name = 'rptExpensiveLandscape'
+          a.pageHeader.controls = a.pageHeader.controls.filter((c) => c.id !== 'vatLabel')
+          a.detail.controls = a.detail.controls.filter((c) => c.id !== 'vat')
+          const b = vatReport(ws, { orientation: 'portrait' })
+          b.name = 'rptExpensivePortrait'
+          return withReports(ws, a, b)
+        },
+        checkId: 't19-report',
+        // The portrait report gets further through the rules, so its feedback is shown.
+        fragment: 'The report rptExpensivePortrait should be landscape. Choose Landscape on the Page Setup tab.',
+      },
     ],
   },
 }
