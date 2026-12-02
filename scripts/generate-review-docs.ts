@@ -258,7 +258,7 @@ const DEVIATIONS = [
   'Task 15 tells pupils to count BookID: counting Author or Price would give different answers on the hidden data (nulls) and a misleading "only works for this data" message.',
   'Every query check is unordered except task 11 (sorted by Title); columns are matched by value, so column order and calculated-field names are only checked by the structure checks.',
   'Tasks 16-19 (forms and reports) were drafted by the builder from the forms and reports addendum (§5.5); the exam skills they test are a guess until checked against the 4IT1 specification.',
-  'Task 17: the Form Wizard already makes the title bold and 16 point, so the title formatting is satisfied without a change; only the Price alignment has to be done by hand.',
+  'Task 17: the Form Wizard already makes the title bold and 16 point, so the task asks for at least 20 point (and bold) to make pupils change it; font sizes are in the units of the Font Size box (the simulator draws them as pixels).',
   'Task 18 also asks for the books to be sorted by Title inside each genre (the outline did not), so the "no sort after a group" feedback has a task to appear in. Its hidden data has two books fewer than the visible data, so a count typed in as 40 is caught.',
   'Task 19 checks the VAT calculation by its printed values, not its text, and the label by its caption anywhere in the report.',
 ]

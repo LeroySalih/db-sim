@@ -168,7 +168,8 @@ function formRules(c: FormCheck): Rule<FormDef>[] {
       const problems = targets.map((x) => {
         const s = x.style ?? {}
         if (st.bold && !s.bold) return `On the form ${f.name}, ${name} should be bold.`
-        if (st.minFontSize !== undefined && (s.fontSize ?? 0) < st.minFontSize) return `On the form ${f.name}, ${name} should be at least ${st.minFontSize} point.`
+        if (st.minFontSize !== undefined && (s.fontSize ?? 0) < st.minFontSize)
+          return `On the form ${f.name}, make ${name} at least ${st.minFontSize} point: its Font Size is ${s.fontSize === undefined ? 'not set' : s.fontSize}.`
         if (st.align && (s.align ?? 'left') !== st.align) return `On the form ${f.name}, ${name} should be ${st.align === 'center' ? 'centred' : `${st.align}-aligned`}.`
         return null
       })

@@ -659,19 +659,19 @@ Any form whose Record Source is tblMembers is checked (the form name is not; if 
 
 ### Instructions
 
-Create a form for the **tblBooks** table that shows **Title**, **Author**, **Genre** and **Price**, with the title **Add a book** in the Form Header. **Genre** already has a value list, so it should appear as a **combo box**. Make the title label bold and at least 16 point, and right-align the **Price** text box.
+Create a form for the **tblBooks** table that shows **Title**, **Author**, **Genre** and **Price**, with the title **Add a book** in the Form Header. **Genre** already has a value list, so it should appear as a **combo box**. Make the title label bigger, at least 20 point, and keep it bold. Right-align the **Price** text box.
 
 Then use the form, in **Form View**, to add this book: **The Clockwork Garden** by **Mina Okafor**, genre **Sci-Fi**, price £8.99.
 
 ### Hints (shown one at a time)
 
 1. The Form Wizard makes a combo box for a field that has a value list. Formatting such as bold, font size and alignment is changed in Design view, on the ribbon or in the Property Sheet.
-2. Select the title label and check Font Bold and Font Size in the Property Sheet. Select the Price text box and set Text Align to Right. Save the form before you switch to Form View.
-3. Use the Form Wizard with Title, Author, Genre and Price and the title Add a book. In Design view make the title bold, 16 point or more, and right-align Price. Save, switch to Form View, go to a new record and type the book in, choosing Sci-Fi from the Genre list.
+2. Select the title label and type 20 in Font Size in the Property Sheet. The Form Wizard already made the title bold, so clicking Bold would turn bold off. Select the Price text box and set Text Align to Right. Save the form before you switch to Form View.
+3. Use the Form Wizard with Title, Author, Genre and Price and the title Add a book. In Design view set the title's Font Size to 20 (keep Font Bold ticked), and right-align Price. Save, switch to Form View, go to a new record and type the book in, choosing Sci-Fi from the Genre list.
 
 ### Checks
 
-- `t17-form`: Form: a saved form on **tblBooks** (any name; if there are several, any one may pass): has a control bound to each of Title, Author, Genre, Price, in that order (other fields may be there too); Genre is a combo box; a label in the Form Header contains "Add a book"; "Add a book" is bold, at least 16 point; "Price" is right-aligned.
+- `t17-form`: Form: a saved form on **tblBooks** (any name; if there are several, any one may pass): has a control bound to each of Title, Author, Genre, Price, in that order (other fields may be there too); Genre is a combo box; a label in the Form Header contains "Add a book"; "Add a book" is bold, at least 20 point; "Price" is right-aligned.
   - Message when it fails: the checker's own message (examples under Fixtures)
 - `t17-entered`: Form: a saved form on **tblBooks** (any name; if there are several, any one may pass): then **tblBooks** has a record with Title = "The Clockwork Garden".
   - Message when it fails: the checker's own message (examples under Fixtures)
@@ -680,16 +680,18 @@ Then use the form, in **Form View**, to add this book: **The Clockwork Garden** 
 
 ### Author's notes
 
-The start database gives Genre a value list of the ten visible genres, so the Form Wizard makes it a combo box. The Form Wizard's own title label is already bold and 16 point, so the formatting this task really tests is the Price alignment; teacher decision: ask for a bigger title (for example 20 point) so pupils must change it? The record is checked by its title (t17-entered, which also needs a form on tblBooks to exist) and then by every value (t17-details). The simulator cannot tell whether the record was typed in Form View or in the datasheet; either passes. Published and InStock are not checked.
+The start database gives Genre a value list of the ten visible genres, so the Form Wizard makes it a combo box. The Form Wizard's own title label is already bold and 16 point, so the task asks for at least 20 point (the wizard's title fails with "make ... at least 20 point") and keeps bold: a pupil who clicks Bold un-bolds the title and is told it should be bold. The size is in the same units as the Font Size box in the Property Sheet (the task says "point", as Access does; the simulator draws it at that many pixels). The record is checked by its title (t17-entered, which also needs a form on tblBooks to exist) and then by every value (t17-details). The simulator cannot tell whether the record was typed in Form View or in the datasheet; either passes. Published and InStock are not checked.
 
 ### Fixtures and the feedback they get
 
 - Correct answer (fixture): passes all 3 checks.
 - Also accepted: title 20 point and centred, the book typed with its title in lower case: passes all 3 checks.
+- Also accepted: title un-bolded then bolded again, and made 24 point: passes all 3 checks.
+- Wrong answer "title left as the Form Wizard made it (bold, 16 point)": `t17-form` fails: "On the form frmBooks, make "Add a book" at least 20 point: its Font Size is 16."
+- Wrong answer "title made 20 point, but Bold clicked once (which un-bolds the wizard title)": `t17-form` fails: "On the form frmBooks, "Add a book" should be bold."
 - Wrong answer "Genre changed to a text box": `t17-form` fails: "On the form frmBooks, Genre should be a combo box."
 - Wrong answer "Price left-aligned": `t17-form` fails: "On the form frmBooks, Price should be right-aligned."
-- Wrong answer "title not bold": `t17-form` fails: "On the form frmBooks, "Add a book" should be bold."
-- Wrong answer "title made smaller (12 point)": `t17-form` fails: "On the form frmBooks, "Add a book" should be at least 16 point."
+- Wrong answer "title made smaller (12 point)": `t17-form` fails: "On the form frmBooks, make "Add a book" at least 20 point: its Font Size is 12."
 - Wrong answer "the book was not entered": `t17-entered` fails: "There's no record in tblBooks with Title The Clockwork Garden."
 - Wrong answer "the book entered with the wrong price": `t17-details` fails: "tblBooks has no record of The Clockwork Garden by Mina Okafor, Sci-Fi, £8.99. Check each value you typed in the form."
 
@@ -825,6 +827,6 @@ HIDDEN data (different rows, same schema, used to catch hard-coded answers): the
 - Task 15 tells pupils to count BookID: counting Author or Price would give different answers on the hidden data (nulls) and a misleading "only works for this data" message.
 - Every query check is unordered except task 11 (sorted by Title); columns are matched by value, so column order and calculated-field names are only checked by the structure checks.
 - Tasks 16-19 (forms and reports) were drafted by the builder from the forms and reports addendum (§5.5); the exam skills they test are a guess until checked against the 4IT1 specification.
-- Task 17: the Form Wizard already makes the title bold and 16 point, so the title formatting is satisfied without a change; only the Price alignment has to be done by hand.
+- Task 17: the Form Wizard already makes the title bold and 16 point, so the task asks for at least 20 point (and bold) to make pupils change it; font sizes are in the units of the Font Size box (the simulator draws them as pixels).
 - Task 18 also asks for the books to be sorted by Title inside each genre (the outline did not), so the "no sort after a group" feedback has a task to appear in. Its hidden data has two books fewer than the visible data, so a count typed in as 40 is caught.
 - Task 19 checks the VAT calculation by its printed values, not its text, and the label by its caption anywhere in the report.

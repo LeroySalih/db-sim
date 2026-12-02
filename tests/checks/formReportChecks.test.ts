@@ -143,7 +143,9 @@ describe('form checks', () => {
     expect((await run1(styleCheck, state({ forms: [f] }))).status).toBe('pass')
     const title = f.header.controls[0]
     title.style = { bold: true, fontSize: 12 }
-    expect((await run1(styleCheck, state({ forms: [f] }))).message).toBe('On the form frmBooks, "Add a book" should be at least 16 point.')
+    expect((await run1(styleCheck, state({ forms: [f] }))).message).toBe('On the form frmBooks, make "Add a book" at least 16 point: its Font Size is 12.')
+    title.style = { bold: true }
+    expect((await run1(styleCheck, state({ forms: [f] }))).message).toBe('On the form frmBooks, make "Add a book" at least 16 point: its Font Size is not set.')
     title.style = { fontSize: 20 }
     expect((await run1(styleCheck, state({ forms: [f] }))).message).toBe('On the form frmBooks, "Add a book" should be bold.')
   })

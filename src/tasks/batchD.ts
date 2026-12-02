@@ -63,13 +63,13 @@ const t17: TaskDef = {
   title: 'A book entry form with a combo box',
   skill: 'Form controls, formatting and data entry',
   instructions: [
-    'Create a form for the **tblBooks** table that shows **Title**, **Author**, **Genre** and **Price**, with the title **Add a book** in the Form Header. **Genre** already has a value list, so it should appear as a **combo box**. Make the title label bold and at least 16 point, and right-align the **Price** text box.',
+    'Create a form for the **tblBooks** table that shows **Title**, **Author**, **Genre** and **Price**, with the title **Add a book** in the Form Header. **Genre** already has a value list, so it should appear as a **combo box**. Make the title label bigger, at least 20 point, and keep it bold. Right-align the **Price** text box.',
     'Then use the form, in **Form View**, to add this book: **The Clockwork Garden** by **Mina Okafor**, genre **Sci-Fi**, price £8.99.',
   ],
   hints: [
     'The Form Wizard makes a combo box for a field that has a value list. Formatting such as bold, font size and alignment is changed in Design view, on the ribbon or in the Property Sheet.',
-    'Select the title label and check Font Bold and Font Size in the Property Sheet. Select the Price text box and set Text Align to Right. Save the form before you switch to Form View.',
-    'Use the Form Wizard with Title, Author, Genre and Price and the title Add a book. In Design view make the title bold, 16 point or more, and right-align Price. Save, switch to Form View, go to a new record and type the book in, choosing Sci-Fi from the Genre list.',
+    'Select the title label and type 20 in Font Size in the Property Sheet. The Form Wizard already made the title bold, so clicking Bold would turn bold off. Select the Price text box and set Text Align to Right. Save the form before you switch to Form View.',
+    'Use the Form Wizard with Title, Author, Genre and Price and the title Add a book. In Design view set the title\'s Font Size to 20 (keep Font Bold ticked), and right-align Price. Save, switch to Form View, go to a new record and type the book in, choosing Sci-Fi from the Genre list.',
   ],
   start: withFieldChanged(baseSnapshot(), 'tblBooks', 'Genre', { lookupValues: GENRES }),
   checks: [
@@ -81,7 +81,7 @@ const t17: TaskDef = {
       captions: [{ text: 'Add a book', section: 'header' }],
       controlKinds: { Genre: 'combobox' },
       style: [
-        { field: 'Add a book', bold: true, minFontSize: 16 },
+        { field: 'Add a book', bold: true, minFontSize: 20 },
         { field: 'Price', align: 'right' },
       ],
     },
@@ -95,8 +95,8 @@ const t17: TaskDef = {
     },
   ],
   reference:
-    'The start database gives Genre a value list of the ten visible genres, so the Form Wizard makes it a combo box. The Form Wizard\'s own title label is already bold and 16 point, so the formatting this task really tests is the Price alignment; '
-    + 'teacher decision: ask for a bigger title (for example 20 point) so pupils must change it? '
+    'The start database gives Genre a value list of the ten visible genres, so the Form Wizard makes it a combo box. The Form Wizard\'s own title label is already bold and 16 point, so the task asks for at least 20 point (the wizard\'s title fails with "make ... at least 20 point") and keeps bold: a pupil who clicks Bold un-bolds the title and is told it should be bold. '
+    + 'The size is in the same units as the Font Size box in the Property Sheet (the task says "point", as Access does; the simulator draws it at that many pixels). '
     + 'The record is checked by its title (t17-entered, which also needs a form on tblBooks to exist) and then by every value (t17-details). The simulator cannot tell whether the record was typed in Form View or in the datasheet; either passes. '
     + 'Published and InStock are not checked.',
 }

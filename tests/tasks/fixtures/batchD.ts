@@ -36,12 +36,19 @@ const membersForm = (ws: Workspace, o: { fields?: string[]; title?: string; layo
 
 const NEW_BOOK = { Title: 'The Clockwork Garden', Author: 'Mina Okafor', Genre: 'Sci-Fi', Price: 8.99, Published: null, InStock: true }
 
-/** The Form Wizard's form (Genre comes out as a combo box: it has a value list), Price right-aligned. */
+/** The Form Wizard's title style (bold, 16), before the pupil changes it. */
+const WIZARD_TITLE = { bold: true, fontSize: 16 }
+
+/**
+ * The Form Wizard's form (Genre comes out as a combo box: it has a value list), then as the pupil
+ * finishes it in Design view: the title made 20 point (still bold) and Price right-aligned.
+ * `titleStyle: WIZARD_TITLE` leaves the title as the wizard made it.
+ */
 function booksForm(ws: Workspace, o: { title?: string; priceAlign?: 'left' | 'right'; titleStyle?: FormDef['header']['controls'][number]['style']; genreKind?: 'textbox' | 'combobox' } = {}): FormDef {
   const f = generateForm({ name: 'frmBooks', source: 'tblBooks', fields: ['Title', 'Author', 'Genre', 'Price'], layout: 'columnar', title: o.title ?? 'Add a book' }, ws)
   const price = f.detail.controls.find((c) => c.source === 'Price')!
   if (o.priceAlign !== 'left') price.style = { ...(price.style ?? {}), align: 'right' }
-  if (o.titleStyle) f.header.controls[0].style = o.titleStyle
+  f.header.controls[0].style = o.titleStyle ?? { bold: true, fontSize: 20 }
   if (o.genreKind === 'textbox') {
     const genre = f.detail.controls.find((c) => c.source === 'Genre')!
     genre.kind = 'textbox'
@@ -124,21 +131,31 @@ export const fixtures: Record<string, FormReportFixture> = {
   },
   t17: {
     correct: (ws) => entered(withForms(ws, booksForm(ws))),
-    equivalent: [{ name: 'title 20 point and centred, the book typed with its title in lower case', build: (ws) => entered(withForms(ws, booksForm(ws, { titleStyle: { bold: true, fontSize: 20, align: 'center' } })), { ...NEW_BOOK, Title: 'the clockwork garden' }) }],
+    equivalent: [
+      { name: 'title 20 point and centred, the book typed with its title in lower case', build: (ws) => entered(withForms(ws, booksForm(ws, { titleStyle: { bold: true, fontSize: 20, align: 'center' } })), { ...NEW_BOOK, Title: 'the clockwork garden' }) },
+      // Bold clicked twice (off, then on again) and the size set to 24: the stored style is bold and 24.
+      { name: 'title un-bolded then bolded again, and made 24 point', build: (ws) => entered(withForms(ws, booksForm(ws, { titleStyle: { bold: true, fontSize: 24 } }))) },
+    ],
     wrong: [
-      { name: 'Genre changed to a text box', build: (ws) => entered(withForms(ws, booksForm(ws, { genreKind: 'textbox' }))), checkId: 't17-form', fragment: 'On the form frmBooks, Genre should be a combo box.' },
-      { name: 'Price left-aligned', build: (ws) => entered(withForms(ws, booksForm(ws, { priceAlign: 'left' }))), checkId: 't17-form', fragment: 'On the form frmBooks, Price should be right-aligned.' },
       {
-        name: 'title not bold',
-        build: (ws) => entered(withForms(ws, booksForm(ws, { titleStyle: { fontSize: 16 } }))),
+        name: 'title left as the Form Wizard made it (bold, 16 point)',
+        build: (ws) => entered(withForms(ws, booksForm(ws, { titleStyle: WIZARD_TITLE }))),
+        checkId: 't17-form',
+        fragment: 'On the form frmBooks, make "Add a book" at least 20 point: its Font Size is 16.',
+      },
+      {
+        name: 'title made 20 point, but Bold clicked once (which un-bolds the wizard title)',
+        build: (ws) => entered(withForms(ws, booksForm(ws, { titleStyle: { fontSize: 20 } }))),
         checkId: 't17-form',
         fragment: 'On the form frmBooks, "Add a book" should be bold.',
       },
+      { name: 'Genre changed to a text box', build: (ws) => entered(withForms(ws, booksForm(ws, { genreKind: 'textbox' }))), checkId: 't17-form', fragment: 'On the form frmBooks, Genre should be a combo box.' },
+      { name: 'Price left-aligned', build: (ws) => entered(withForms(ws, booksForm(ws, { priceAlign: 'left' }))), checkId: 't17-form', fragment: 'On the form frmBooks, Price should be right-aligned.' },
       {
         name: 'title made smaller (12 point)',
         build: (ws) => entered(withForms(ws, booksForm(ws, { titleStyle: { bold: true, fontSize: 12 } }))),
         checkId: 't17-form',
-        fragment: 'On the form frmBooks, "Add a book" should be at least 16 point.',
+        fragment: 'On the form frmBooks, make "Add a book" at least 20 point: its Font Size is 12.',
       },
       { name: 'the book was not entered', build: (ws) => withForms(ws, booksForm(ws)), checkId: 't17-entered', fragment: "There's no record in tblBooks with Title The Clockwork Garden." },
       {

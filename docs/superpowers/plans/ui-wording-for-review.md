@@ -198,7 +198,7 @@ Task feedback under a check (checks/formReportChecks). Names in quotes are examp
 - Form, wrong control kind: On the form F, Genre should be a combo box. (a text box / a check box / a label)
 - Form, a label is missing: The Form Header of F has no label saying "Member details". (The Detail / The Form Footer; with no section: The form F has no label saying "...")
 - Form, default view: The form F should show one record at a time (Default View: Single Form). Use the Columnar layout. / The form F should show many records at once (Default View: Continuous Forms). Use the Tabular layout.
-- Form, formatting: On the form F, "Add a book" should be bold. / ... should be at least 16 point. / On the form F, Price should be right-aligned. (left-aligned / centred); no such control: The form F has no control for "Add a book".
+- Form, formatting: On the form F, "Add a book" should be bold. / On the form F, make "Add a book" at least 20 point: its Font Size is 16. (or "is not set.") / On the form F, Price should be right-aligned. (left-aligned / centred); no such control: The form F has no control for "Add a book".
 - Report, no group: The report R has no group on Genre. Add one in Group, Sort, and Total.
 - Report, group at the wrong level: In R, Genre should be grouping level 1.
 - Report, group direction: The Genre group of R should be sorted Ascending.
