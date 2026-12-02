@@ -75,7 +75,9 @@ describe('shell', () => {
     expect(screen.getByRole('tab', { name: 'Table1' })).toHaveAttribute('aria-selected', 'true')
     expect(activeBody()).toHaveAttribute('data-doc-kind', 'table')
     expect(activeBody()).toHaveAttribute('data-doc-view', 'design')
-    // a second new table is Table2
+    // the design view's contextual tab is now selected; a second new table is Table2
+    expect(screen.getByRole('tab', { name: 'Table Design' })).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
     await user.click(screen.getByRole('button', { name: 'Table Design' }))
     expect(screen.getByRole('tab', { name: 'Table2' })).toBeInTheDocument()
   })

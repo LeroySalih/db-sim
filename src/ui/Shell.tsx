@@ -5,6 +5,7 @@ import type { Doc } from '../app/state'
 import { MenuHost } from './ContextMenu'
 import { DialogHost } from './Dialog'
 import { Datasheet } from './datasheet/Datasheet'
+import { TableDesign } from './design/TableDesign'
 import { DocumentTabs } from './DocumentTabs'
 import { NavPane } from './NavPane'
 import { Ribbon } from './Ribbon'
@@ -39,6 +40,7 @@ export interface ViewProps {
  */
 const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {
   'table:datasheet': Datasheet,
+  'table:design': TableDesign,
 }
 
 /**

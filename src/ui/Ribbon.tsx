@@ -72,7 +72,18 @@ export function Ribbon({ contextual, invoke }: Props) {
   const panel = (): ReactNode => {
     switch (current) {
       case 'File':
-        return null
+        // Saves the active document through the handler its view published (e.g. Table Design).
+        return (
+          <Group label="Save">
+            <Command
+              label="Save"
+              disabled={!active || active.kind === 'relationships'}
+              onClick={() => {
+                if (active) void host.handlersFor(active.id).onSave?.()
+              }}
+            />
+          </Group>
+        )
       case 'Home':
         return (
           <Group label="Views">

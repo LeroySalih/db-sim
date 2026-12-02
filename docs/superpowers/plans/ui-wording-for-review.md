@@ -42,6 +42,20 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Datasheet record selector right-click menu, accessible name (ui/datasheet/Datasheet): Record
 - Datasheet column sort menu items (ui/datasheet/Datasheet; wording from the plan): Sort A to Z / Sort Z to A
 - Datasheet keyboard shortcuts, exposed only as aria-keyshortcuts (no visible text; ui/datasheet/Datasheet): Alt+ArrowDown opens the current column's sort menu; Shift+Space selects the current record; Shift+F10 or the Menu key opens the record menu (Delete Record) once a record is selected
+- Switch an unsaved table design to Datasheet view (ui/design/TableDesign canSwitchView, Yes/No): You must save the table first. Do you want to save it now?
+- Save a table design with no fields (ui/design/TableDesign): You must add at least one field.
+- Field name already used in the table, case-insensitive (ui/design/TableDesign): Field names must be unique.
+- Field name cleared on a row that had a name (ui/design/TableDesign): You must enter a field name.
+- Field name over 64 characters (ui/design/TableDesign): A field name can be no longer than 64 characters.
+- Field name with a forbidden character (ui/design/TableDesign): A field name cannot contain a period (.), exclamation mark (!), square brackets ([ ]) or a grave accent (`).
+- Save an existing table design that would lose data (ui/design/TableDesign, Yes/No; each planDesign warning on its own bullet line without its own "Some data may be lost." start): Some data may be lost. / • <warning> / Do you want to continue anyway?
+- Save As box for a new table (ui/SaveAsDialog; title, label, buttons): Save As / Table Name: / OK, Cancel
+- File tab save command (ui/Ribbon): Save (group caption: Save)
+- Table Design contextual ribbon tab (ui/design/TableDesign): tab "Table Design"; group "Views" with "View"; group "Tools" with "Primary Key", "Insert Rows", "Delete Rows"
+- Table Design row selector right-click menu (ui/design/TableDesign; accessible name "Field"): Primary Key / Insert Rows / Delete Rows
+- Table Design grid (ui/design/TableDesign): accessible name "Fields of <table>"; column headers "Field Name", "Data Type"; data type names Short Text, Long Text, Number, Currency, Date/Time, Yes/No, AutoNumber; screen-reader text "Primary key" on a key row's selector
+- Table Design lower pane title, also its accessible name (ui/design/TableDesign; Access's own label): Field Properties
+- Table Design keyboard shortcuts, exposed only as aria-keyshortcuts (ui/design/TableDesign): Shift+Space selects the current row; Shift+ArrowUp/Down extends the selection; Shift+F10 or the Menu key opens the row menu; Ctrl+S saves
 
 ## Check in real Access
 
@@ -54,4 +68,8 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Datasheet record navigator on the new-record row (ui/datasheet/Datasheet): shows "Record: 11 of 10" on the blank new row of a 10-record table, and "Record: 11 of 11" once typing has started; check Access's numbers.
 - Datasheet sort labels (ui/datasheet/Datasheet): every column offers "Sort A to Z" / "Sort Z to A"; Access says "Sort Smallest to Largest" for numbers and "Sort Oldest to Newest" for dates. Check whether to match.
 - Datasheet new-record row (ui/datasheet/Datasheet): the AutoNumber cell shows "(AutoNumber)" (per the plan) and default values are not shown; Access shows "(New)" and the field defaults. Check.
+- Table Design primary-key question (ui/design/TableDesign): asked only on a new table's first save (after Save As), not when saving an existing table that has no key. Yes with no selected rows adds an AutoNumber "ID" at the top (or keys an existing AutoNumber "ID"; if a non-AutoNumber "ID" exists the new field is "ID1"). Check Access.
+- Table Design data type change (ui/design/TableDesign): choosing a new type clears the field size so the new type's default applies. Check Access.
+- Table Design delete rows (ui/design/TableDesign): the data-loss question is asked at Delete Rows time only; saving afterwards does not warn again about those deleted fields. Check Access.
+- Table Design (ui/design/TableDesign): at least 12 rows are shown, blank ones below the fields; Escape on the primary-key question answers Cancel. Check Access.
 - Datasheet keyboard (ui/datasheet/Datasheet): Shift+Space selects the record (Access's key). Alt+Down opening the column sort menu is the simulator's choice; check whether Access has a keyboard route to the column filter/sort menu.

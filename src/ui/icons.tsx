@@ -52,6 +52,20 @@ export const KeyIcon = (p: IconProps) => (
   </svg>
 )
 
+export const InsertRowsIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M1.5 3.5h13M1.5 12.5h13" stroke="currentColor" fill="none" />
+    <path d="M8 5.5v5M5.5 8h5" stroke="currentColor" strokeWidth="1.5" />
+  </svg>
+)
+
+export const DeleteRowsIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M1.5 3.5h13M1.5 12.5h13" stroke="currentColor" fill="none" />
+    <path d="M5.5 6l5 4M10.5 6l-5 4" stroke="currentColor" strokeWidth="1.5" />
+  </svg>
+)
+
 export const CloseIcon = (p: IconProps) => (
   <svg {...base({ width: 10, height: 10, ...p })} viewBox="0 0 10 10">
     <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" strokeWidth="1.4" />

@@ -372,3 +372,19 @@
   min-width: 76px;
   padding: 3px 10px;
 }
+
+/* Save As box (ui/SaveAsDialog). */
+.save-as-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px 6px;
+}
+
+.save-as-body input {
+  font: inherit;
+  padding: 2px 4px;
+  border: var(--border-width) solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+}
