@@ -2,7 +2,7 @@
 // The extension points later views plug into: the view registry, contextual ribbon groups,
 // doc handlers (save on close, check before switching view), op-queue errors, and that every
 // open document's view stays mounted.
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -133,8 +133,10 @@ describe('view registry and hooks', () => {
     await user.click(screen.getByRole('button', { name: 'Table Design' }))
     await user.click(screen.getByRole('button', { name: 'Close Table1' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes' }))
-    expect(saves).toEqual(['Table1'])
-    expect(screen.queryByRole('tab', { name: 'Table1' })).toBeNull()
+    await waitFor(() => {
+      expect(saves).toEqual(['Table1'])
+      expect(screen.queryByRole('tab', { name: 'Table1' })).toBeNull()
+    })
   })
 
   it('onSave returning false keeps the tab', async () => {
@@ -144,7 +146,7 @@ describe('view registry and hooks', () => {
     await user.click(screen.getByRole('button', { name: 'Table Design' }))
     await user.click(screen.getByRole('button', { name: 'Close Table1' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes' }))
-    expect(saves).toEqual(['Table1'])
+    await waitFor(() => expect(saves).toEqual(['Table1']))
     expect(screen.getByRole('tab', { name: 'Table1' })).toBeInTheDocument()
   })
 
@@ -156,8 +158,10 @@ describe('view registry and hooks', () => {
     await user.click(screen.getByRole('button', { name: 'Close Table1' }))
     expect(screen.getByRole('tab', { name: 'Table1' })).toHaveAttribute('aria-selected', 'true')
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes' }))
-    expect(saves).toEqual(['Table1'])
-    expect(screen.queryByRole('tab', { name: 'Table1' })).toBeNull()
+    await waitFor(() => {
+      expect(saves).toEqual(['Table1'])
+      expect(screen.queryByRole('tab', { name: 'Table1' })).toBeNull()
+    })
   })
 
   it('Home → View asks canSwitchView first and stays when it says no', async () => {
@@ -167,14 +171,14 @@ describe('view registry and hooks', () => {
     await user.click(screen.getByRole('tab', { name: 'Home' }))
     await user.click(screen.getByRole('button', { name: 'View' }))
     await user.click(screen.getByRole('menuitem', { name: 'Design View' }))
-    expect(switches).toEqual(['design'])
+    await waitFor(() => expect(switches).toEqual(['design']))
     expect(screen.getByRole('textbox', { name: 'Stub input tblBooks' })).toHaveValue('')
     allowSwitch = true
     await user.type(screen.getByRole('textbox', { name: 'Stub input tblBooks' }), 'x')
     await user.click(screen.getByRole('tab', { name: 'Home' }))
     await user.click(screen.getByRole('button', { name: 'View' }))
     await user.click(screen.getByRole('menuitem', { name: 'Design View' }))
-    expect(switches).toEqual(['design', 'design'])
+    await waitFor(() => expect(switches).toEqual(['design', 'design']))
     // the design view is a different component, so it starts empty
     expect(await screen.findByRole('textbox', { name: 'Stub input tblBooks' })).toHaveValue('')
   })

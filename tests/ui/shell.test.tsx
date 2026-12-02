@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from '../../src/App'
@@ -129,7 +129,7 @@ describe('shell', () => {
     await user.click(screen.getByRole('button', { name: 'Close Table1' }))
     dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'No' }))
-    expect(screen.queryByRole('tab', { name: 'Table1' })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Table1' })).toBeNull())
   })
 
   it('rename to an existing name shows the duplicate message and keeps the old name', async () => {
@@ -179,8 +179,10 @@ describe('shell', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes' }))
     await within(tablesList()).findAllByRole('listitem')
-    expect(within(tablesList()).queryByText('tblMembers')).toBeNull()
-    expect(screen.queryByRole('tab', { name: 'tblMembers' })).toBeNull()
+    await waitFor(() => {
+      expect(within(tablesList()).queryByText('tblMembers')).toBeNull()
+      expect(screen.queryByRole('tab', { name: 'tblMembers' })).toBeNull()
+    })
   })
 
   it('deleting a table names the saved query that goes with it', async () => {

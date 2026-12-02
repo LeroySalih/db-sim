@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Datasheet view (Task 8): display, Access-style cell editing, validation, record save, sort, delete.
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../../src/App'
@@ -86,7 +86,7 @@ describe('datasheet', () => {
     expect(cell(0, 'InStock')).toHaveFocus()
     await user.keyboard(' ')
     expect(await within(cell(0, 'InStock')).findByRole('checkbox', { checked: false })).toBeInTheDocument()
-    expect(stored('tblBooks')[0].InStock).toBe(false)
+    await waitFor(() => expect(stored('tblBooks')[0].InStock).toBe(false))
   })
 
   it('editing a number saves on Tab', async () => {
@@ -100,7 +100,7 @@ describe('datasheet', () => {
     // leaving the record (Tab out of its last field) saves it
     await user.keyboard('{Tab}')
     await screen.findByText('Record: 2 of 10')
-    expect(stored('tblMembers')[0].Year).toBe(9)
+    await waitFor(() => expect(stored('tblMembers')[0].Year).toBe(9))
   })
 
   it('invalid value keeps the cell in edit mode', async () => {
@@ -186,8 +186,10 @@ describe('datasheet', () => {
     expect(selector(11)).toHaveTextContent('*') // a fresh new-record row appears at once
     await user.keyboard('{Tab}Adams{Tab}{Tab}{Tab}') // FirstName, Surname, Year, Email, then the next record
     expect(await screen.findByText('Record: 12 of 11')).toBeInTheDocument()
-    expect(stored('tblMembers')).toHaveLength(11)
-    expect(stored('tblMembers')[10]).toMatchObject({ MemberID: 11, FirstName: 'Zoe', Surname: 'Adams', Year: null })
+    await waitFor(() => {
+      expect(stored('tblMembers')).toHaveLength(11)
+      expect(stored('tblMembers')[10]).toMatchObject({ MemberID: 11, FirstName: 'Zoe', Surname: 'Adams', Year: null })
+    })
     expect(dataRows()).toHaveLength(12)
     expect(cell(10, 'MemberID')).toHaveTextContent('11')
     expect(selector(11)).toHaveTextContent('*')
@@ -238,7 +240,7 @@ describe('datasheet', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Delete Record' }))
     await user.click(within(await dialog()).getByRole('button', { name: 'Yes' }))
     await screen.findByText('Record: 8 of 9')
-    expect(stored('tblMembers').map((m) => m.FirstName)).not.toContain('Grace')
+    await waitFor(() => expect(stored('tblMembers').map((m) => m.FirstName)).not.toContain('Grace'))
     expect(dataRows()).toHaveLength(10)
   })
 
@@ -293,7 +295,7 @@ describe('datasheet', () => {
     await user.keyboard('{Enter}')
     await user.click(within(await dialog()).getByRole('button', { name: 'Yes' }))
     await screen.findByText('Record: 8 of 9')
-    expect(stored('tblMembers').map((m) => m.FirstName)).not.toContain('Grace')
+    await waitFor(() => expect(stored('tblMembers').map((m) => m.FirstName)).not.toContain('Grace'))
   })
 
   it('Alt+Down opens the sort menu and Sort Z to A works from the keyboard', async () => {
@@ -325,16 +327,19 @@ describe('datasheet', () => {
     await user.click(cell(0, 'Year'))
     await user.keyboard('12{ArrowDown}')
     await screen.findByText('Record: 2 of 10')
-    expect(stored('tblMembers')[3]).toMatchObject({ FirstName: 'Priya', Year: 12 })
-    expect(stored('tblMembers')[0]).toMatchObject({ FirstName: 'Ava', Year: 7 })
+    await waitFor(() => {
+      expect(stored('tblMembers')[3]).toMatchObject({ FirstName: 'Priya', Year: 12 })
+      expect(stored('tblMembers')[0]).toMatchObject({ FirstName: 'Ava', Year: 7 })
+    })
     // Grace (stored index 7) is fourth in this order
     expect(cell(3, 'FirstName')).toHaveTextContent('Grace')
     await user.click(selector(3))
     await user.keyboard('{Delete}')
     await user.click(within(await dialog()).getByRole('button', { name: 'Yes' }))
     await screen.findByText('Record: 4 of 9')
-    const names = stored('tblMembers').map((m) => m.FirstName)
-    expect(names).toEqual(['Ava', 'Ben', 'Chloe', 'Priya', 'Dan', 'Ella', 'Finn', 'Harry', 'Isla'])
+    await waitFor(() =>
+      expect(stored('tblMembers').map((m) => m.FirstName)).toEqual(['Ava', 'Ben', 'Chloe', 'Priya', 'Dan', 'Ella', 'Finn', 'Harry', 'Isla']),
+    )
     expect(cell(3, 'FirstName')).toHaveTextContent('Finn')
   })
 
@@ -345,6 +350,6 @@ describe('datasheet', () => {
     await within(cell(10, 'FirstName')).findByText('Zoe')
     await user.click(screen.getByRole('button', { name: 'Close tblMembers' }))
     await screen.findByText(/"FirstName":"Zoe"/)
-    expect(stored('tblMembers')).toHaveLength(11)
+    await waitFor(() => expect(stored('tblMembers')).toHaveLength(11))
   })
 })

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Table Design view (Task 9): field list, data types, primary keys, insert/delete rows and the
 // Access save prompts (Save As, no primary key, data-loss warnings, save before Datasheet view).
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../../src/App'
@@ -219,12 +219,14 @@ describe('table design', () => {
     await user.type(input, 'tblStudents{Enter}')
     expect(await screen.findByRole('tab', { name: 'tblStudents' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(savedTable('tblStudents')).toEqual({
-      name: 'tblStudents',
-      fields: [{ name: 'StudentID', type: 'AutoNumber' }],
-      primaryKey: ['StudentID'],
+    await waitFor(() => {
+      expect(savedTable('tblStudents')).toEqual({
+        name: 'tblStudents',
+        fields: [{ name: 'StudentID', type: 'AutoNumber' }],
+        primaryKey: ['StudentID'],
+      })
+      expect(saved().data.tblStudents).toEqual([])
     })
-    expect(saved().data.tblStudents).toEqual([])
     expect(within(screen.getByRole('list', { name: 'Tables' })).getByText('tblStudents')).toBeInTheDocument()
     // saved: closing no longer asks
     await user.click(screen.getByRole('button', { name: 'Close tblStudents' }))
@@ -331,11 +333,13 @@ describe('table design', () => {
     await save(user)
     await screen.findByText(/EmailAddress/)
     expect(screen.queryByRole('dialog')).toBeNull()
-    const t = savedTable('tblMembers')!
-    expect(t.fields.map((f) => f.name)).toEqual(['MemberID', 'FirstName', 'Surname', 'Year', 'EmailAddress'])
-    expect(t.fields[4].fieldSize).toBe(80)
-    expect(saved().data.tblMembers.map((r) => r.EmailAddress)).toEqual(before)
-    expect(saved().data.tblMembers[0]).not.toHaveProperty('Email')
+    await waitFor(() => {
+      const t = savedTable('tblMembers')!
+      expect(t.fields.map((f) => f.name)).toEqual(['MemberID', 'FirstName', 'Surname', 'Year', 'EmailAddress'])
+      expect(t.fields[4].fieldSize).toBe(80)
+      expect(saved().data.tblMembers.map((r) => r.EmailAddress)).toEqual(before)
+      expect(saved().data.tblMembers[0]).not.toHaveProperty('Email')
+    })
     // saved: the draft is gone, so closing does not ask
     await user.click(screen.getByRole('button', { name: 'Close tblMembers' }))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -362,7 +366,7 @@ describe('table design', () => {
     await save(user)
     await answer(user, 'Yes')
     await screen.findByText(/"Title","type":"Number"/)
-    expect(saved().data.tblBooks.every((r) => r.Title === null)).toBe(true)
+    await waitFor(() => expect(saved().data.tblBooks.every((r) => r.Title === null)).toBe(true))
   })
 
   it('shrinking a size warns', async () => {
@@ -387,7 +391,7 @@ describe('table design', () => {
     expect(w).toHaveTextContent("The size of the field 'Title' is smaller than before")
     await answer(user, 'Yes')
     await screen.findByText(/"fieldSize":5/)
-    expect(saved().data.tblBooks[0].Title).toBe('The S')
+    await waitFor(() => expect(saved().data.tblBooks[0].Title).toBe('The S'))
   })
 
   it('deleting a field with data asks the exact confirmation', async () => {
@@ -409,7 +413,7 @@ describe('table design', () => {
     await screen.findByText(/"InStock"/)
     await screen.findByText((_, el) => el?.getAttribute('data-testid') === 'probe' && !el.textContent!.includes('Genre'))
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(saved().data.tblBooks[0]).not.toHaveProperty('Genre')
+    await waitFor(() => expect(saved().data.tblBooks[0]).not.toHaveProperty('Genre'))
   })
 
   it('insert rows adds a blank row above the current one; deleting a new field does not ask', async () => {
@@ -488,7 +492,7 @@ describe('table design', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Datasheet View' }))
     await answer(user, 'Yes')
     expect(await screen.findByRole('grid', { name: 'tblMembers' })).toBeInTheDocument()
-    expect(savedTable('tblMembers')?.fields[1].name).toBe('GivenName')
+    await waitFor(() => expect(savedTable('tblMembers')?.fields[1].name).toBe('GivenName'))
   })
 
   it('keyboard: arrows move between rows, Shift+Space selects a row', async () => {
@@ -510,9 +514,16 @@ describe('table design', () => {
     const user = setup()
     await newTable(user)
     await typeName(user, 0, 'Title')
-    // switch to the probe tab and press Ctrl+S there: nothing is asked
+    // make the design tab hidden by switching to the probe tab
     await user.click(screen.getByRole('tab', { name: 'Relationships' }))
-    await user.keyboard('{Control>}s{/Control}')
-    expect(screen.queryByRole('dialog')).toBeNull()
+    const root = document.querySelector('[data-doc-view="design"]') as HTMLElement
+    expect(root.closest('[role="tabpanel"]')).toHaveAttribute('hidden')
+    const before = screen.getByTestId('probe').textContent
+    // Ctrl+S reaching the hidden design view's root must be ignored: no Save As, no save
+    fireEvent.keyDown(root, { key: 's', ctrlKey: true })
+    await new Promise((r) => setTimeout(r, 50))
+    // the Save As dialog would render inside the hidden panel, so look for it with hidden: true
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
+    expect(screen.getByTestId('probe').textContent).toBe(before)
   })
 })
