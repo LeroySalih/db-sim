@@ -10,6 +10,7 @@ import { CallToolRequestSchema, type CallToolResult } from '@modelcontextprotoco
 import { z } from 'zod'
 import type { ContentError } from '../../src/content/types'
 import { createFileStore, type ContentStore } from '../store'
+import { createChecker, type Checker } from '../checker'
 import { GUIDE_URI, authorLessonPrompt, authoringGuide } from '../guide'
 import { MSG, Refusal, refuse, refused, type ToolContext, type ToolDef } from './common'
 import { createLessonDom } from './dom'
@@ -93,11 +94,24 @@ export interface AuthoringServerOptions {
   root: string
   /** A different store (tests); by default the file store under `root`. */
   store?: ContentStore
+  /** Time limit of one lesson dry run; default LESSON_CHECK_TIMEOUT_MS or 20 s. */
+  checkTimeoutMs?: number
 }
+
+export interface AuthoringServerHandles {
+  checker: Checker
+  /** Tool calls still running (the stdio entry waits for them before exiting). */
+  inFlight: Set<Promise<unknown>>
+}
+const handles = new WeakMap<McpServer, AuthoringServerHandles>()
+/** The check worker and in-flight calls of a server made by createAuthoringServer. */
+export const handlesOf = (server: McpServer): AuthoringServerHandles | undefined => handles.get(server)
 
 export function createAuthoringServer(opts: AuthoringServerOptions): McpServer {
   const dom = createLessonDom()
-  const ctx: ToolContext = { store: opts.store ?? createFileStore(opts.root, { window: dom.window }), dom }
+  const checker = createChecker({ timeoutMs: opts.checkTimeoutMs })
+  const ctx: ToolContext = { store: opts.store ?? createFileStore(opts.root, { window: dom.window }), dom, checker }
+  const inFlight = new Set<Promise<unknown>>()
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: AMSG.instructions })
   const byName = new Map(TOOLS.map(t => [t.name, t]))
 
@@ -107,10 +121,12 @@ export function createAuthoringServer(opts: AuthoringServerOptions): McpServer {
   }
   // Our own dispatcher for tools/call (see the header); listing stays with the SDK.
   server.server.removeRequestHandler('tools/call')
-  server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const def = byName.get(request.params.name)
     if (!def) return refuse('name', AMSG.unknownTool(request.params.name))
-    return runTool(def, request.params.arguments, ctx)
+    const call = runTool(def, request.params.arguments, { ...ctx, signal: extra.signal })
+    inFlight.add(call)
+    try { return await call } finally { inFlight.delete(call) }
   })
 
   const guide = authoringGuide(TOOLS.map(t => ({ name: t.name, title: t.title, description: t.description })))
@@ -131,6 +147,9 @@ export function createAuthoringServer(opts: AuthoringServerOptions): McpServer {
     messages: [{ role: 'user', content: { type: 'text', text: authorLessonPrompt({ unitTitle, learningGoal }) } }],
   }))
 
+  const close = server.close.bind(server)
+  server.close = async () => { checker.stop(); await close() }
+  handles.set(server, { checker, inFlight })
   return server
 }
 

@@ -9,16 +9,18 @@ import { LIMITS, slugify, validateCheckDetails } from '../../src/content/validat
 import type { Check } from '../../src/checks/types'
 import type { ContentError, ExerciseStart, Lesson, SuccessCriterion } from '../../src/content/types'
 import type { DatabaseModel, Dataset } from '../../src/model/types'
-import { Refusal, done, echoLesson, loadLesson, mapPath, optRevision, unitTitleOf, updateLesson, type ToolContext, type ToolDef } from './common'
+import { Refusal, capWarnings, done, echoLesson, loadLesson, mapPath, optRevision, unitTitleOf, updateLesson, type ToolContext, type ToolDef } from './common'
+import { exampleShapeErrors } from '../modelShape'
+import { sampleData } from './meta'
 import { lessonIdArg } from './lessons'
 import { expectedRevisionArg } from './units'
 
 const EMSG = {
   tooManyCriteria: (count: number) => `criteria has ${count} items; a lesson can have at most ${LIMITS.criteria}. Merge some, or split the lesson.`,
   tooManyRows: (count: number) => `data has ${count.toLocaleString('en-GB')} records in all; a model answer can have at most ${MAX_EXAMPLE_RECORDS.toLocaleString('en-GB')}. Use the scenario's data plus only the records the pupil adds.`,
-  notList: 'Expected a list ([ … ]).',
-  noTableName: 'Each table needs a "name" (text) and a "fields" list.',
   next: 'Call validate_lesson to try the checks against the start and this model answer.',
+  startBroken: 'The lesson\'s start database cannot be made: fix it with set_exercise_start first.',
+  howToUse: 'This is the database the pupil starts with. To make the model answer: copy model and data, apply the change the pupil must make, and send the result to set_example_solution.',
 }
 
 const fmt = (e: ContentError, paths: [string, string][]) => {
@@ -40,9 +42,9 @@ const startShape = {
   relationships: z.boolean().describe('true to start with the scenario\'s relationships, false to start without any (for lessons where pupils create them).'),
   tables: z.array(z.string()).optional().describe('Optional. Keep only these tables of the scenario (e.g. ["tblBooks"]). Leave out to keep them all.'),
   withoutKeys: z.array(z.string()).optional().describe('Optional. Remove the primary key of these tables, so the pupil sets it (relationships that need the key are dropped too).'),
-  savedQueries: z.array(z.looseObject({})).optional().describe('Optional. Saved queries the pupil starts with (query definitions as in describe_check_kinds\' query examples).'),
-  forms: z.array(z.looseObject({})).optional().describe('Optional. Forms the pupil starts with.'),
-  reports: z.array(z.looseObject({})).optional().describe('Optional. Reports the pupil starts with.'),
+  savedQueries: z.array(z.looseObject({})).optional().describe('Optional. Saved queries the pupil starts with: QueryDef objects { name, sources, joins, columns, totals } (shape and example in guide://authoring, "Database shapes").'),
+  forms: z.array(z.looseObject({})).optional().describe('Optional. Forms the pupil starts with: FormDef objects (shape and example in guide://authoring).'),
+  reports: z.array(z.looseObject({})).optional().describe('Optional. Reports the pupil starts with: ReportDef objects (shape and example in guide://authoring).'),
   expectedRevision: expectedRevisionArg,
 }
 
@@ -55,8 +57,6 @@ const criterionShape = z.strictObject({
   })).optional().describe('The checks that decide this criterion (all must pass). Required unless selfCheck is true.'),
   selfCheck: z.boolean().optional().describe('true for a tick-box the pupil ticks themselves (no checks; not counted when marking).'),
 })
-
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 
 export const exerciseTools: ToolDef[] = [
   {
@@ -77,7 +77,7 @@ export const exerciseTools: ToolDef[] = [
         expectedRevision: optRevision(args.expectedRevision), exercise: true, paths: [['exercise.start', '']], unitTitle: await unitTitleOf(ctx, current.unitId),
       })
       const warnings = startWarnings(start).map(w => fmt(w, []))
-      return done({ ...echoLesson(saved), start, warnings })
+      return done({ ...echoLesson(saved), start, warnings: capWarnings(warnings) })
     },
   },
   {
@@ -120,14 +120,14 @@ export const exerciseTools: ToolDef[] = [
       return done({
         ...echoLesson(saved),
         criteria: saved.exercise.successCriteria.map(c => ('selfCheck' in c ? { id: c.id, text: c.text, selfCheck: true } : { id: c.id, text: c.text, checks: c.checks.length })),
-        warnings: await compileWarnings(ctx, saved),
+        warnings: capWarnings(await compileWarnings(ctx, saved)),
       })
     },
   },
   {
     name: 'set_example_solution',
     title: 'Set the model answer',
-    description: `Stores the teacher's model answer: the whole database (model and data) a pupil would end with after doing the exercise correctly. validate_lesson runs every check on it (each must pass) and publish_lesson needs it. Never shown to pupils. At most ${MAX_EXAMPLE_RECORDS.toLocaleString('en-GB')} records.`,
+    description: `Stores the teacher's model answer: the whole database (model and data) a pupil would end with after doing the exercise correctly. Start from get_start_workspace, apply the change the pupil must make, and send it here. Its shape is checked now (paths such as model.tables[0].fields[1].type); validate_lesson runs every check on it (each must pass) and publish_lesson needs it. Never shown to pupils. At most ${MAX_EXAMPLE_RECORDS.toLocaleString('en-GB')} records.`,
     input: {
       lessonId: lessonIdArg,
       model: z.looseObject({
@@ -146,10 +146,7 @@ export const exerciseTools: ToolDef[] = [
       const data = args.data as Dataset
       const rows = Object.values(data).reduce((s, r) => s + r.length, 0)
       if (rows > MAX_EXAMPLE_RECORDS) throw new Refusal([{ path: 'data', message: EMSG.tooManyRows(rows) }])
-      const errors: ContentError[] = []
-      model.tables.forEach((t, i) => {
-        if (!isObj(t) || typeof t.name !== 'string' || !Array.isArray(t.fields)) errors.push({ path: `model.tables[${i}]`, message: EMSG.noTableName })
-      })
+      const errors = exampleShapeErrors(model, data)
       if (errors.length) throw new Refusal(errors)
       const current = await loadLesson(ctx, args.lessonId)
       const saved = await updateLesson(ctx, args.lessonId, l => ({ ...l, exercise: { ...l.exercise, example: { model, data } } }), {
@@ -159,5 +156,23 @@ export const exerciseTools: ToolDef[] = [
     },
   },
 ]
+
+exerciseTools.push({
+  name: 'get_start_workspace',
+  title: 'Get the start database',
+  description: 'Returns the lesson\'s starting database as set by set_exercise_start: the resolved model (tables with fields, types and keys, relationships, saved queries, forms, reports) and the visible data (at most 50 records per table unless includeData is true). Copy it, apply the change the pupil must make, and send it to set_example_solution.',
+  input: {
+    lessonId: lessonIdArg,
+    includeData: z.boolean().optional().describe('Optional. true for every record; by default at most 50 per table.'),
+  },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  async run(args, ctx) {
+    const lesson = await loadLesson(ctx, args.lessonId)
+    const r = resolveStart(lesson.exercise.start)
+    if (!r.ok) throw new Refusal([{ path: 'start', message: EMSG.startBroken }, ...r.errors.map(e => ({ path: e.path ? `start.${e.path}` : 'start', message: e.message }))])
+    const { data, rowCounts, complete } = sampleData(r.value.data, args.includeData === true ? Infinity : 50)
+    return done({ ...echoLesson(lesson), model: r.value.model as unknown as Record<string, unknown>, data, rowCounts, complete, howToUse: EMSG.howToUse })
+  },
+})
 
 export const EXERCISE_MESSAGES = EMSG

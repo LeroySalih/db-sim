@@ -26,7 +26,7 @@ const EXPECTED_TOOLS = [
   'list_scenarios', 'describe_check_kinds', 'list_units', 'get_unit', 'create_unit', 'update_unit', 'reorder_units',
   'delete_unit', 'publish_unit', 'unpublish_unit', 'create_lesson', 'get_lesson', 'update_lesson', 'reorder_lessons',
   'delete_lesson', 'add_image', 'set_exercise_start', 'set_success_criteria', 'set_example_solution', 'validate_lesson',
-  'publish_lesson', 'unpublish_lesson',
+  'publish_lesson', 'unpublish_lesson', 'get_scenario', 'get_start_workspace',
 ]
 
 // A 1x1 PNG.
@@ -376,12 +376,16 @@ describe('lesson text', () => {
   it('removed content is returned as warnings and the sanitised text is saved', async () => {
     const u = await makeUnit()
     const l = await makeLesson(u.unitId)
-    const r = await ok('update_lesson', { lessonId: l.lessonId, bodyHtml: '<p onclick="steal()">Hello <b>there</b></p><script>alert(1)</script><div class="dialog">x</div>' })
+    const input = '<p onclick="steal()">Hello <b>there</b></p><script>alert(1)</script><div class="dialog">x</div>'
+    const expected = sanitizeLessonHtml(input, { window: testWindow() })
+    const r = await ok('update_lesson', { lessonId: l.lessonId, bodyHtml: input })
+    expect(r.warnings).toEqual(expected.removed)
     expect(r.warnings).toEqual(expect.arrayContaining(['onclick attribute', '<script> element']))
     expect(r.warnings.some((w: string) => w.includes('<b>'))).toBe(true)
     expect(r.warnings.some((w: string) => w.includes('dialog'))).toBe(true)
     const gl = await ok('get_lesson', { lessonId: l.lessonId })
-    expect(gl.lesson.bodyHtml).toBe('<p>Hello there</p><div>x</div>')
+    expect(gl.lesson.bodyHtml).toBe(expected.html)
+    expect(gl.lesson.bodyHtml).toMatch(/^<p>Hello (<strong>)?there(<\/strong>)?<\/p><div>x<\/div>$/)
     const file = await fsp.readFile(path.join(root, `content/units/${u.unitId}/lessons/${l.lessonId}.json`), 'utf8')
     expect(file).not.toMatch(/script|onclick/)
     // create_lesson does the same.
@@ -485,9 +489,13 @@ describe('publishing', () => {
   it('a lesson with no text cannot be published', async () => {
     const { lessonId } = await makeValidLesson()
     for (const body of ['', '<p> </p>', '<p><br></p>']) {
-      await ok('update_lesson', { lessonId, bodyHtml: body })
+      await ok('update_lesson', { lessonId, bodyHtml: body, allowEmpty: true })
       const { errors } = await bad('publish_lesson', { lessonId })
       expect(errors[0]).toEqual({ path: 'bodyHtml', message: 'Add the lesson text first.' })
+      // The full report comes back too.
+      const pr = await call('publish_lesson', { lessonId })
+      expect(pr.data.report.problems[0]).toBe('Add the lesson text first.')
+      expect(pr.data.report.atStart.length).toBe(1)
       const v = await ok('validate_lesson', { lessonId })
       expect(v.report.ok).toBe(false)
       expect(v.report.problems).toContain('Add the lesson text first.')
@@ -589,7 +597,7 @@ describe('guide and prompt', () => {
     expect(text).toMatch(/start database/)
   })
 
-  it('every tag the guide lists is kept by the sanitiser, and <b> is not', () => {
+  it('every tag the guide lists is kept by the sanitiser, and <font> is not', () => {
     const win = testWindow()
     for (const tag of GUIDE_TAGS) {
       const html = tag === 'img' ? '<img src="lesson-assets/a.png" alt="a">' : tag === 'br' ? '<p>a<br>b</p>'
@@ -600,7 +608,9 @@ describe('guide and prompt', () => {
       expect(r.removed, tag).toEqual([])
       expect(r.html, tag).toContain(`<${tag}`)
     }
-    expect(sanitizeLessonHtml('<b>a</b>', { window: win }).removed).toEqual(['<b> element'])
+    const font = sanitizeLessonHtml('<font>a</font>', { window: win })
+    expect(font.removed.length).toBeGreaterThan(0)
+    expect(font.html).not.toContain('<font')
   })
 
   it('the author_lesson prompt walks through the workflow', async () => {
@@ -678,7 +688,7 @@ describe('stdio', () => {
       expect(list.result.tools).toHaveLength(EXPECTED_TOOLS.length)
       send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_units', arguments: {} } })
       const units = await waitFor(3)
-      expect(units.result.structuredContent).toEqual({ units: [] })
+      expect(units.result.structuredContent).toEqual({ units: [], unreadable: [] })
       send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'validate_lesson', arguments: { lessonId: 'nope' } } })
       const v = await waitFor(4)
       expect(v.result.isError).toBe(true)

@@ -4,23 +4,21 @@
 //
 // The content root is the repository root (this file's parent folder), or `--root <dir>`, or the
 // LESSON_ROOT environment variable (tests and e2e use a temporary folder).
-import { registerHooks } from 'node:module'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { canRegisterHooks, installUrlHook, nodeTooOld } from './hooks'
 
 // Keep stdout for protocol frames: anything a library logs goes to stderr instead.
 console.log = console.error
 console.info = console.error
 console.debug = console.error
 
-// src/engine/sql.ts imports `sql.js/dist/sql-wasm.wasm?url` (a Vite asset URL used only in the browser;
-// in Node sql.js finds its wasm itself). Resolve such `?url` imports to an empty string module.
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier.endsWith('?url')) return { url: 'data:text/javascript,export default ""', shortCircuit: true }
-    return next(specifier, context)
-  },
-})
+if (!canRegisterHooks()) {
+  process.stderr.write(nodeTooOld() + '\n')
+  process.exit(1)
+}
+// src/engine/sql.ts imports `sql.js/dist/sql-wasm.wasm?url` (a Vite asset URL used only in the browser).
+installUrlHook()
 
 function contentRoot(argv: string[]): string {
   const i = argv.findIndex(a => a === '--root' || a.startsWith('--root='))

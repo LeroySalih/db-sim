@@ -1,19 +1,24 @@
 // Shared pieces of the authoring tools: the tool definition type, results (structuredContent plus the
-// same JSON as text), id checks, reading units and lessons, and saving lessons through the store.
+// same JSON as text), id checks, reading units and lessons (and saying when a file exists but cannot be
+// read), saving lessons through the store, running the dry run in the check worker, and picture checks.
 // Node-only. Messages are drafted wording (docs/superpowers/plans/ui-wording-for-review.md); they never
 // include lesson HTML or picture bytes, and only revision conflicts invite a retry.
 import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
 import type { ZodRawShape } from 'zod'
-import { checkLesson, type ValidationReport } from '../../src/content/validateLesson'
+import type { ValidationReport } from '../../src/content/validateLesson'
 import { validateLesson as validateLessonShape } from '../../src/content/validate'
 import type { ContentError, Lesson, Result, Unit } from '../../src/content/types'
 import { idError, STORE_LIMITS, type ContentStore } from '../store'
 import { stableJson } from '../fsutil'
+import { CheckFailure, type Checker } from '../checker'
 import type { LessonDom } from './dom'
 
 export interface ToolContext {
   store: ContentStore
   dom: LessonDom
+  checker: Checker
+  /** Aborted when the client cancels this call. */
+  signal?: AbortSignal
 }
 
 export interface ToolDef {
@@ -56,13 +61,18 @@ export class Refusal extends Error {
 // ----- wording -----
 
 const n = (x: number) => x.toLocaleString('en-GB')
+const seconds = (ms: number) => `${Number((ms / 1000).toFixed(1)).toLocaleString('en-GB')} s`
+
+export const MAX_WARNINGS = 50
 
 export const MSG = {
   badId: (field: string, why: string, where: string) => `${field}: ${why} Use ${where} to see the ids.`,
   noUnit: (id: string) => `Unit "${id}" does not exist. Use list_units to see the unit ids.`,
   noLesson: (id: string) => `Lesson "${id}" does not exist. Use get_unit (or list_units) to see the lesson ids.`,
+  unreadable: (file: string) => `A file with this name already exists but can't be read: ${file}. Fix or delete it first (it may contain a git merge conflict).`,
   conflict: (storeMessage: string, tool: 'get_lesson' | 'get_unit') =>
     `${storeMessage.replace(/ Read it again and retry\.$/, '')} Call ${tool} to read the current version, then make your change to that version (pass its revision as expectedRevision).`,
+  contended: 'Another change was made at the same moment; try again.',
   failed: (tool: string, readTool: string) =>
     `The server could not finish ${tool}. It may or may not have saved the change: call ${readTool} to see what is stored before doing anything else.`,
   tooLarge: (what: string, bytes: number) =>
@@ -74,9 +84,21 @@ export const MSG = {
   duplicateUnitTitle: (title: string, id: string) => `There is already a unit called "${title}" (id "${id}"): use that unit, or choose a different title.`,
   duplicateLessonTitle: (title: string, id: string) => `This unit already has a lesson called "${title}" (id "${id}"): use that lesson, or choose a different title.`,
   requestTooLarge: (chars: number, max: number) => `The request is too large (${n(chars)} characters; the limit is ${n(max)}). Send pictures with add_image one at a time and keep model answers small.`,
+  missingImage: (src: string) => `The image ${src} does not exist. Add it with add_image and use the returned html.`,
+  checkTimeout: (ms: number, running?: string) =>
+    `Checking this lesson took too long (more than ${seconds(ms)}) and was stopped.${running ? ` It was running ${running}.` : ''} A reference query probably never finishes (recursive WITH, a cross join of many tables, randomblob). Simplify the reference SQL.`,
+  checkCrash: (running?: string) =>
+    `Checking this lesson stopped unexpectedly (it probably used too much memory).${running ? ` It was running ${running}.` : ''} A reference query probably never finishes (recursive WITH, a cross join of many tables, randomblob). Simplify the reference SQL.`,
+  checkCancelled: 'The check was cancelled.',
+  moreWarnings: (count: number) => `… and ${count} more.`,
 }
 
-// ----- ids -----
+/** At most MAX_WARNINGS warnings, then one "and N more". */
+export function capWarnings(list: string[]): string[] {
+  return list.length <= MAX_WARNINGS ? list : [...list.slice(0, MAX_WARNINGS), MSG.moreWarnings(list.length - MAX_WARNINGS)]
+}
+
+// ----- ids and unreadable files -----
 
 /** A tool argument that names a unit or lesson: a slug, never a path. Untrimmed on purpose: the client must use the echoed id. */
 export function checkIdArg(field: string, value: unknown, where: string): ContentError | null {
@@ -84,30 +106,46 @@ export function checkIdArg(field: string, value: unknown, where: string): Conten
   return why ? { path: field, message: MSG.badId(field, why, where) } : null
 }
 
+export interface Unreadable { file: string; reason: string }
+
+/** Files under content/units (optionally one unit's folder) that exist but could not be read. Paths relative to content/units. */
+export async function unreadableFiles(ctx: ToolContext, unitId?: string): Promise<Unreadable[]> {
+  const prefix = unitId ? `content/units/${unitId}/` : 'content/units/'
+  const out = new Map<string, string>()
+  for (const p of await ctx.store.problems()) {
+    if (!(p.file + '/').startsWith(prefix) && !p.file.startsWith(prefix)) continue
+    const file = p.file.slice('content/units/'.length)
+    if (!out.has(file)) out.set(file, p.message)
+  }
+  return [...out].map(([file, reason]) => ({ file, reason }))
+}
+
+/** The unreadable file that holds unit `id` (its folder or unit.json), if any. */
+async function unreadableUnit(ctx: ToolContext, id: string): Promise<Unreadable | undefined> {
+  return (await unreadableFiles(ctx, id)).find(u => u.file === id || u.file === `${id}/unit.json`)
+}
+
+/** The unreadable lesson file named `id`.json in any unit, if any. */
+export async function unreadableLesson(ctx: ToolContext, id: string): Promise<Unreadable | undefined> {
+  return (await unreadableFiles(ctx)).find(u => new RegExp(`^[^/]+/lessons/${id}\\.json$`).test(u.file))
+}
+
 export async function loadUnit(ctx: ToolContext, unitId: unknown, field = 'unitId'): Promise<{ unit: Unit; lessons: Lesson[] }> {
   const bad = checkIdArg(field, unitId, 'list_units')
   if (bad) throw new Refusal([bad])
   const found = await ctx.store.getUnit(unitId as string)
-  if (!found) throw new Refusal([{ path: field, message: MSG.noUnit(unitId as string) }])
-  return found
+  if (found) return found
+  const u = await unreadableUnit(ctx, unitId as string)
+  throw new Refusal([{ path: field, message: u ? MSG.unreadable(`content/units/${u.file}`) : MSG.noUnit(unitId as string) }])
 }
 
 export async function loadLesson(ctx: ToolContext, lessonId: unknown): Promise<Lesson> {
   const bad = checkIdArg('lessonId', lessonId, 'get_unit')
   if (bad) throw new Refusal([bad])
   const lesson = await ctx.store.getLesson(lessonId as string)
-  if (!lesson) throw new Refusal([{ path: 'lessonId', message: MSG.noLesson(lessonId as string) }])
-  return lesson
-}
-
-/** Every lesson id in the store (lesson ids are unique across units). */
-export async function allLessonIds(ctx: ToolContext): Promise<Set<string>> {
-  const ids = new Set<string>()
-  for (const u of await ctx.store.listUnits()) {
-    const found = await ctx.store.getUnit(u.id)
-    for (const l of found?.lessons ?? []) ids.add(l.id)
-  }
-  return ids
+  if (lesson) return lesson
+  const u = await unreadableLesson(ctx, lessonId as string)
+  throw new Refusal([{ path: 'lessonId', message: u ? MSG.unreadable(`content/units/${u.file}`) : MSG.noLesson(lessonId as string) }])
 }
 
 /** Store errors as tool errors: `id` becomes the tool's field, a revision conflict says which tool to read with. */
@@ -131,11 +169,15 @@ export function mapPath(p: string, paths: [string, string][]): string {
   return p
 }
 
-// ----- saving lessons -----
+// ----- saving -----
 
 export type LessonEcho = { lessonId: string; unitId: string; title: string; revision: number; status: Lesson['status'] }
 export const echoLesson = (l: Lesson): LessonEcho => ({ lessonId: l.id, unitId: l.unitId, title: l.title, revision: l.revision, status: l.status })
 export const echoUnit = (u: Unit) => ({ unitId: u.id, title: u.title, revision: u.revision, status: u.status })
+
+/** Without the client's expectedRevision a contended write is retried this many times, with a short backoff. */
+export const MAX_RETRIES = 10
+export const backoff = (attempt: number) => new Promise(r => setTimeout(r, Math.min(5 * 2 ** attempt, 200) + Math.random() * 10))
 
 export interface SaveLessonOptions {
   /** The client's expectedRevision, if it sent one. */
@@ -163,12 +205,15 @@ export async function updateLesson(ctx: ToolContext, lessonId: unknown, change: 
     const saved = await ctx.store.putLesson(next, { expectedRevision: current.revision })
     if (saved.ok) return saved.value
     const conflict = saved.errors.some(e => e.path === 'revision')
-    if (conflict && opts.expectedRevision === undefined && attempt < 3) continue
+    if (conflict && opts.expectedRevision === undefined) {
+      if (attempt < MAX_RETRIES) { await backoff(attempt); continue }
+      throw new Refusal([{ path: 'revision', message: MSG.contended }])
+    }
     throw new Refusal(storeErrors(saved.errors, 'lessonId', 'get_lesson', opts.paths))
   }
 }
 
-/** Structure, file size, and (for a published lesson's exercise) validation; throws a Refusal. */
+/** Structure, file size, and (for a published lesson) the publishing gates; throws a Refusal. */
 export async function checkLessonFits(ctx: ToolContext, next: Lesson, current: Lesson | null, opts: SaveLessonOptions): Promise<void> {
   const shape = validateLessonShape(next)
   if (!shape.ok) throw new Refusal(shape.errors.map(e => ({ path: mapPath(e.path, opts.paths ?? []), message: e.message })))
@@ -176,18 +221,42 @@ export async function checkLessonFits(ctx: ToolContext, next: Lesson, current: L
   if (bytes > STORE_LIMITS.fileBytes) throw new Refusal([{ path: opts.exercise ? 'data' : 'bodyHtml', message: MSG.tooLarge(opts.exercise ? 'The model answer' : 'The lesson text', bytes) }])
   if (current?.status === 'published' && next.status === 'published') {
     if (opts.exercise) {
-      const report = await checkLesson(next, { unitTitle: opts.unitTitle })
+      const report = await fullReport(ctx, next, opts.unitTitle ?? next.unitId)
       if (!report.ok) throw new Refusal([{ path: 'exercise', message: MSG.publishedEdit(report.problems.length) }], { ...echoLesson(current), report })
     }
     if (ctx.dom.isEmpty(next.bodyHtml)) throw new Refusal([{ path: 'bodyHtml', message: MSG.publishedEmpty }])
   }
 }
 
-/** checkLesson plus the publishing rule that a lesson needs text. */
-export async function fullReport(ctx: ToolContext, lesson: Lesson, unitTitle: string): Promise<ValidationReport> {
-  const report = await checkLesson(lesson, { unitTitle })
-  if (!ctx.dom.isEmpty(lesson.bodyHtml)) return report
-  return { ...report, ok: false, problems: [MSG.emptyBody, ...report.problems] }
+// ----- the dry run and pictures -----
+
+/** checkLesson in the check worker; a timeout, crash or cancel becomes a Refusal at path "checks". */
+export async function runCheck(ctx: ToolContext, lesson: Lesson, unitTitle: string): Promise<ValidationReport> {
+  try {
+    return await ctx.checker.check(lesson, unitTitle, ctx.signal)
+  } catch (e) {
+    if (!(e instanceof CheckFailure)) throw e
+    const message = e.kind === 'timeout' ? MSG.checkTimeout(ctx.checker.timeoutMs, e.running) : e.kind === 'crash' ? MSG.checkCrash(e.running) : MSG.checkCancelled
+    throw new Refusal([{ path: 'checks', message }], echoLesson(lesson))
+  }
+}
+
+/** `lesson-assets/…` pictures the text uses that are not stored. */
+export async function missingImages(ctx: ToolContext, html: string): Promise<string[]> {
+  const srcs = ctx.dom.imageSources(html).filter(s => s.startsWith('lesson-assets/'))
+  if (srcs.length === 0) return []
+  const have = new Set(await ctx.store.listAssets())
+  return [...new Set(srcs.filter(s => !have.has(s)))]
+}
+
+/** The dry run plus the publishing rules for the text: it must show something, and its pictures must exist. */
+export async function fullReport(ctx: ToolContext, lesson: Lesson, unitTitle: string, checked?: ValidationReport): Promise<ValidationReport> {
+  const report = checked ?? await runCheck(ctx, lesson, unitTitle)
+  const text = [
+    ...(ctx.dom.isEmpty(lesson.bodyHtml) ? [MSG.emptyBody] : []),
+    ...(await missingImages(ctx, lesson.bodyHtml)).map(MSG.missingImage),
+  ]
+  return text.length ? { ...report, ok: false, problems: [...text, ...report.problems] } : report
 }
 
 export async function unitTitleOf(ctx: ToolContext, unitId: string): Promise<string> {

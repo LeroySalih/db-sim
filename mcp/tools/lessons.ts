@@ -6,8 +6,8 @@ import { LIMITS, slugify } from '../../src/content/validate'
 import { SANITIZE_LIMITS } from '../../src/content/sanitize'
 import type { Lesson } from '../../src/content/types'
 import {
-  MSG, Refusal, allLessonIds, checkLessonFits, done, echoLesson, loadLesson, loadUnit, optRevision, sameTitle,
-  storeErrors, updateLesson, type ToolContext, type ToolDef,
+  MAX_RETRIES, MSG, Refusal, capWarnings, checkLessonFits, done, echoLesson, loadLesson, loadUnit, missingImages, optRevision, sameTitle,
+  storeErrors, unreadableLesson, updateLesson, type ToolContext, type ToolDef,
 } from './common'
 import { expectedRevisionArg, orderProblems, unitIdArg } from './units'
 
@@ -20,14 +20,36 @@ const LMSG = {
   tooManyHints: (count: number) => `hints has ${count} hints; a lesson can have at most ${LIMITS.hints}. Merge or remove some.`,
   nothingToChange: 'Nothing to change: give title, bodyHtml and/or hints.',
   wouldDelete: (title: string, status: string) => `Nothing was deleted. To delete the ${status} lesson "${title}", call delete_lesson again with confirm: true.`,
+  tooLongAfterCleaning: (chars: number) => `The text is too long after cleaning (${n(chars)} characters; the limit is ${n(LIMITS.bodyHtml)}). Shorten it.`,
+  nowEmpty: 'The saved text is now empty (everything was removed). Send the text again.',
+  wouldWipe: 'This would replace the lesson text with nothing, so nothing was saved. Send the text again, or pass allowEmpty: true to empty it on purpose.',
+  partial: (applied: string[]) => `The new order was only partly saved: ${applied.length ? applied.map(i => `"${i}"`).join(', ') + ' now have their new place' : 'nothing was changed'} (listed in "applied"). Read the list again with get_unit and send the full order again.`,
 }
 
-/** Cleans lesson HTML: the sanitised text plus what was removed, or a Refusal for text that cannot be cleaned. */
-export function cleanBody(ctx: ToolContext, html: string): { html: string; warnings: string[] } {
+/**
+ * Cleans lesson HTML: the sanitised text plus warnings (what was removed, pictures that do not exist, text
+ * that ended up empty), or a Refusal for text that cannot be cleaned.
+ */
+export async function cleanBody(ctx: ToolContext, html: string): Promise<{ html: string; warnings: string[]; empty: boolean }> {
   if (html.length > SANITIZE_LIMITS.maxChars) throw new Refusal([{ path: 'bodyHtml', message: LMSG.bodyTooLong(html.length) }])
   const s = ctx.dom.sanitize(html)
   if (s.error !== undefined) throw new Refusal([{ path: 'bodyHtml', message: s.error }])
-  return { html: s.html, warnings: s.removed }
+  if (s.html.length > LIMITS.bodyHtml) throw new Refusal([{ path: 'bodyHtml', message: LMSG.tooLongAfterCleaning(s.html.length) }])
+  const empty = ctx.dom.isEmpty(s.html)
+  const warnings = [...s.removed, ...(await missingImages(ctx, s.html)).map(MSG.missingImage)]
+  if (empty && html.trim() !== '' && (s.removed.length > 0 || !ctx.dom.isEmpty(html))) warnings.push(LMSG.nowEmpty)
+  return { html: s.html, warnings, empty }
+}
+
+/** A free lesson id for `title` (from file names on disk, so an unreadable file is never overwritten). */
+async function newLessonId(ctx: ToolContext, title: string): Promise<string> {
+  const base = slugify(title, new Set())
+  const onDisk = (await ctx.store.idsOnDisk()).lessons.map(l => l.id)
+  if (onDisk.includes(base) && !(await ctx.store.getLesson(base))) {
+    const u = await unreadableLesson(ctx, base)
+    if (u) throw new Refusal([{ path: 'title', message: MSG.unreadable(`content/units/${u.file}`) }])
+  }
+  return slugify(title, new Set(onDisk))
 }
 
 function duplicateTitle(lessons: Lesson[], title: string, except?: string): Refusal | null {
@@ -48,21 +70,21 @@ export const lessonTools: ToolDef[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     async run(args, ctx) {
       const title = args.title as string
-      const body = typeof args.bodyHtml === 'string' ? cleanBody(ctx, args.bodyHtml) : { html: '', warnings: [] }
+      const body = typeof args.bodyHtml === 'string' ? await cleanBody(ctx, args.bodyHtml) : { html: '', warnings: [] }
       for (let attempt = 0; ; attempt++) {
         const { unit, lessons } = await loadUnit(ctx, args.unitId)
         const dup = duplicateTitle(lessons, title)
         if (dup) throw dup
         const lesson: Lesson = {
-          id: slugify(title, await allLessonIds(ctx)), unitId: unit.id, title,
+          id: await newLessonId(ctx, title), unitId: unit.id, title,
           order: lessons.reduce((m, l) => Math.max(m, l.order), 0) + 1, status: 'draft', revision: 0,
           bodyHtml: body.html, hints: [],
           exercise: { start: { scenario: 'library', relationships: true }, successCriteria: [] },
         }
         await checkLessonFits(ctx, lesson, null, {})
         const saved = await ctx.store.putLesson(lesson, { expectedRevision: 0 })
-        if (saved.ok) return done({ ...echoLesson(saved.value), order: saved.value.order, warnings: body.warnings })
-        if (saved.errors.some(e => e.path === 'revision') && attempt < 3) continue // the id was taken meanwhile
+        if (saved.ok) return done({ ...echoLesson(saved.value), order: saved.value.order, warnings: capWarnings(body.warnings) })
+        if (saved.errors.some(e => e.path === 'revision') && attempt < MAX_RETRIES) continue // the id was taken meanwhile
         throw new Refusal(storeErrors(saved.errors, 'lessonId', 'get_lesson'))
       }
     },
@@ -85,7 +107,8 @@ export const lessonTools: ToolDef[] = [
     input: {
       lessonId: lessonIdArg,
       title: z.string().optional().describe('Optional. The new title, 1 to 120 characters.'),
-      bodyHtml: z.string().optional().describe('Optional. The new lesson text as HTML (see guide://authoring). "" empties a draft.'),
+      bodyHtml: z.string().optional().describe('Optional. The new lesson text as HTML (see guide://authoring). Replacing text with nothing needs allowEmpty: true.'),
+      allowEmpty: z.boolean().optional().describe('Optional. true to allow bodyHtml to replace the existing text with nothing (it is refused otherwise, to prevent an accidental wipe).'),
       hints: z.array(z.string()).optional().describe(`Optional. The new list of hints, shown one at a time (at most ${LIMITS.hints}, each at most ${LIMITS.hint} characters; [] removes them).`),
       expectedRevision: expectedRevisionArg,
     },
@@ -94,8 +117,9 @@ export const lessonTools: ToolDef[] = [
       if (args.title === undefined && args.bodyHtml === undefined && args.hints === undefined) throw new Refusal([{ path: '', message: LMSG.nothingToChange }])
       const hints = args.hints as string[] | undefined
       if (hints && hints.length > LIMITS.hints) throw new Refusal([{ path: 'hints', message: LMSG.tooManyHints(hints.length) }])
-      const body = typeof args.bodyHtml === 'string' ? cleanBody(ctx, args.bodyHtml) : null
       const current = await loadLesson(ctx, args.lessonId)
+      const body = typeof args.bodyHtml === 'string' ? await cleanBody(ctx, args.bodyHtml) : null
+      if (body?.empty && !ctx.dom.isEmpty(current.bodyHtml) && args.allowEmpty !== true) throw new Refusal([{ path: 'bodyHtml', message: LMSG.wouldWipe }], { ...echoLesson(current), warnings: capWarnings(body.warnings) })
       if (typeof args.title === 'string') {
         const dup = duplicateTitle((await loadUnit(ctx, current.unitId)).lessons, args.title, current.id)
         if (dup) throw dup
@@ -106,7 +130,7 @@ export const lessonTools: ToolDef[] = [
         ...(body ? { bodyHtml: body.html } : {}),
         ...(hints ? { hints } : {}),
       }), { expectedRevision: optRevision(args.expectedRevision) })
-      return done({ ...echoLesson(saved), warnings: body?.warnings ?? [] })
+      return done({ ...echoLesson(saved), warnings: capWarnings(body?.warnings ?? []) })
     },
   },
   {
@@ -123,9 +147,19 @@ export const lessonTools: ToolDef[] = [
       const errors = orderProblems('lessonIds', args.lessonIds as unknown[], lessons.map(l => l.id), 'get_unit')
       if (errors.length) throw new Refusal(errors)
       const out = []
+      const applied: string[] = []
       for (const [i, id] of (args.lessonIds as string[]).entries()) {
         const l = lessons.find(x => x.id === id)!
-        const saved = l.order === i + 1 ? l : await updateLesson(ctx, id, x => ({ ...x, order: i + 1 }))
+        let saved = l
+        if (l.order !== i + 1) {
+          try {
+            saved = await updateLesson(ctx, id, x => ({ ...x, order: i + 1 }))
+          } catch (e) {
+            if (!(e instanceof Refusal)) throw e
+            throw new Refusal([...e.errors, { path: 'lessonIds', message: LMSG.partial(applied) }], { applied })
+          }
+          applied.push(id)
+        }
         out.push({ id: saved.id, title: saved.title, order: saved.order, revision: saved.revision })
       }
       return done({ unitId: args.unitId as string, lessons: out })

@@ -11,6 +11,8 @@ export interface LessonDom {
   sanitize(html: string): SanitizeResult
   /** True when the (already sanitised) lesson text shows nothing: no visible text and no picture. */
   isEmpty(html: string): boolean
+  /** The src of every <img> in the (already sanitised) text, in order. */
+  imageSources(html: string): string[]
 }
 
 export function createLessonDom(): LessonDom {
@@ -24,6 +26,12 @@ export function createLessonDom(): LessonDom {
       t.innerHTML = html
       if (t.content.querySelector('img')) return false
       return (t.content.textContent ?? '').trim() === ''
+    },
+    imageSources(html) {
+      if (typeof html !== 'string' || !html.includes('<img')) return []
+      const t = window.document.createElement('template')
+      t.innerHTML = html
+      return [...t.content.querySelectorAll('img')].map(i => i.getAttribute('src') ?? '').filter(s => s !== '')
     },
   }
 }

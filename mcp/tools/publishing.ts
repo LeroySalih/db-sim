@@ -1,8 +1,7 @@
 // validate_lesson, publish_lesson, unpublish_lesson. A lesson is published only when it has text and the
 // dry run (checkLesson, with the stored model answer) finds no problems: every checked criterion fails at
 // the start and passes with the model answer, and every reference SQL runs on the visible and hidden data.
-import { checkLesson } from '../../src/content/validateLesson'
-import { MSG, Refusal, done, echoLesson, fullReport, loadLesson, loadUnit, storeErrors, type ToolDef } from './common'
+import { MSG, Refusal, capWarnings, done, echoLesson, fullReport, loadLesson, loadUnit, missingImages, runCheck, storeErrors, type ToolDef } from './common'
 import { lessonIdArg } from './lessons'
 import { PUBLISH_NOTE } from '../guide'
 
@@ -36,14 +35,21 @@ export const publishingTools: ToolDef[] = [
     async run(args, ctx) {
       const lesson = await loadLesson(ctx, args.lessonId)
       const { unit } = await loadUnit(ctx, lesson.unitId)
-      if (ctx.dom.isEmpty(lesson.bodyHtml)) throw new Refusal([{ path: 'bodyHtml', message: MSG.emptyBody }], echoLesson(lesson))
-      const report = await checkLesson(lesson, { unitTitle: unit.title })
-      if (!report.ok) throw new Refusal([{ path: 'exercise', message: PMSG.refused(report.problems.length) }], { ...echoLesson(lesson), report })
+      const checks = await runCheck(ctx, lesson, unit.title)
+      const report = await fullReport(ctx, lesson, unit.title, checks)
+      if (!report.ok) {
+        const errors = [
+          ...(ctx.dom.isEmpty(lesson.bodyHtml) ? [{ path: 'bodyHtml', message: MSG.emptyBody }] : []),
+          ...(await missingImages(ctx, lesson.bodyHtml)).map(src => ({ path: 'bodyHtml', message: MSG.missingImage(src) })),
+          ...(checks.ok ? [] : [{ path: 'exercise', message: PMSG.refused(checks.problems.length) }]),
+        ]
+        throw new Refusal(errors, { ...echoLesson(lesson), report })
+      }
       const notes = unit.status === 'draft' ? [PMSG.draftUnit(unit.title)] : []
-      if (lesson.status === 'published') return done({ ...echoLesson(lesson), unitStatus: unit.status, warnings: report.warnings, notes: [PMSG.alreadyPublished, ...notes] })
+      if (lesson.status === 'published') return done({ ...echoLesson(lesson), unitStatus: unit.status, warnings: capWarnings(report.warnings), notes: [PMSG.alreadyPublished, ...notes] })
       const saved = await ctx.store.putLesson({ ...lesson, status: 'published' }, { expectedRevision: lesson.revision })
       if (!saved.ok) throw new Refusal(storeErrors(saved.errors, 'lessonId', 'get_lesson'))
-      return done({ ...echoLesson(saved.value), unitStatus: unit.status, warnings: report.warnings, notes: [...notes, PUBLISH_NOTE] })
+      return done({ ...echoLesson(saved.value), unitStatus: unit.status, warnings: capWarnings(report.warnings), notes: [...notes, PUBLISH_NOTE] })
     },
   },
   {

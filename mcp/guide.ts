@@ -2,7 +2,11 @@
 // from the same data the tools use (scenarios, describeCheckKinds, the sanitiser and content limits), so it
 // cannot drift from them. Drafted wording: the section titles are listed in
 // docs/superpowers/plans/ui-wording-for-review.md.
-import { scenarios } from '../src/content/scenarios'
+import { resolveStart, scenarios } from '../src/content/scenarios'
+import { generateForm } from '../src/forms/generate'
+import { generateReport } from '../src/reports/generate'
+import { newWorkspace } from '../src/workspace/workspace'
+import type { QueryDef } from '../src/model/types'
 import { COMMON_CHECK_FIELDS, describeCheckKinds } from '../src/content/describe'
 import { MAX_DATA_IMAGE_CHARS, SANITIZE_LIMITS } from '../src/content/sanitize'
 import { LIMITS } from '../src/content/validate'
@@ -23,6 +27,45 @@ export const CHECK_NOTES = [
   'A criterion passes when all its checks pass. Each checked criterion must fail at the start and pass with the model answer (validate_lesson tells you).',
 ]
 
+/** The fields every check has (describe.ts's text, except that set_success_criteria fills in a missing id). */
+export const COMMON_FIELDS: Record<string, string> = {
+  ...COMMON_CHECK_FIELDS,
+  id: 'Optional in set_success_criteria (c1, c2, … are filled in when left out). A short id, unique in the lesson (the compiler renames it <criterionId>/<n>).',
+}
+
+/** Real, valid examples of the database shapes (made from the library scenario and the app's own generators). */
+function shapeExamples() {
+  const lib = resolveStart({ scenario: 'library', relationships: true })
+  if (!lib.ok) throw new Error('library scenario')
+  const { model, data } = lib.value
+  const ws = newWorkspace(model, data)
+  const query: QueryDef = {
+    name: 'qrySciFi', sources: ['tblBooks'], joins: [], totals: false,
+    columns: [
+      { field: 'Title', table: 'tblBooks', show: true, criteria: [], sort: 'asc' },
+      { field: 'Price', table: 'tblBooks', show: true, criteria: [] },
+      { field: 'Genre', table: 'tblBooks', show: false, criteria: ['"Sci-Fi"'] },
+    ],
+  }
+  return {
+    table: model.tables.find(t => t.name === 'tblMembers') ?? model.tables[0],
+    relationship: model.relationships[0],
+    query,
+    form: generateForm({ name: 'frmBooks', source: 'tblBooks', fields: ['Title', 'Price'], layout: 'columnar', title: 'Books' }, ws),
+    report: generateReport({ name: 'rptBooks', source: 'tblBooks', fields: ['Title', 'Price'], groups: [], sort: [{ field: 'Title', dir: 'asc' }], summaries: [], layout: 'stepped', orientation: 'portrait', title: 'Books' }, ws),
+    example: {
+      lessonId: 'pet-names',
+      model: {
+        tables: [{ name: 'tblPets', fields: [{ name: 'PetID', type: 'AutoNumber' }, { name: 'PetName', type: 'ShortText', fieldSize: 50, required: true }], primaryKey: ['PetID'] }],
+        relationships: [],
+        queries: [],
+      },
+      data: { tblPets: [{ PetID: 1, PetName: 'Rex' }, { PetID: 2, PetName: 'Tibbles' }] },
+    },
+  }
+}
+export const GUIDE_EXAMPLES = shapeExamples()
+
 /** The tags lesson text may use (the sanitiser's allow-list; tests check each one survives it). */
 export const GUIDE_TAGS = ['p', 'br', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'strong', 'em', 'u', 'code', 'pre', 'blockquote',
   'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img', 'a', 'span', 'div']
@@ -40,13 +83,13 @@ This server lets you, the teacher's assistant, write **units** (named groups of 
 
   s.push(`## Workflow
 
-1. Read this guide, then call \`list_scenarios\` (the starting databases) and \`describe_check_kinds\` (what checks can test).
+1. Read this guide, then call \`list_scenarios\` and \`get_scenario\` (the starting databases and their exact tables and fields) and \`describe_check_kinds\` (what checks can test).
 2. Find or make the unit: \`list_units\`, \`get_unit\`, or \`create_unit\` (title, summary).
 3. \`create_lesson\` in that unit with a title (and optionally the text). Use the returned \`lessonId\` from now on.
 4. Write the text with \`update_lesson\` (\`bodyHtml\`, \`hints\`). Add pictures first with \`add_image\` and paste the returned \`html\`.
 5. Choose the starting database with \`set_exercise_start\`.
 6. Write the success criteria and their checks with \`set_success_criteria\`.
-7. Give the model answer (the database a pupil ends with) with \`set_example_solution\`.
+7. Get the start database with \`get_start_workspace\`, apply the change the pupil must make, and send the result (the model answer) with \`set_example_solution\`.
 8. \`validate_lesson\` and fix every problem it lists (warnings are worth a look but do not block).
 9. \`publish_lesson\`, then \`publish_unit\` if the unit is still a draft.
 10. Tell the teacher to commit and push the content files (see "Making it live").
@@ -93,10 +136,10 @@ Images in lesson text may only point at \`lesson-assets/…\` files from \`add_i
 
 Each lesson has ONE exercise. \`set_exercise_start\` chooses the database the pupil starts with:
 
-- \`scenario\`: one of the scenarios below (\`list_scenarios\` gives the same list).
+- \`scenario\`: one of the scenarios below (\`list_scenarios\` gives the same list; \`get_scenario\` shows a scenario's tables, fields and sample records).
 - \`relationships\`: true to keep the scenario's relationships, false to start without any (for lessons where pupils create them).
 - \`tables\` (optional): keep only these tables. \`withoutKeys\` (optional): remove these tables' primary keys so the pupil sets them.
-- \`savedQueries\`, \`forms\`, \`reports\` (optional): objects the pupil starts with (for example a query to fix).
+- \`savedQueries\`, \`forms\`, \`reports\` (optional): objects the pupil starts with (for example a query to fix), in the shapes under "Database shapes".
 
 Scenarios:
 ${scenarios.map(sc => `- \`${sc.id}\` (${sc.title}): ${sc.description} Tables: ${sc.tables.join(', ')}.`).join('\n')}
@@ -117,7 +160,7 @@ ${CHECK_NOTES.map(x => `- ${x}`).join('\n')}`)
   s.push(`## Check kinds
 
 \`describe_check_kinds\` returns this list as data. Fields every check has:
-${Object.entries(COMMON_CHECK_FIELDS).map(([k, v]) => `- \`${k}\`: ${v}`).join('\n')}
+${Object.entries(COMMON_FIELDS).map(([k, v]) => `- \`${k}\`: ${v}`).join('\n')}
 
 ${describeCheckKinds().map(d => `### ${d.kind}
 
@@ -128,9 +171,32 @@ ${Object.entries(d.fields).map(([k, v]) => `- \`${k}\`: ${v}`).join('\n')}
 Example:
 ${json(d.example)}`).join('\n\n')}`)
 
+  const ex = GUIDE_EXAMPLES
+  s.push(`## Database shapes
+
+Models (in \`get_scenario\`, \`get_start_workspace\` and \`set_example_solution\`) are \`{ tables, relationships, queries, forms?, reports? }\`; data is \`{ "<table name>": [ { "<field>": value, … }, … ] }\` (Yes/No values are true/false, dates are ISO text such as "2018-01-01", AutoNumber values are whole numbers).
+
+A table and its fields (field \`type\` is one of ShortText, LongText, Number, Currency, DateTime, YesNo, AutoNumber; \`primaryKey\` lists field names):
+${json(ex.table)}
+
+A relationship:
+${json(ex.relationship)}
+
+A saved query (QueryDef: \`sources\` are table or query names; each column is a field of the design grid with \`show\`, \`criteria\` rows written as in the Criteria row, and optional \`sort\` and \`total\`; \`totals: true\` turns on the Total row):
+${json(ex.query)}
+
+A form (FormDef, as the Form Wizard makes it):
+${json(ex.form)}
+
+A report (ReportDef, as the Report Wizard makes it):
+${json(ex.report)}`)
+
   s.push(`## The model answer
 
-\`set_example_solution\` stores the database a pupil would end with after doing the exercise correctly: \`model\` (tables, relationships, queries, and optionally forms and reports) and \`data\` (the records of each table), at most ${n(MAX_EXAMPLE_RECORDS)} records in all. The easiest way to make one is to start from the start database and apply the change the pupil should make. It is used only by validation and is never shown to pupils.`)
+\`set_example_solution\` stores the database a pupil would end with after doing the exercise correctly: \`model\` (tables, relationships, queries, and optionally forms and reports) and \`data\` (the records of each table), at most ${n(MAX_EXAMPLE_RECORDS)} records in all. Make it like this: call \`get_start_workspace\` (pass \`includeData: true\` for every record), copy its \`model\` and \`data\`, apply the change the pupil must make, and send the result. Its shape is checked when you send it, with paths such as \`model.tables[0].fields[1].type\`. It is used only by validation and is never shown to pupils.
+
+A complete (tiny) set_example_solution call:
+${json(ex.example)}`)
 
   s.push(`## Validation and publishing
 

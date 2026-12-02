@@ -4,8 +4,8 @@ import { z } from 'zod'
 import { slugify } from '../../src/content/validate'
 import type { Lesson, Unit } from '../../src/content/types'
 import {
-  MSG, Refusal, checkIdArg, done, echoUnit, fullReport, loadUnit, optRevision, sameTitle, storeErrors,
-  type ToolContext, type ToolDef,
+  MAX_RETRIES, MSG, Refusal, backoff, checkIdArg, done, echoUnit, fullReport, loadUnit, optRevision, sameTitle, storeErrors,
+  unreadableFiles, type ToolContext, type ToolDef,
 } from './common'
 import { PUBLISH_NOTE } from '../guide'
 
@@ -24,6 +24,8 @@ const UMSG = {
   alreadyPublished: 'The unit was already published; nothing changed.',
   alreadyDraft: 'The unit was already a draft; nothing changed.',
   unpublished: 'The unit and its lessons are hidden from pupils once the content files are committed and pushed.',
+  partial: (applied: string[]) => `The new order was only partly saved: ${applied.length ? applied.map(i => `"${i}"`).join(', ') + ' now have their new place' : 'nothing was changed'} (listed in "applied"). Read the list again and send the full order again.`,
+  couldNotCheck: 'could not check',
 }
 
 /** Applies `change` to the stored unit and saves it (re-reading if another writer got in between). */
@@ -35,7 +37,10 @@ export async function updateUnit(ctx: ToolContext, unitId: unknown, change: (u: 
     }
     const saved = await ctx.store.putUnit(change({ ...unit }), { expectedRevision: unit.revision })
     if (saved.ok) return saved.value
-    if (saved.errors.some(e => e.path === 'revision') && expectedRevision === undefined && attempt < 3) continue
+    if (saved.errors.some(e => e.path === 'revision') && expectedRevision === undefined) {
+      if (attempt < MAX_RETRIES) { await backoff(attempt); continue }
+      throw new Refusal([{ path: 'revision', message: MSG.contended }])
+    }
     throw new Refusal(storeErrors(saved.errors, 'unitId', 'get_unit'))
   }
 }
@@ -72,19 +77,19 @@ export const unitTools: ToolDef[] = [
   {
     name: 'list_units',
     title: 'List units',
-    description: 'Lists every unit in order with its id, title, summary, status (draft or published), revision and number of lessons. No lesson text: use get_unit for a unit\'s lessons.',
+    description: 'Lists every unit in order with its id, title, summary, status (draft or published), revision and number of lessons, plus "unreadable": content files that exist but cannot be read (for example after a git merge conflict). No lesson text: use get_unit for a unit\'s lessons.',
     input: {},
     annotations: { readOnlyHint: true, openWorldHint: false },
     async run(_args, ctx) {
       const units = []
       for (const u of await ctx.store.listUnits()) units.push(unitSummary(u, (await ctx.store.getUnit(u.id))?.lessons.length ?? 0))
-      return done({ units })
+      return done({ units, unreadable: await unreadableFiles(ctx) })
     },
   },
   {
     name: 'get_unit',
     title: 'Get a unit',
-    description: 'Returns one unit and a summary of each of its lessons (id, title, order, status, revision, number of success criteria, whether a model answer is set). Lesson validation is "unknown" unless validate is true, which dry-runs every lesson (slower).',
+    description: 'Returns one unit and a summary of each of its lessons (id, title, order, status, revision, number of success criteria, whether a model answer is set), plus "unreadable": files in the unit that exist but cannot be read. Lesson validation is "unknown" unless validate is true, which dry-runs every lesson (slower).',
     input: {
       unitId: unitIdArg,
       validate: z.boolean().optional().describe('Optional. true to dry-run every lesson (as validate_lesson does) and report "ok" or "problems" with a count for each.'),
@@ -95,10 +100,16 @@ export const unitTools: ToolDef[] = [
       const out = []
       for (const l of lessons) {
         if (args.validate !== true) { out.push({ ...lessonSummary(l), validation: 'unknown' }); continue }
-        const report = await fullReport(ctx, l, unit.title)
-        out.push({ ...lessonSummary(l), validation: report.ok ? 'ok' : 'problems', problemCount: report.problems.length })
+        try {
+          const report = await fullReport(ctx, l, unit.title)
+          out.push({ ...lessonSummary(l), validation: report.ok ? 'ok' : 'problems', problemCount: report.problems.length })
+        } catch (e) {
+          if (!(e instanceof Refusal)) throw e
+          out.push({ ...lessonSummary(l), validation: UMSG.couldNotCheck, reason: e.errors[0]?.message ?? '' })
+        }
       }
-      return done({ ...echoUnit(unit), ...(unit.summary !== undefined ? { summary: unit.summary } : {}), order: unit.order, lessons: out })
+      const unreadable = (await unreadableFiles(ctx, unit.id)).map(u => ({ file: u.file.slice(unit.id.length + 1) || u.file, reason: u.reason }))
+      return done({ ...echoUnit(unit), ...(unit.summary !== undefined ? { summary: unit.summary } : {}), order: unit.order, lessons: out, unreadable })
     },
   },
   {
@@ -116,12 +127,15 @@ export const unitTools: ToolDef[] = [
         const units = await ctx.store.listUnits()
         const same = units.find(u => sameTitle(u.title, title))
         if (same) throw new Refusal([{ path: 'title', message: MSG.duplicateUnitTitle(same.title, same.id) }])
-        const id = slugify(title, new Set(units.map(u => u.id)))
+        const onDisk = (await ctx.store.idsOnDisk()).units
+        const base = slugify(title, new Set())
+        if (onDisk.includes(base) && !units.some(u => u.id === base)) throw new Refusal([{ path: 'title', message: MSG.unreadable(`content/units/${base}`) }])
+        const id = slugify(title, new Set([...units.map(u => u.id), ...onDisk]))
         const order = units.reduce((m, u) => Math.max(m, u.order), 0) + 1
         const unit: Unit = { id, title, ...(args.summary !== undefined ? { summary: args.summary as string } : {}), order, status: 'draft', revision: 0 }
         const saved = await ctx.store.putUnit(unit, { expectedRevision: 0 })
         if (saved.ok) return done({ ...echoUnit(saved.value), ...(saved.value.summary !== undefined ? { summary: saved.value.summary } : {}), order: saved.value.order })
-        if (saved.errors.some(e => e.path === 'revision') && attempt < 3) continue // the id was taken meanwhile
+        if (saved.errors.some(e => e.path === 'revision') && attempt < MAX_RETRIES) continue // the id was taken meanwhile
         throw new Refusal(storeErrors(saved.errors, 'unitId', 'get_unit'))
       }
     },
@@ -167,9 +181,19 @@ export const unitTools: ToolDef[] = [
       const errors = orderProblems('unitIds', args.unitIds as unknown[], units.map(u => u.id), 'list_units')
       if (errors.length) throw new Refusal(errors)
       const out = []
+      const applied: string[] = []
       for (const [i, id] of (args.unitIds as string[]).entries()) {
         const u = units.find(x => x.id === id)!
-        const saved = u.order === i + 1 ? u : await updateUnit(ctx, id, x => ({ ...x, order: i + 1 }))
+        let saved = u
+        if (u.order !== i + 1) {
+          try {
+            saved = await updateUnit(ctx, id, x => ({ ...x, order: i + 1 }))
+          } catch (e) {
+            if (!(e instanceof Refusal)) throw e
+            throw new Refusal([...e.errors, { path: 'unitIds', message: UMSG.partial(applied) }], { applied })
+          }
+          applied.push(id)
+        }
         out.push({ id: saved.id, title: saved.title, order: saved.order, revision: saved.revision })
       }
       return done({ units: out })
@@ -187,10 +211,20 @@ export const unitTools: ToolDef[] = [
     async run(args, ctx) {
       const { unit, lessons } = await loadUnit(ctx, args.unitId)
       if (args.confirm !== true) {
+        // Lesson files that exist but cannot be read are deleted too, so they are listed and counted.
+        const readable = new Set(lessons.map(l => `${unit.id}/lessons/${l.id}.json`))
+        const unreadable = (await unreadableFiles(ctx, unit.id)).filter(u => !readable.has(u.file))
+        const unreadableLessons = unreadable.filter(u => /^[^/]+\/lessons\/[a-z0-9][a-z0-9-]{0,63}\.json$/.test(u.file))
+        const count = lessons.length + unreadableLessons.length
         return done({
           deleted: false,
-          wouldDelete: { unit: { id: unit.id, title: unit.title, status: unit.status }, lessons: lessons.map(l => ({ id: l.id, title: l.title, status: l.status })), lessonCount: lessons.length },
-          message: UMSG.wouldDelete(unit.title, lessons.length),
+          wouldDelete: {
+            unit: { id: unit.id, title: unit.title, status: unit.status },
+            lessons: lessons.map(l => ({ id: l.id, title: l.title, status: l.status })),
+            unreadable: unreadable.map(u => ({ file: u.file.slice(unit.id.length + 1), reason: u.reason })),
+            lessonCount: count,
+          },
+          message: UMSG.wouldDelete(unit.title, count),
         })
       }
       const r = await ctx.store.deleteUnit(unit.id)

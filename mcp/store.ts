@@ -34,6 +34,11 @@ export interface ContentStore {
   listAssets(): Promise<string[]>
   /** Files that were skipped while reading (not JSON, invalid, too large, links…), sorted by file. */
   problems(): Promise<{ file: string; message: string }[]>
+  /**
+   * Ids taken on disk, from folder and file names only (nothing is parsed): every unit folder and lesson
+   * file whose name is a valid id, readable or not. Used so new ids never land on an unreadable file.
+   */
+  idsOnDisk(): Promise<{ units: string[]; lessons: { id: string; unitId: string }[] }>
 }
 
 // ----- limits -----
@@ -506,6 +511,30 @@ export function createFileStore(root: string, opts: FileStoreOptions = {}): Cont
       } catch {
         return []
       }
+    },
+
+    async idsOnDisk() {
+      const units: string[] = []
+      const lessons: { id: string; unitId: string }[] = []
+      try {
+        const u = await storeDir('units', false)
+        if (!('dir' in u)) return { units, lessons }
+        for (const name of await readdirOrEmpty(u.dir)) {
+          if (idError(name) !== null || !(await lstatOrNull(path.join(u.dir, name)))?.isDirectory()) continue
+          units.push(name)
+          const d = await childDir(u.dir, name, false)
+          if (!('dir' in d)) continue
+          const l = await childDir(d.dir, 'lessons', false)
+          if (!('dir' in l)) continue
+          for (const f of await readdirOrEmpty(l.dir)) {
+            const m = /^(.*)\.json$/.exec(f)
+            if (m && idError(m[1]) === null) lessons.push({ id: m[1], unitId: name })
+          }
+        }
+      } catch {
+        // Reading names only; anything odd is reported by problems().
+      }
+      return { units, lessons }
     },
 
     async problems() {
