@@ -5,7 +5,6 @@ import type { CellValue, Field, FormDef, QueryDef, Table } from '../model/types'
 import type { CompiledQuery } from '../query/compile'
 import type { ResultSet } from '../engine/database'
 import { formSourceProblem, sameName } from '../workspace/forms'
-import { executeQuery, prepareQuery } from '../workspace/queryRun'
 import type { Workspace } from '../workspace/types'
 
 export type Row = Record<string, CellValue>
@@ -53,19 +52,6 @@ export function recordsFromResult(cq: CompiledQuery, result: ResultSet): FormRec
     fields: [...cq.columnFields],
     rows: result.rows.map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i] ?? null]))),
   }
-}
-
-/** Runs a saved query for a form (with answers to its parameter prompts). */
-export async function queryRecords(
-  ws: Workspace,
-  query: QueryDef,
-  answers: Record<string, string>,
-): Promise<{ ok: true; records: FormRecords } | { ok: false; message: string }> {
-  const prepared = prepareQuery(ws, query)
-  if (!prepared.ok) return prepared
-  const r = await executeQuery(ws, prepared.cq, answers)
-  if (!r.ok) return r
-  return { ok: true, records: recordsFromResult(prepared.cq, r.result) }
 }
 
 /** Where `row` is now among `rows` (by reference), or -1 when it has gone or been replaced. */

@@ -5,7 +5,6 @@ import {
   columnIndex,
   formRecordSource,
   isAggregateExpr,
-  queryRecords,
   storedIndex,
   tableRecords,
 } from '../../src/forms/recordSource'
@@ -67,23 +66,6 @@ describe('form record source', () => {
       detail: { height: 40, controls: [{ id: 'x', kind: 'textbox', name: 'txtISBN', source: 'ISBN', rect: { x: 0, y: 0, w: 10, h: 10 } }] },
     })
     expect(formRecordSource(w, bad)).toEqual({ ok: false, message: "The field 'ISBN' used by the control 'txtISBN' is not in 'tblBooks'." })
-  })
-
-  it('query rows are converted like a query run (Yes/No as booleans, dates as stored)', async () => {
-    const w = ws()
-    const r = await queryRecords(w, qryCheap, {})
-    if (!r.ok) throw new Error(r.message)
-    expect(r.records.columns).toEqual(['Title', 'Price', 'Published', 'InStock'])
-    expect(r.records.rows.map((x) => x.Title)).toEqual(['The Silent Harbour', 'River of Glass', 'Midnight Library Cat', 'The Quiet Detective'])
-    expect(r.records.rows[0]).toEqual({ Title: 'The Silent Harbour', Price: 7.99, Published: '2015-03-12', InStock: true })
-    expect(r.records.fields[1]?.type).toBe('Currency')
-  })
-
-  it('a broken query gives its message', async () => {
-    const w = ws()
-    const broken: QueryDef = { ...qryCheap, sources: ['tblNothing'] }
-    const r = await queryRecords(w, broken, {})
-    expect(r.ok).toBe(false)
   })
 
   it('a stored record is found by reference, not by its old index', async () => {
