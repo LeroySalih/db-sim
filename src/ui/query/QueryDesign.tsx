@@ -7,10 +7,10 @@
 // through the pure Task 12 functions (src/workspace/queryEdit.ts); the workspace is only changed
 // by saveQuery (src/workspace/queries.ts) on the app's op queue. Box positions are view state only.
 //
-// Task 14 plugs in here: Run and View → Datasheet / SQL View call `switchView`, which flushes the
-// cell being typed (so the draft is complete), asks `canSwitchView`, then dispatches setView. The
-// datasheet / SQL views read `doc.draft ?? the saved query` and must drop blank-field grid columns
-// before compiling (Task 12 ruling).
+// Run (ribbon, Ctrl+Enter) and View → Datasheet / SQL View call `switchView`: `canSwitchView`
+// flushes the cell being typed (so the draft is complete) and, for Datasheet view, runs the query
+// first (Task 14, ./queryRunner): an error or Cancel on the prompts keeps Design view. Only then
+// is setView dispatched. Home → View uses the same `canSwitchView`.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { APP_TITLE, errorDialog, useApp } from '../../app/store'
 import type { DocView, MenuItem } from '../../app/state'
@@ -43,6 +43,7 @@ import { checkObjectName } from '../../workspace/workspace'
 import { JoinDialog, type JoinTarget } from './JoinDialog'
 import { GRID_DROP, QueryGrid, type Editing } from './QueryGrid'
 import { ShowTableDialog } from './ShowTableDialog'
+import { useQueryRunner } from './queryRunner'
 import '../relationships/relationships.css'
 import './query.css'
 
@@ -102,6 +103,7 @@ const savedQuery = (model: DatabaseModel, name: string) => model.queries.find((x
 
 export function QueryDesign({ doc }: ViewProps) {
   const { state, run, confirm, dispatch } = useApp()
+  const runner = useQueryRunner()
   const isActive = useIsActiveDoc(doc.id)
   const name = doc.kind === 'query' ? doc.name : ''
   const docDraft = doc.kind === 'query' ? doc.draft : undefined
@@ -312,10 +314,18 @@ export function QueryDesign({ doc }: ViewProps) {
     }
   }
 
-  /** Before leaving Design view the typed cell is committed, so the draft the next view reads is complete. */
-  function canSwitchView(view: DocView): boolean {
+  /**
+   * Before leaving Design view the typed cell is committed, so the draft the next view reads is
+   * complete. Datasheet view runs the query first and is refused on an error or Cancel.
+   */
+  async function canSwitchView(view: DocView): Promise<boolean> {
     if (view === 'design') return true
-    return flushPending()
+    if (!flushPending()) return false
+    if (view !== 'datasheet') return true
+    const r = await runner.start(qRef.current)
+    if (r.status !== 'ok') return false
+    runner.hand(doc.id, r.outcome)
+    return true
   }
 
   async function switchView(view: DocView) {
@@ -324,7 +334,7 @@ export function QueryDesign({ doc }: ViewProps) {
     dispatch({ type: 'setView', id: doc.id, view })
   }
 
-  /** Run: shows the results in Datasheet view (built by Task 14). */
+  /** Run: shows the results in Datasheet view. */
   const onRun = () => void switchView('datasheet')
 
   const openViewMenu = () => {
@@ -465,6 +475,9 @@ export function QueryDesign({ doc }: ViewProps) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault()
       void save()
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === 'Enter') {
+      e.preventDefault()
+      onRun()
     }
   }
 
@@ -482,7 +495,14 @@ export function QueryDesign({ doc }: ViewProps) {
   const tableChoices = model.tables.map((t) => t.name).sort(byName)
 
   return (
-    <div data-testid="doc-body" data-doc-kind="query" data-doc-view="design" className="query-design" onKeyDown={onRootKeyDown}>
+    <div
+      data-testid="doc-body"
+      data-doc-kind="query"
+      data-doc-view="design"
+      className="query-design"
+      aria-keyshortcuts="Control+Enter Control+S"
+      onKeyDown={onRootKeyDown}
+    >
       <div
         className="qd-top"
         onPointerDown={(e) => {

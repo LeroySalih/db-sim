@@ -78,6 +78,13 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Join to Field box (ui/query/JoinDialog; keyboard route to a join): title "Join to Field"; label "Join <table>.<field> to:"; buttons OK, Cancel
 - Query Design join line, accessible name (ui/query/QueryDesign; the SVG layer is "Join lines"): Join between <table>.<field> and <table>.<field>
 - Query Design keyboard shortcuts, exposed only as aria-keyshortcuts (ui/query/QueryDesign, QueryGrid): Enter on a field adds it to the grid; Shift+F10 on a field opens its menu; Delete on a focused source box removes it; arrow keys move a focused box (10px, Shift for 1px); Delete on a focused join line deletes it; on a column selector Delete deletes the column, Insert inserts one, Ctrl+ArrowLeft/Right moves it, ArrowLeft/Right selects the next one, Shift+F10 opens the column menu; ArrowDown (or Alt+ArrowDown) in a Field cell opens the field list; Ctrl+S saves
+- A query fails at run time for a reason Plan 1 has no Access wording for (workspace/queryRun executeQuery; an unknown function instead gives Access's "Undefined function 'X' in expression."): The query could not be run.
+- Enter Parameter Value box (ui/query/ParameterDialog): all the prompts in one box, each prompt text as the label of its own box, in order of first appearance, buttons OK, Cancel (Access asks one prompt per box, one after another). Check Access.
+- Query results datasheet (ui/query/QueryResults): grid accessible name is the query name; record selectors named "Record 1", "Record 2"…; navigator "Record: <n> of <count>" ("Record: 0 of 0" with no rows); a Yes/No column shows read-only check boxes named after the column
+- SQL view (ui/query/SqlView): read-only box, accessible name "SQL"; a query that does not compile shows its message in the box instead of SQL
+- Query Design keyboard shortcut, exposed only as aria-keyshortcuts (ui/query/QueryDesign): Ctrl+Enter runs the query
+- Query results keyboard (ui/query/QueryResults): arrow keys, Home/End, Ctrl+Home/End, PageUp/PageDown (10 rows), Tab/Shift+Tab move the current cell; Ctrl+S saves an unsaved query draft (Save As "Query Name" for a new one)
+- Refreshing a parameter query's results (ui/query/QueryResults): when the datasheet is shown again after the data changed, it re-runs with the answers already given instead of asking again (Access asks again on Refresh/Requery). Check Access.
 
 ## Check in real Access
 

@@ -11,6 +11,9 @@ import { NavPane } from './NavPane'
 import { Ribbon } from './Ribbon'
 import { RelationshipsWindow } from './relationships/RelationshipsWindow'
 import { QueryDesign } from './query/QueryDesign'
+import { QueryResults } from './query/QueryResults'
+import { QueryRunProvider } from './query/queryRunner'
+import { SqlView } from './query/SqlView'
 import { ViewHostProvider, useViewHost, type RibbonGroup } from './viewHost'
 import './shell.css'
 
@@ -45,6 +48,8 @@ const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {
   'table:design': TableDesign,
   relationships: RelationshipsWindow,
   'query:design': QueryDesign,
+  'query:datasheet': QueryResults,
+  'query:sql': SqlView,
 }
 
 /**
@@ -93,7 +98,9 @@ export function Shell(props: ShellProps) {
   const { state } = useApp()
   return (
     <ViewHostProvider activeId={state.activeId}>
-      <ShellLayout {...props} />
+      <QueryRunProvider>
+        <ShellLayout {...props} />
+      </QueryRunProvider>
     </ViewHostProvider>
   )
 }

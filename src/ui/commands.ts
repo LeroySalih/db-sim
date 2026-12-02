@@ -6,10 +6,12 @@ import {
   queryDoc,
   relationshipsDoc,
   tableDoc,
+  type Doc,
   type DocView,
   type ObjectKind,
 } from '../app/state'
 import { checkObjectName, deleteQuery, deleteTable, renameQuery, renameTable } from '../workspace/workspace'
+import { useQueryRunner } from './query/queryRunner'
 import { useViewHost } from './viewHost'
 
 const YES_NO = [
@@ -33,10 +35,37 @@ export function deleteQuestion(kind: ObjectKind, name: string, dependentQueries:
 export function useCommands() {
   const { state, dispatch, run, confirm } = useApp()
   const host = useViewHost()
+  const runner = useQueryRunner()
 
-  const openObject = (kind: ObjectKind, name: string, view: DocView) => {
-    if (kind === 'table') dispatch({ type: 'openDoc', doc: tableDoc(name, view === 'design' ? 'design' : 'datasheet') })
-    else dispatch({ type: 'openDoc', doc: queryDoc(name, view) })
+  /**
+   * Opens a table or query. Opening a query in Datasheet view runs it first, as Access does: an
+   * error or Cancel on its prompts opens nothing (an open document keeps its view).
+   */
+  const openObject = async (kind: ObjectKind, name: string, view: DocView) => {
+    if (kind === 'table') {
+      dispatch({ type: 'openDoc', doc: tableDoc(name, view === 'design' ? 'design' : 'datasheet') })
+      return
+    }
+    const doc = queryDoc(name, view)
+    const existing = state.docs.find(
+      (d): d is Extract<Doc, { kind: 'query' }> => d.kind === 'query' && d.name.toLowerCase() === name.toLowerCase(),
+    )
+    if (view !== 'datasheet' || existing?.view === 'datasheet') {
+      dispatch({ type: 'openDoc', doc })
+      return
+    }
+    // The active document's own check flushes a half-typed cell before running (Design view).
+    const canSwitch = existing && existing.id === state.activeId ? host.handlersFor(existing.id).canSwitchView : undefined
+    if (existing && canSwitch) {
+      if (await canSwitch('datasheet')) dispatch({ type: 'setView', id: existing.id, view: 'datasheet' })
+      return
+    }
+    const q = existing?.draft ?? state.ws.model.queries.find((x) => x.name.toLowerCase() === name.toLowerCase())
+    if (!q) return
+    const r = await runner.start(q)
+    if (r.status !== 'ok') return
+    runner.hand(existing?.id ?? doc.id, r.outcome)
+    dispatch({ type: 'openDoc', doc })
   }
 
   const newTable = () => dispatch({ type: 'openDoc', doc: newTableDoc(state) })
