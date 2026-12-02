@@ -133,4 +133,65 @@ describe('snapshot helpers', () => {
     expect(task.start).toEqual(before)
     expect(a.autoCounters.tblBooks).toBe(40)
   })
+
+  it('helpers share no nested objects with the input or a fresh baseSnapshot', () => {
+    const s = baseSnapshot()
+    const fresh = baseSnapshot()
+    const o = withFieldChanged(s, 'tblBooks', 'Price', { type: 'Number' })
+    for (const x of [s, fresh]) {
+      expect(o.model.tables[0]).not.toBe(x.model.tables[0])
+      expect(o.data.tblBooks[0]).not.toBe(x.data.tblBooks[0])
+    }
+    const patch = { lookupValues: ['a'] }
+    const p = withFieldChanged(s, 'tblBooks', 'Genre', patch)
+    patch.lookupValues.push('b')
+    expect(p.model.tables[0].fields[3].lookupValues).toEqual(['a'])
+  })
+
+  it('withRecordsRemoved cascades through a 3-level chain', async () => {
+    const s = baseSnapshot()
+    s.model.tables.push({
+      name: 'tblNotes',
+      fields: [{ name: 'NoteID', type: 'AutoNumber' }, { name: 'LoanID', type: 'Number', fieldSize: 'LongInteger' }],
+      primaryKey: ['NoteID'],
+    })
+    s.model.relationships.push({
+      id: 'loans-notes', oneTable: 'tblLoans', oneField: 'LoanID', manyTable: 'tblNotes', manyField: 'LoanID',
+      enforceIntegrity: true, cascadeUpdate: false, cascadeDelete: false,
+    })
+    s.data.tblNotes = s.data.tblLoans.map((l, i) => ({ NoteID: i + 1, LoanID: l.LoanID }))
+    await build(s)
+    const o = withRecordsRemoved(s, 'tblBooks', 5)
+    const loanIds = new Set(o.data.tblLoans.map((r) => r.LoanID))
+    expect(o.data.tblNotes.length).toBe(o.data.tblLoans.length)
+    expect(o.data.tblNotes.every((r) => loanIds.has(r.LoanID))).toBe(true)
+    expect(o.data.tblLoans.length).toBeLessThan(50)
+    await build(o)
+  })
+
+  it('withRecordsRemoved ignores non-enforced relationships', () => {
+    const s = baseSnapshot()
+    s.model.relationships.forEach((r) => { r.enforceIntegrity = false })
+    const o = withRecordsRemoved(s, 'tblBooks', 3)
+    expect(o.data.tblLoans.length).toBe(50)
+  })
+
+  it('withRecordsRemoved edge cases and autoCounters', () => {
+    const s = baseSnapshot()
+    expect(withRecordsRemoved(s, 'tblBooks', 0).data).toEqual(s.data)
+    expect(withRecordsRemoved(s, 'tblLoans', 999).data.tblLoans).toEqual([])
+    const task = { id: 't', number: 1, title: '', skill: '', instructions: [], hints: [], checks: [],
+      start: withRecordsRemoved(s, 'tblBooks', 3) } as TaskDef
+    expect(startWorkspace(task).autoCounters.tblBooks).toBe(37)
+  })
+
+  it('unknown tables and fields throw', () => {
+    const s = baseSnapshot()
+    expect(() => withoutTable(s, 'nope')).toThrow(/nope/)
+    expect(() => withoutField(s, 'nope', 'x')).toThrow(/nope/)
+    expect(() => withoutField(s, 'tblBooks', 'Nope')).toThrow(/Nope/)
+    expect(() => withFieldChanged(s, 'tblBooks', 'Nope', {})).toThrow(/Nope/)
+    expect(() => withRecordsRemoved(s, 'nope')).toThrow(/nope/)
+    expect(() => onlyTables(s, ['tblBooks', 'nope'])).toThrow(/nope/)
+  })
 })
