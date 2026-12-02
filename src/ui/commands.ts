@@ -125,6 +125,9 @@ export const renameWhileOpen = (kind: ObjectKind, name: string) => `You can't re
 export const deleteWhileOpen = (kind: ObjectKind, name: string) =>
   `You can't delete the ${kind} '${name}' while it is open. Close it, and then delete it.`
 
+/** Drafted wording: Home → View to Form View / Print Preview of a new form or report not saved yet. */
+export const saveFirstMessage = (kind: 'form' | 'report') => (kind === 'form' ? 'Save the form first.' : 'Save the report first.')
+
 /** Runs `then` on a result straight away when it is already known, else once it resolves. */
 function after<T>(r: boolean | Promise<boolean>, then: (ok: boolean) => T): T | Promise<T> {
   return typeof r === 'boolean' ? then(r) : r.then(then)
@@ -288,18 +291,24 @@ export function useCommands() {
 
   /**
    * True while `name` has an open tab; for a table or query, also while an open query's unsaved
-   * design uses it as a source, or an open form or report (saved or a draft) uses it as its record source.
+   * design uses it as a source, or an open form or report (saved or a draft) uses it as its record
+   * source. For deleting a table, also while an open form or report uses one of the saved queries
+   * that would be deleted with it (a saved definition is refused by deleteTable itself; a draft is
+   * not in the workspace, so it is caught here).
    */
-  const inUse = (kind: ObjectKind, name: string): boolean => {
+  const inUse = (kind: ObjectKind, name: string, forDelete = false): boolean => {
     const s = getState()
     if (findOpenDoc(s, kind, name)) return true
     if (kind !== 'table' && kind !== 'query') return false
+    const goingWith =
+      forDelete && kind === 'table' ? s.ws.model.queries.filter((q) => q.sources.some((src) => sameName(src, name))).map((q) => q.name) : []
+    const blocks = (source: string) => sameName(source, name) || goingWith.some((q) => sameName(q, source))
     return s.docs.some((d) => {
       if (d.kind === 'query') return d.draft?.sources.some((src) => sameName(src, name)) ?? false
       if (d.kind !== 'form' && d.kind !== 'report') return false
       const saved = d.isNew ? undefined : (d.kind === 'form' ? formsOf(s.ws.model) : reportsOf(s.ws.model)).find((x) => sameName(x.name, d.name))
       const def = d.draft ?? saved
-      return def !== undefined && sameName(def.source, name)
+      return def !== undefined && blocks(def.source)
     })
   }
 
@@ -323,7 +332,7 @@ export function useCommands() {
 
   /** Asks, then deletes a saved table, query, form or report and closes the tabs of everything deleted. */
   const deleteObject = async (kind: ObjectKind, name: string) => {
-    if (inUse(kind, name)) {
+    if (inUse(kind, name, true)) {
       await confirm(errorDialog(deleteWhileOpen(kind, name)))
       return
     }

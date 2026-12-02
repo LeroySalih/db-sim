@@ -267,6 +267,20 @@ describe('forms and reports as documents (Plan 4 Task 3)', () => {
     expect(s.docs.map((d) => (d.kind === 'relationships' ? '' : d.view))).toEqual(['form', 'preview', 'datasheet'])
   })
 
+  it('setView keeps a new, unsaved form or report in Design view until it is saved', () => {
+    let s = withForms()
+    s = reducer(s, { type: 'openDoc', doc: newFormDoc(s, 'tblBooks') })
+    s = reducer(s, { type: 'openDoc', doc: newReportDoc(s, 'tblBooks') })
+    const [f, r] = s.docs.map((d) => d.id)
+    s = reducer(s, { type: 'setView', id: f, view: 'form' })
+    s = reducer(s, { type: 'setView', id: r, view: 'preview' })
+    expect(s.docs.map((d) => (d.kind === 'relationships' ? '' : d.view))).toEqual(['design', 'design'])
+    // once saved (setDraft with a name clears isNew) the other view is allowed
+    s = reducer(s, { type: 'setDraft', id: f, draft: undefined, name: 'frmSaved' })
+    s = reducer(s, { type: 'setView', id: f, view: 'form' })
+    expect(s.docs.map((d) => (d.kind === 'relationships' ? '' : d.view))).toEqual(['form', 'design'])
+  })
+
   it('a new form is Form1 and a new report Report1, as unsaved drafts with an empty design', () => {
     let s = withForms()
     const f = newFormDoc(s)

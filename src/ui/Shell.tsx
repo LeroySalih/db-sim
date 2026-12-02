@@ -2,13 +2,15 @@
 import { useEffect, useLayoutEffect, useRef, type ComponentType, type ReactNode } from 'react'
 import { APP_TITLE, useApp, type AppApi } from '../app/store'
 import type { Doc } from '../app/state'
+import { registerCreateHandler } from './commands'
 import { MenuHost } from './ContextMenu'
 import { DialogHost } from './Dialog'
-import { ModalOutlet, ModalProvider } from './ModalHost'
+import { ModalOutlet, ModalProvider, useModalHost } from './ModalHost'
 import { Datasheet } from './datasheet/Datasheet'
 import { TableDesign } from './design/TableDesign'
 import { DocumentTabs } from './DocumentTabs'
 import { DocErrorBoundary } from './ErrorBoundary'
+import { formWizardHandler, quickFormHandler } from './forms/createForms'
 import { NavPane } from './NavPane'
 import { Ribbon } from './Ribbon'
 import { RelationshipsWindow } from './relationships/RelationshipsWindow'
@@ -110,6 +112,10 @@ function ObjectPlaceholderView({ doc }: ViewProps) {
   )
 }
 
+// Create → Form and Create → Form Wizard (Plan 4 Task 4). Report and Report Wizard: Task 8.
+registerCreateHandler('form:quick', quickFormHandler)
+registerCreateHandler('form:wizard', formWizardHandler)
+
 /** Placeholder for views not built yet. */
 function PlaceholderView({ doc }: ViewProps) {
   const view = doc.kind === 'relationships' ? undefined : doc.view
@@ -155,6 +161,8 @@ export function Shell(props: ShellProps) {
 function ShellLayout({ sidebar }: ShellProps) {
   const app = useApp()
   const host = useViewHost()
+  // While a modal (e.g. the Form Wizard) shows, the rest of the window is inert and Ctrl+S does nothing.
+  const { modalOpen } = useModalHost()
   const active = app.state.docs.find((d) => d.id === app.state.activeId) ?? null
 
   const staticGroups = ribbonGroupsFor(active, app)
@@ -172,6 +180,7 @@ function ShellLayout({ sidebar }: ShellProps) {
   const saveActive = useRef<(() => void) | null>(null)
   useLayoutEffect(() => {
     saveActive.current = () => {
+      if (modalOpen) return
       if (active && active.kind !== 'relationships' && !app.state.dialog && !app.state.menu) void host.handlersFor(active.id).onSave?.()
     }
   })
@@ -190,9 +199,11 @@ function ShellLayout({ sidebar }: ShellProps) {
 
   return (
     <div className="shell">
-      <header className="title-bar">{APP_TITLE}</header>
-      <Ribbon contextual={[...staticGroups, ...published]} invoke={invoke} />
-      <div className="shell-main">
+      <header className="title-bar" inert={modalOpen}>
+        {APP_TITLE}
+      </header>
+      <Ribbon contextual={[...staticGroups, ...published]} invoke={invoke} inert={modalOpen} />
+      <div className="shell-main" inert={modalOpen}>
         <NavPane />
         <main className="shell-documents">
           <DocumentTabs>

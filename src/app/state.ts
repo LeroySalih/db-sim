@@ -255,6 +255,9 @@ export function reducer(state: AppState, action: Action): AppState {
           if (d.id !== action.id || d.kind === 'relationships') return d
           // Each kind keeps to its own views (a table has no SQL view, a form no datasheet here…).
           if (!VIEWS_OF[d.kind].includes(action.view)) return d
+          // A new form or report has no saved definition for Form View / Print Preview to show
+          // (the Ribbon says "Save the form first."; a designer's canSwitchView may save it first).
+          if ((d.kind === 'form' || d.kind === 'report') && d.isNew && action.view !== 'design') return d
           return { ...d, view: action.view } as Doc
         }),
       }

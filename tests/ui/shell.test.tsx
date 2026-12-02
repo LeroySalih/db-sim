@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import App from '../../src/App'
@@ -399,7 +399,8 @@ describe('forms and reports in the shell', () => {
   const createTab = async (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('tab', { name: 'Create' }))
 
   /** A stub design view: a button changes the draft (a control, or a record source), and Save is refused. */
-  function stubDesign(kind: 'form' | 'report', opts: { allowSwitch?: boolean; allowCommit?: boolean } = {}) {
+  function stubDesign(kind: 'form' | 'report', opts: { allowSwitch?: boolean; allowCommit?: boolean; source?: string } = {}) {
+    const useSource = opts.source ?? 'tblMembers'
     function Stub({ doc }: ViewProps) {
       const { dispatch } = useApp()
       useDocHandlers(doc.id, {
@@ -427,11 +428,11 @@ describe('forms and reports in the shell', () => {
             type="button"
             onClick={() => {
               if ((doc.kind === 'form' || doc.kind === 'report') && doc.draft) {
-                dispatch({ type: 'setDraft', id: doc.id, draft: { ...doc.draft, source: 'tblMembers' } as never })
+                dispatch({ type: 'setDraft', id: doc.id, draft: { ...doc.draft, source: useSource } as never })
               }
             }}
           >
-            Use tblMembers
+            Use {useSource}
           </button>
           <span>{draft ? `source:${draft.source}` : 'no draft'}</span>
         </div>
@@ -531,8 +532,9 @@ describe('forms and reports in the shell', () => {
     // the unsaved drafts are not in the navigation pane
     expect(within(formsList()).queryByText('Form1')).toBeNull()
     expect(within(reportsList()).queryByText('Report1')).toBeNull()
-    // until a later task overrides them, Form / Form Wizard / Report / Report Wizard open blank drafts too
-    for (const [name, tab] of [['Form', 'Form2'], ['Form Wizard', 'Form3'], ['Report', 'Report2'], ['Report Wizard', 'Report3']]) {
+    // Form and Form Wizard have their own handlers (tests/ui/formWizard.test.tsx); until Task 8
+    // overrides them, Report / Report Wizard open blank drafts
+    for (const [name, tab] of [['Report', 'Report2'], ['Report Wizard', 'Report3']]) {
       await createTab(user)
       await user.click(screen.getByRole('button', { name }))
       expect(await screen.findByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
@@ -642,7 +644,8 @@ describe('forms and reports in the shell', () => {
     expect(within(reportsList()).getByText('rptBooks')).toBeInTheDocument()
   })
 
-  it('a table cannot be renamed or deleted while an open form uses it, or an open new form draft uses it', async () => {
+  it('a table cannot be renamed or deleted while an open form uses it, or an open new form or report draft uses it', async () => {
+    stubDesign('form')
     stubDesign('report')
     const user = setup(wsWithForms())
     await user.dblClick(formItem('frmMembers'))
@@ -657,7 +660,29 @@ describe('forms and reports in the shell', () => {
     await user.click(screen.getByRole('button', { name: 'Close frmMembers' }))
     await waitFor(() => expect(screen.queryByRole('tab', { name: 'frmMembers' })).toBeNull())
 
-    // an unsaved new report whose record source is tblLoans' neighbour tblMembers
+    // an unsaved new form whose record source is tblMembers
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Form Design' }))
+    await user.click(within(activeDocPanel()).getByRole('button', { name: 'Use tblMembers' }))
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input2 = within(tablesList()).getByRole('textbox')
+    await user.clear(input2)
+    await user.type(input2, 'tblPeople{Enter}')
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't rename the table 'tblMembers' while it is open.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't delete the table 'tblMembers' while it is open. Close it, and then delete it.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    await user.click(screen.getByRole('button', { name: 'Close Form1' }))
+    dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'No' }))
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Form1' })).toBeNull())
+
+    // an unsaved new report whose record source is tblMembers
     await createTab(user)
     await user.click(screen.getByRole('button', { name: 'Report Design' }))
     await user.click(within(activeDocPanel()).getByRole('button', { name: 'Use tblMembers' }))
@@ -667,6 +692,103 @@ describe('forms and reports in the shell', () => {
     expect(dialog).toHaveTextContent("You can't delete the table 'tblMembers' while it is open. Close it, and then delete it.")
     await user.click(within(dialog).getByRole('button', { name: 'OK' }))
     expect(within(tablesList()).getByText('tblMembers')).toBeInTheDocument()
+  })
+
+  const qryMembers = {
+    name: 'qryMembers',
+    sources: ['tblMembers'],
+    joins: [],
+    columns: [{ field: 'FirstName', table: 'tblMembers', show: true, criteria: [] }],
+    totals: false,
+  }
+  const wsWithQuery = () => {
+    const base = wsWithForms()
+    return { ...base, model: { ...base.model, forms: [formDef()], queries: [qryMembers] } }
+  }
+  const queriesList = () => screen.getByRole('list', { name: 'Queries' })
+  const queryItem = (name: string) => within(queriesList()).getByText(name).closest('li') as HTMLElement
+
+  for (const kind of ['form', 'report'] as const) {
+    const Kind = kind === 'form' ? 'Form' : 'Report'
+    it(`an open new ${kind} draft on a query that would go with a table blocks deleting the table`, async () => {
+      stubDesign(kind, { source: 'qryMembers' })
+      const user = setup(wsWithQuery())
+      await createTab(user)
+      await user.click(screen.getByRole('button', { name: `${Kind} Design` }))
+      await user.click(within(activeDocPanel()).getByRole('button', { name: 'Use qryMembers' }))
+      await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog).toHaveTextContent("You can't delete the table 'tblMembers' while it is open. Close it, and then delete it.")
+      await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(within(tablesList()).getByText('tblMembers')).toBeInTheDocument()
+      expect(within(queriesList()).getByText('qryMembers')).toBeInTheDocument()
+    })
+  }
+
+  it('an open new form draft on a query blocks renaming and deleting the query', async () => {
+    stubDesign('form', { source: 'qryMembers' })
+    const user = setup(wsWithQuery())
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Form Design' }))
+    await user.click(within(activeDocPanel()).getByRole('button', { name: 'Use qryMembers' }))
+    await user.pointer({ keys: '[MouseRight]', target: queryItem('qryMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = within(queriesList()).getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, 'qryPeople{Enter}')
+    let dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't rename the query 'qryMembers' while it is open.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    await user.pointer({ keys: '[MouseRight]', target: queryItem('qryMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't delete the query 'qryMembers' while it is open. Close it, and then delete it.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(within(queriesList()).getByText('qryMembers')).toBeInTheDocument()
+  })
+
+  it('a new unsaved form or report cannot be switched to Form View / Print Preview: save it first', async () => {
+    const user = setup(wsWithForms())
+    for (const [cmd, view, message] of [
+      ['Form Design', 'Form View', 'Save the form first.'],
+      ['Report Design', 'Print Preview', 'Save the report first.'],
+    ] as const) {
+      await createTab(user)
+      await user.click(screen.getByRole('button', { name: cmd }))
+      await user.click(screen.getByRole('tab', { name: 'Home' }))
+      await user.click(screen.getByRole('button', { name: 'View' }))
+      await user.click(screen.getByRole('menuitem', { name: view }))
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog).toHaveTextContent(message)
+      await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(activeBody()).toHaveAttribute('data-doc-view', 'design')
+    }
+  })
+
+  it('a view’s canSwitchView runs before the save-first guard (it may save the draft first)', async () => {
+    function SavingStub({ doc }: ViewProps) {
+      const { dispatch } = useApp()
+      useDocHandlers(doc.id, {
+        canSwitchView: () => {
+          dispatch({ type: 'setDraft', id: doc.id, draft: undefined, name: 'frmBooks' })
+          return true
+        },
+      })
+      return <div data-testid="doc-body" data-doc-kind={doc.kind} data-doc-view={doc.kind === 'relationships' ? '' : doc.view} />
+    }
+    restore.push(registerView('form:design', SavingStub))
+    const user = setup(wsWithForms())
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Form Design' }))
+    await user.click(screen.getByRole('tab', { name: 'Home' }))
+    await user.click(screen.getByRole('button', { name: 'View' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Form View' }))
+    await waitFor(() => expect(activeBody()).toHaveAttribute('data-doc-view', 'form'))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('deleting a table used by a saved form is refused with the form’s name', async () => {
@@ -768,6 +890,59 @@ describe('create handler context', () => {
     expect(selectedSource(s)).toEqual({ kind: 'table', name: 'tblBooks' })
     s = reducer(s, { type: 'openDoc', doc: newTableDoc(s) })
     expect(selectedSource(s)).toBeNull()
+  })
+
+  it('while a modal shows, the rest of the window is inert and Ctrl+S does nothing; Escape closes it and focus goes back', async () => {
+    let saves = 0
+    function SaveCounter({ doc }: ViewProps) {
+      useDocHandlers(doc.id, { onSave: () => (saves++, true) })
+      return <div data-testid="doc-body" data-doc-kind={doc.kind} data-doc-view="design" />
+    }
+    const restoreView = registerView('form:design', SaveCounter)
+    const restoreHandler = registerCreateHandler('form:wizard', (ctx) =>
+      ctx.showModal(() => (
+        <div role="dialog" aria-label="Stub Wizard">
+          <button type="button">One</button>
+          <button type="button">Two</button>
+        </div>
+      )),
+    )
+    try {
+      const user = setup()
+      await user.click(screen.getByRole('tab', { name: 'Create' }))
+      await user.click(screen.getByRole('button', { name: 'Form Design' }))
+      fireEvent.keyDown(document.body, { key: 's', ctrlKey: true })
+      await waitFor(() => expect(saves).toBe(1))
+      const shellMain = document.querySelector('.shell-main') as HTMLElement
+      const ribbon = screen.getByRole('region', { name: 'Ribbon' })
+      expect(shellMain).not.toHaveAttribute('inert')
+
+      const opener = screen.getByRole('button', { name: 'Form Wizard' })
+      await user.click(opener)
+      const wizard = await screen.findByRole('dialog', { name: 'Stub Wizard' })
+      expect(shellMain).toHaveAttribute('inert')
+      expect(ribbon).toHaveAttribute('inert')
+      // focus moves into the modal and Tab stays inside it
+      await waitFor(() => expect(wizard).toContainElement(document.activeElement as HTMLElement))
+      await user.tab()
+      await user.tab()
+      await user.tab()
+      expect(wizard).toContainElement(document.activeElement as HTMLElement)
+      fireEvent.keyDown(document.body, { key: 's', ctrlKey: true })
+      fireEvent.keyDown(within(wizard).getByRole('button', { name: 'One' }), { key: 's', ctrlKey: true })
+      expect(saves).toBe(1)
+
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Stub Wizard' })).toBeNull())
+      expect(shellMain).not.toHaveAttribute('inert')
+      expect(ribbon).not.toHaveAttribute('inert')
+      await waitFor(() => expect(document.activeElement).toBe(opener))
+      fireEvent.keyDown(document.body, { key: 's', ctrlKey: true })
+      await waitFor(() => expect(saves).toBe(2))
+    } finally {
+      restoreHandler()
+      restoreView()
+    }
   })
 
   it('a create handler can show a modal that closes itself, and open what it made through the shell', async () => {

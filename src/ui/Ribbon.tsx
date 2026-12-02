@@ -1,9 +1,9 @@
 // Simplified ribbon: only the commands v1 supports, with Access's names and positions.
 // Contextual groups (Tasks 9, 11, 13) come from the active document via `contextual`.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
-import { useApp } from '../app/store'
+import { errorDialog, useApp } from '../app/store'
 import { VIEWS_OF, type DocView, type MenuItem } from '../app/state'
-import { useCommands } from './commands'
+import { saveFirstMessage, useCommands } from './commands'
 import { DesignIcon, FormIcon, QueryIcon, RelationshipsIcon, ReportIcon, ViewIcon, WizardIcon } from './icons'
 import { useViewHost, type RibbonGroup } from './viewHost'
 
@@ -21,10 +21,12 @@ interface Props {
   /** Contextual groups of the active document; `invoke` runs one of their commands. */
   contextual: RibbonGroup[]
   invoke: (groupId: string, commandId: string) => void
+  /** True while a modal shows: the ribbon cannot be used. */
+  inert?: boolean
 }
 
-export function Ribbon({ contextual, invoke }: Props) {
-  const { state, dispatch } = useApp()
+export function Ribbon({ contextual, invoke, inert }: Props) {
+  const { state, dispatch, getState, confirm } = useApp()
   const cmd = useCommands()
   const host = useViewHost()
   const [selected, setSelected] = useState<string>('Home')
@@ -54,6 +56,12 @@ export function Ribbon({ contextual, invoke }: Props) {
         // The view may refuse (e.g. Task 9: an unsaved table design must be saved first).
         const canSwitch = host.handlersFor(active.id).canSwitchView
         if (canSwitch && !(await canSwitch(v))) return
+        // A new form or report that is still unsaved (the view did not save it) has nothing to show.
+        const now = getState().docs.find((d) => d.id === active.id)
+        if (now && (now.kind === 'form' || now.kind === 'report') && now.isNew && v !== 'design') {
+          await confirm(errorDialog(saveFirstMessage(now.kind)))
+          return
+        }
         dispatch({ type: 'setView', id: active.id, view: v })
       },
     }))
@@ -151,7 +159,7 @@ export function Ribbon({ contextual, invoke }: Props) {
 
   const currentIndex = tabs.indexOf(current)
   return (
-    <section className="ribbon" aria-label="Ribbon">
+    <section className="ribbon" aria-label="Ribbon" inert={inert}>
       <div className="ribbon-tabs" role="tablist" aria-label="Ribbon">
         {tabs.map((t, i) => (
           <button

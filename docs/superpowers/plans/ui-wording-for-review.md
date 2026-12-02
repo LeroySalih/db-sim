@@ -79,6 +79,25 @@ should never reach.
 - Create tab groups and commands (ui/Ribbon; Access's own names): Forms: Form, Form Design, Form Wizard; Reports: Report, Report Design, Report Wizard
 - Home → View list for a form / a report (ui/Ribbon; Access's own view names): Form View, Design View / Print Preview, Design View
 - Navigation pane groups (ui/NavPane; Access's own names): Tables, Queries, Forms, Reports
+- Home → View → Form View on a new form that has not been saved yet (ui/Ribbon, saveFirstMessage in ui/commands; after any save-first question of the designer): Save the form first.
+- Home → View → Print Preview on a new report that has not been saved yet (ui/Ribbon, saveFirstMessage in ui/commands): Save the report first.
+- Delete a table while an open new form or report (unsaved) uses a saved query that would be deleted with the table (ui/commands inUse): the same "You can't delete the table 'X' while it is open. Close it, and then delete it." wording as above.
+- Ctrl+S while a wizard (or any modal) shows (ui/Shell; no visible text): does nothing; the rest of the window cannot be used until the wizard closes.
+
+### Form Wizard and quick form (Plan 4 Task 4)
+
+- Form Wizard dialog title (ui/forms/FormWizard): Form Wizard
+- Form Wizard heading above the lists (ui/forms/FormWizard): Which fields do you want on your form?
+- Form Wizard source list label and entries (ui/forms/FormWizard): Tables/Queries; entries "Table: tblBooks", "Query: qryX"
+- Form Wizard list labels (ui/forms/FormWizard): Available Fields: / Selected Fields:
+- Form Wizard move buttons (ui/forms/FormWizard; visible text, then accessible name): > Add field / >> Add all fields / < Remove field / << Remove all fields
+- Form Wizard layout question and choices (ui/forms/FormWizard): What layout would you like for your form? Columnar / Tabular
+- Form Wizard title question (ui/forms/FormWizard; default answer: the table or query name): What title do you want for your form?
+- Form Wizard buttons (ui/forms/FormWizard): Cancel / Finish
+- Form Wizard Finish with a title that can't be a name (ui/forms/FormWizard; the existing object-name messages, e.g.): A name cannot contain a period (.), exclamation mark (!), square brackets ([ ]) or a grave accent (`).
+- Form Wizard / quick form name taken (no message; ui/forms/FormWizard, forms/generate uniqueObjectName): the name gets the first free number, e.g. frmBooks1
+- Create → Form with no table or query selected in the navigation pane and none open as the active datasheet (ui/forms/createForms QUICK_FORM_NO_SOURCE): Select a table or query in the Navigation Pane first, and then click Form.
+- Title label of a generated form (forms/generate; control name, Access's own naming): Auto_Header0, caption = the title typed (default the source name)
 
 ### Table Design
 
@@ -280,3 +299,7 @@ previous section.
 - Escape does not cancel a field drag in the Relationships window.
 - Renaming a field does not rewrite references to it in queries built on other queries.
 - Renaming a field rewrites form and report control sources, group fields and sort fields on that table, but not `[Field]` references inside `=expressions`, nor forms and reports built on a saved query over that table.
+- Form Wizard is one screen here (Access pages it: fields, layout, title); Finish saves the form at once and opens it in Form View.
+- Create → Form (quick form) saves the form straight away under the source's name plus a number (Access opens it unsaved in Layout view, and allows a form to share a table's name).
+- A Form Wizard field added goes to the end of Selected Fields (Access inserts it below the highlighted selected field).
+- Generated form sizes are the simulator's own (Columnar: label 120 wide at x 16, control 220 wide at x 144, rows 32px apart; Tabular column widths by type).
