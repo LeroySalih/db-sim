@@ -228,6 +228,27 @@ async function compute(ws: Workspace, edit: DesignEdit): Promise<{ plan: DesignP
     }),
   }))
 
+  // Forms and reports on this table follow a field rename (field-name sources only, not [Field] inside expressions).
+  const rnSrc = (src: string | undefined) => (src !== undefined && isRenamed(src) ? rn(src) : src)
+  const onThis = (source: string) => source.toLowerCase() === edit.table.toLowerCase()
+  const fixCtl = <C extends { source?: string }>(c: C): C => {
+    const source = rnSrc(c.source)
+    return source === c.source ? c : { ...c, source }
+  }
+  const fixSection = <S extends { controls: { source?: string }[] }>(sec: S): S => ({ ...sec, controls: sec.controls.map(fixCtl) })
+  const fixBand = <B extends { controls: { source?: string }[] }>(b: B | null): B | null => (b === null ? b : fixSection(b))
+  const forms = ws.model.forms?.map((f) =>
+    !onThis(f.source) ? f : { ...f, header: fixSection(f.header), detail: fixSection(f.detail), footer: fixSection(f.footer) })
+  const reports = ws.model.reports?.map((r) =>
+    !onThis(r.source) ? r : {
+      ...r,
+      groups: r.groups.map((g) => ({ ...g, field: isRenamed(g.field) ? rn(g.field) : g.field })),
+      sort: r.sort.map((x) => ({ ...x, field: isRenamed(x.field) ? rn(x.field) : x.field })),
+      reportHeader: fixSection(r.reportHeader), pageHeader: fixSection(r.pageHeader),
+      groupHeaders: r.groupHeaders.map(fixBand), detail: fixSection(r.detail), groupFooters: r.groupFooters.map(fixBand),
+      pageFooter: fixSection(r.pageFooter), reportFooter: fixSection(r.reportFooter),
+    })
+
   const hasAuto = edited.some((f) => f.type === 'AutoNumber')
   const counters = { ...ws.autoCounters }
   if (newAutoMax !== undefined) counters[edit.table] = Math.max(counters[edit.table] ?? 0, newAutoMax)
@@ -240,6 +261,8 @@ async function compute(ws: Workspace, edit: DesignEdit): Promise<{ plan: DesignP
       tables: ws.model.tables.map((t) => (t.name === edit.table ? { ...edit.edited, name: edit.table, primaryKey: key } : t)),
       relationships: rels,
       queries,
+      ...(forms ? { forms } : {}),
+      ...(reports ? { reports } : {}),
     },
     data: { ...ws.data, [edit.table]: newRows },
     autoCounters: counters,

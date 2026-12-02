@@ -34,6 +34,12 @@ function queryUsesField(q: QueryDef, table: string, field: string): boolean {
   return q.columns.some((c) => c.field === field && (c.table === undefined || c.table === table))
     || q.joins.some((j) => (j.leftTable === table && j.leftField === field) || (j.rightTable === table && j.rightField === field))
 }
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+/** Drops forms and reports whose record source matches `gone`. */
+function dropFormsAndReports(o: Snapshot, gone: (source: string) => boolean): void {
+  if (o.model.forms) o.model.forms = o.model.forms.filter((f) => !gone(f.source))
+  if (o.model.reports) o.model.reports = o.model.reports.filter((r) => !gone(r.source))
+}
 const relTouches = (r: Relationship, t: string) => r.oneTable === t || r.manyTable === t
 
 /** Relationships touching `table.field` on either side. */
@@ -70,11 +76,9 @@ export function withoutTable(s: Snapshot, name: string): Snapshot {
   o.model.tables = o.model.tables.filter((t) => t.name !== name)
   delete o.data[name]
   o.model.relationships = o.model.relationships.filter((r) => !relTouches(r, name))
-  const gone = new Set(o.model.queries.filter((q) => queryTouchesTable(q, name)).map((q) => q.name))
+  const gone = new Set(o.model.queries.filter((q) => queryTouchesTable(q, name)).map((q) => q.name.toLowerCase()))
   o.model.queries = o.model.queries.filter((q) => !queryTouchesTable(q, name))
-  const unusable = (source: string) => source === name || gone.has(source)
-  if (o.model.forms) o.model.forms = o.model.forms.filter((f) => !unusable(f.source))
-  if (o.model.reports) o.model.reports = o.model.reports.filter((r) => !unusable(r.source))
+  dropFormsAndReports(o, (src) => same(src, name) || gone.has(src.toLowerCase()))
   return o
 }
 
@@ -87,7 +91,9 @@ export function withoutField(s: Snapshot, table: string, field: string): Snapsho
   t.primaryKey = t.primaryKey.filter((k) => k !== field)
   for (const row of o.data[table] ?? []) delete row[field]
   o.model.relationships = o.model.relationships.filter((r) => !relUsesField(r, table, field))
+  const dead = new Set(o.model.queries.filter((q) => queryUsesField(q, table, field)).map((q) => q.name.toLowerCase()))
   o.model.queries = o.model.queries.filter((q) => !queryUsesField(q, table, field))
+  dropFormsAndReports(o, (src) => dead.has(src.toLowerCase()))
   return o
 }
 

@@ -49,6 +49,9 @@ should never reach.
 - A report groups on a field its record source no longer has (workspace/reportSourceProblem): The field 'F' used for grouping is not in 'S'.
 - A report sorts on a field its record source no longer has (workspace/reportSourceProblem): The field 'F' used for sorting is not in 'S'.
 
+- A saved form's stored data is malformed (workspace/formSourceProblem; defensive): The form 'X' is damaged and can't be opened.
+- A saved report's stored data is malformed (workspace/reportSourceProblem; defensive): The report 'X' is damaged and can't be opened.
+
 ### Shell
 
 - Title of every message box (ui/Dialog, store errorDialog): Database Practice
@@ -253,3 +256,4 @@ previous section.
 - Changing a field's type keeps its default value and validation rule without re-checking them.
 - Escape does not cancel a field drag in the Relationships window.
 - Renaming a field does not rewrite references to it in queries built on other queries.
+- Renaming a field rewrites form and report control sources, group fields and sort fields on that table, but not `[Field]` references inside `=expressions`, nor forms and reports built on a saved query over that table.

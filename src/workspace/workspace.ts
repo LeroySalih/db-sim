@@ -4,6 +4,7 @@ import type { OpResult, Workspace } from './types'
 
 export type { OpResult, Workspace } from './types'
 
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const FORBIDDEN = /[.![\]`]/
 
 function maxAutoNumber(table: Table, rows: Dataset[string] | undefined): number {
@@ -45,18 +46,19 @@ export function checkObjectName(ws: Workspace, name: string, ignore?: string): s
 }
 
 /** Forms and reports with their record source renamed. Absent arrays stay absent. */
-function renameSources(model: DatabaseModel, re: (n: string) => string): { forms?: FormDef[]; reports?: ReportDef[] } {
+function renameSources(model: DatabaseModel, oldName: string, newName: string): { forms?: FormDef[]; reports?: ReportDef[] } {
   const out: { forms?: FormDef[]; reports?: ReportDef[] } = {}
-  if (model.forms) out.forms = model.forms.map((f) => (re(f.source) === f.source ? f : { ...f, source: re(f.source) }))
-  if (model.reports) out.reports = model.reports.map((r) => (re(r.source) === r.source ? r : { ...r, source: re(r.source) }))
+  const re = (n: string) => (same(n, oldName) ? newName : n)
+  if (model.forms) out.forms = model.forms.map((f) => (re(f.source) === f.source ? f : { ...f, source: newName }))
+  if (model.reports) out.reports = model.reports.map((r) => (re(r.source) === r.source ? r : { ...r, source: newName }))
   return out
 }
 
 /** A message when a form or report reads from `name` (a table or query), else null. */
 function usedByFormOrReport(ws: Workspace, kind: 'table' | 'query', name: string): string | null {
-  const f = formsOf(ws.model).find((x) => x.source === name)
+  const f = formsOf(ws.model).find((x) => same(x.source, name))
   if (f) return `The ${kind} '${name}' is used by the form '${f.name}'. Delete the form first.`
-  const r = reportsOf(ws.model).find((x) => x.source === name)
+  const r = reportsOf(ws.model).find((x) => same(x.source, name))
   if (r) return `The ${kind} '${name}' is used by the report '${r.name}'. Delete the report first.`
   return null
 }
@@ -104,7 +106,7 @@ export function renameTable(ws: Workspace, oldName: string, newName: string): Op
         tables: ws.model.tables.map((t) => (t.name === oldName ? { ...t, name: newName } : t)),
         relationships: ws.model.relationships.map((r) => ({ ...r, oneTable: re(r.oneTable), manyTable: re(r.manyTable) })),
         queries,
-        ...renameSources(ws.model, re),
+        ...renameSources(ws.model, oldName, newName),
       },
       data,
       autoCounters,
@@ -173,7 +175,7 @@ export function renameQuery(ws: Workspace, oldName: string, newName: string): Op
     joins: q.joins.map((j) => ({ ...j, leftTable: re(j.leftTable), rightTable: re(j.rightTable) })),
     columns: q.columns.map((c) => (c.table === undefined ? c : { ...c, table: re(c.table), field: reStar(c.field) })),
   }))
-  return { ok: true, value: { ...ws, model: { ...ws.model, queries, ...renameSources(ws.model, re) } } }
+  return { ok: true, value: { ...ws, model: { ...ws.model, queries, ...renameSources(ws.model, oldName, newName) } } }
 }
 
 export function deleteQuery(ws: Workspace, name: string): OpResult {

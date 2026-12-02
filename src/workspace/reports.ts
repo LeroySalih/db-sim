@@ -2,7 +2,7 @@
 // record source, group and sort fields and bound fields still exist. Pure: inputs are never mutated.
 import { reportsOf } from '../model/types'
 import type { Band, ReportDef } from '../model/types'
-import { firstDuplicate, missingSourceMessage, sameName, sourceExists, sourceFieldNames } from './forms'
+import { canonicalSource, firstDuplicate, missingSourceMessage, sameName, sourceExists, sourceFieldNames } from './forms'
 import type { OpResult, Workspace } from './types'
 import { checkObjectName } from './workspace'
 
@@ -23,10 +23,12 @@ export function saveReport(ws: Workspace, def: ReportDef, replaceName?: string):
   if (replaceName !== undefined && index === -1) return { ok: false, message: `The report '${replaceName}' does not exist.` }
   const problem = checkObjectName(ws, def.name, replaceName)
   if (problem) return { ok: false, message: problem }
-  if (!sourceExists(ws.model, def.source)) return { ok: false, message: missingSourceMessage(def.source) }
+  const source = canonicalSource(ws.model, def.source)
+  if (source === undefined) return { ok: false, message: missingSourceMessage(def.source) }
   const dup = firstDuplicate(allControls(def).map((c) => c.id))
   if (dup !== undefined) return { ok: false, message: `Two controls on this report have the same id '${dup}'.` }
-  const next = index === -1 ? [...reports, def] : reports.map((r, i) => (i === index ? def : r))
+  const saved = source === def.source ? def : { ...def, source }
+  const next = index === -1 ? [...reports, saved] : reports.map((r, i) => (i === index ? saved : r))
   return { ok: true, value: { ...ws, model: { ...ws.model, reports: next } } }
 }
 
@@ -50,6 +52,14 @@ export function deleteReport(ws: Workspace, name: string): OpResult {
  * field is not in the source; otherwise null. Expressions (`=...`), labels and lines are not checked.
  */
 export function reportSourceProblem(ws: Workspace, def: ReportDef): string | null {
+  try {
+    return reportProblem(ws, def)
+  } catch {
+    return `The report '${String((def as { name?: unknown } | null)?.name)}' is damaged and can't be opened.`
+  }
+}
+
+function reportProblem(ws: Workspace, def: ReportDef): string | null {
   if (!sourceExists(ws.model, def.source)) return missingSourceMessage(def.source)
   const fields = sourceFieldNames(ws.model, def.source)
   if (fields === null) return null

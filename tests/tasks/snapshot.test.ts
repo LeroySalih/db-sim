@@ -222,6 +222,20 @@ describe('snapshot helpers and forms/reports', () => {
     const only = onlyTables(withFR(), ['tblMembers'])
     expect(only.model.forms?.map((f) => f.name)).toEqual(['frmMembers'])
   })
+  it('withoutTable and withoutField drop forms and reports on a removed query; case-insensitive sources', () => {
+    const s = withFR()
+    s.model.queries = [q]
+    s.model.forms!.push(formDef({ name: 'frmQ', source: 'QRYA' }))
+    s.model.reports!.push(reportDef({ name: 'rptQ', source: 'qryA' }))
+    s.model.forms![0].source = 'TBLBOOKS'
+    const t = withoutTable(s, 'tblBooks')
+    expect(t.model.forms?.map((f) => f.name)).toEqual(['frmMembers'])
+    expect(t.model.reports?.map((r) => r.name)).toEqual(['rptMembers'])
+    const f = withoutField(s, 'tblBooks', 'Title')
+    expect(f.model.queries).toEqual([])
+    expect(f.model.forms?.map((x) => x.name)).toEqual(['frmBooks', 'frmMembers'])
+    expect(f.model.reports?.map((x) => x.name)).toEqual(['rptBooks', 'rptMembers'])
+  })
   it('does not mutate a frozen snapshot', () => {
     const s = deepFreeze(withFR())
     expect(withoutTable(s, 'tblBooks').model.forms).toHaveLength(1)

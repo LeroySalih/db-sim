@@ -5,6 +5,7 @@ import { applyDesign, DUPLICATE_KEY_MESSAGE, planDesign, type DesignEdit } from 
 import type { CellValue, DatabaseModel, Field, Table } from '../../src/model/types'
 import type { Workspace } from '../../src/workspace/types'
 import { executeQuery, prepareQuery } from '../../src/workspace/queryRun'
+import { formDef, reportDef } from '../fixtures/formsReports'
 
 const withQuery = (): DatabaseModel => ({
   ...libraryModel,
@@ -270,3 +271,54 @@ describe('field names that are also object keys', () => {
   })
 })
 
+
+describe('field rename follows forms and reports', () => {
+  const membersForm = (source: string) => ({
+    ...formDef({ name: 'frmM', source }),
+    header: { height: 10, controls: [{ id: 'h', kind: 'textbox' as const, name: 'hs', source: 'Surname', rect: { x: 0, y: 0, w: 1, h: 1 } }] },
+    detail: {
+      height: 10,
+      controls: [
+        { id: 'a', kind: 'textbox' as const, name: 'Surname', source: 'Surname', rect: { x: 0, y: 0, w: 1, h: 1 } },
+        { id: 'b', kind: 'textbox' as const, name: 'Calc', source: '=[Surname]', rect: { x: 0, y: 0, w: 1, h: 1 } },
+        { id: 'c', kind: 'label' as const, name: 'lbl', caption: 'Surname', rect: { x: 0, y: 0, w: 1, h: 1 } },
+      ],
+    },
+    footer: { height: 10, controls: [] },
+  })
+  const membersReport = (source: string) => {
+    const r = reportDef({ name: 'rptM', source, groups: [{ field: 'Surname', dir: 'asc', header: true, footer: false }], sort: [{ field: 'Surname', dir: 'desc' }], groupHeaders: [{ height: 10, controls: [{ id: 'g', kind: 'textbox', name: 'g', source: 'Surname', rect: { x: 0, y: 0, w: 1, h: 1 } }] }], groupFooters: [null] })
+    r.detail = { height: 10, controls: [{ id: 'd', kind: 'textbox', name: 'd', source: 'Surname', rect: { x: 0, y: 0, w: 1, h: 1 } }] }
+    r.reportFooter = { height: 10, controls: [{ id: 'rf', kind: 'textbox', name: 'rf', source: '=Count([Surname])', rect: { x: 0, y: 0, w: 1, h: 1 } }] }
+    return r
+  }
+  const rename = async (ws: Workspace, tableName: string) =>
+    apply(ws, edit(ws, tableName, (f) => f.map((x) => (x.name === 'Surname' ? { ...x, name: 'LastName' } : x)), { renames: { Surname: 'LastName' } }))
+
+  it('rewrites control sources, group and sort fields of forms and reports on that table', async () => {
+    const ws0 = wsOf()
+    const ws: Workspace = { ...ws0, model: { ...ws0.model, forms: [membersForm('tblMembers')], reports: [membersReport('tblMembers')] } }
+    const out = await rename(ws, 'tblMembers')
+    const f = out.model.forms![0]
+    expect(f.header.controls[0].source).toBe('LastName')
+    expect(f.detail.controls[0].source).toBe('LastName')
+    expect(f.detail.controls[1].source).toBe('=[Surname]') // expressions are not rewritten
+    expect(f.detail.controls[2].caption).toBe('Surname')
+    const r = out.model.reports![0]
+    expect(r.groups[0].field).toBe('LastName')
+    expect(r.sort[0].field).toBe('LastName')
+    expect(r.groupHeaders[0]!.controls[0].source).toBe('LastName')
+    expect(r.groupFooters[0]).toBeNull()
+    expect(r.detail.controls[0].source).toBe('LastName')
+    expect(r.reportFooter.controls[0].source).toBe('=Count([Surname])')
+  })
+  it('leaves forms and reports on another table, and absent arrays, alone', async () => {
+    const ws0 = wsOf()
+    const ws: Workspace = { ...ws0, model: { ...ws0.model, forms: [membersForm('tblBooks')], reports: [membersReport('tblBooks')] } }
+    const out = await rename(ws, 'tblMembers')
+    expect(out.model.forms).toEqual(ws.model.forms)
+    expect(out.model.reports).toEqual(ws.model.reports)
+    const plain = await rename(wsOf(), 'tblMembers')
+    expect(plain.model.forms).toBeUndefined()
+  })
+})

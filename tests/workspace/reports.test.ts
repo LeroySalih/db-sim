@@ -6,7 +6,7 @@ import { deleteReport, renameReport, reportSourceProblem, saveReport } from '../
 import { saveForm } from '../../src/workspace/forms'
 import { formDef } from '../fixtures/formsReports'
 import { reportsOf } from '../../src/model/types'
-import type { DatabaseModel } from '../../src/model/types'
+import type { DatabaseModel, ReportDef } from '../../src/model/types'
 import type { Workspace } from '../../src/workspace/types'
 
 function deepFreeze<T>(o: T): T {
@@ -64,6 +64,16 @@ describe('renameReport / deleteReport', () => {
   it('names are unique across forms and reports', () => {
     const a = val(saveForm(ws(), formDef({ name: 'shared' })))
     expect(saveReport(a, reportDef({ name: 'Shared' })).ok).toBe(false)
+  })
+})
+
+describe('canonical source and damaged data', () => {
+  it('stores the canonical source name', () => {
+    expect(reportsOf(val(saveReport(ws(), reportDef({ source: 'TBLBOOKS' }))).model)[0].source).toBe('tblBooks')
+  })
+  it('reportSourceProblem never throws on malformed stored reports', () => {
+    const bad = { name: 'x', source: 'tblBooks', groups: [] } as unknown as ReportDef
+    expect(reportSourceProblem(ws(), bad)).toBe("The report 'x' is damaged and can't be opened.")
   })
 })
 

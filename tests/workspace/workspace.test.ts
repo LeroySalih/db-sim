@@ -352,6 +352,21 @@ describe('forms and reports in the workspace', () => {
     expect(deleteTable(withBoth(), 'tblMembers').ok).toBe(true)
   })
 
+  it('a form saved with a differently cased source is stored canonical, so delete and rename follow it', () => {
+    const f = saveForm(base(), formDef({ source: 'TBLBOOKS' }))
+    if (!f.ok) throw new Error(f.message)
+    expect(deleteTable(f.value, 'tblBooks')).toEqual({ ok: false, message: "The table 'tblBooks' is used by the form 'frmBooks'. Delete the form first." })
+    const r = renameTable(f.value, 'tblBooks', 'tblTitles')
+    if (!r.ok) throw new Error(r.message)
+    expect(formsOf(r.value.model)[0].source).toBe('tblTitles')
+    // hand-edited stored data with a different case is still honoured
+    const stored = { ...base(), model: { ...base().model, reports: [reportDef({ source: 'TBLBOOKS' })] } }
+    expect(deleteTable(stored, 'tblBooks').ok).toBe(false)
+    const r2 = renameTable(stored, 'tblBooks', 'tblTitles')
+    if (!r2.ok) throw new Error(r2.message)
+    expect(reportsOf(r2.value.model)[0].source).toBe('tblTitles')
+  })
+
   it('deleteTable is refused when a query it would delete is used by a form or report', () => {
     let ws = qOver()
     ws = { ...ws, model: { ...ws.model, forms: [], reports: [reportDef({ name: 'rptQ', source: 'qryAll' })] } }

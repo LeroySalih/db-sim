@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { libraryModel, visibleData } from '../fixtures/library'
-import { formDef, reportDef } from '../fixtures/formsReports'
+import { formDef } from '../fixtures/formsReports'
 import { newWorkspace } from '../../src/workspace/workspace'
 import { deleteForm, formSourceProblem, renameForm, saveForm } from '../../src/workspace/forms'
 import { saveQuery } from '../../src/workspace/queries'
 import { formsOf } from '../../src/model/types'
-import type { DatabaseModel, QueryDef } from '../../src/model/types'
+import type { DatabaseModel, FormDef, QueryDef } from '../../src/model/types'
 import type { Workspace } from '../../src/workspace/types'
 
 function deepFreeze<T>(o: T): T {
@@ -106,10 +106,16 @@ describe('formSourceProblem', () => {
   })
 })
 
-describe('shared object names', () => {
-  it('forms and reports unique with queries (case-insensitive) - reports side', () => {
-    const w = val(saveForm(ws(), formDef()))
-    expect(saveForm(w, formDef({ name: 'FRMBOOKS' })).ok).toBe(false)
-    expect(reportDef().name).toBe('rptBooks')
+describe('canonical source and damaged data', () => {
+  it('stores the canonical source name when saved with a different case', () => {
+    const a = val(saveForm(ws(), formDef({ source: 'TBLBOOKS' })))
+    expect(formsOf(a.model)[0].source).toBe('tblBooks')
+    const w = val(saveQuery(ws(), q))
+    expect(formsOf(val(saveForm(w, formDef({ source: 'QRYALL' }))).model)[0].source).toBe('qryAll')
+  })
+  it('formSourceProblem never throws on malformed stored forms', () => {
+    const bad = { name: 'x', source: 'tblBooks' } as unknown as FormDef
+    expect(formSourceProblem(ws(), bad)).toBe("The form 'x' is damaged and can't be opened.")
+    expect(formSourceProblem(ws(), null as unknown as FormDef)).toBe("The form 'undefined' is damaged and can't be opened.")
   })
 })

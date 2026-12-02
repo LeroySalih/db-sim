@@ -16,6 +16,11 @@ export function sourceExists(model: DatabaseModel, source: string): boolean {
   return model.tables.some((t) => sameName(t.name, source)) || model.queries.some((q) => sameName(q.name, source))
 }
 
+/** The real name of the table or saved query that `source` names (any case), or undefined. */
+export function canonicalSource(model: DatabaseModel, source: string): string | undefined {
+  return (model.tables.find((t) => sameName(t.name, source)) ?? model.queries.find((q) => sameName(q.name, source)))?.name
+}
+
 /** The field names a table or saved query offers, or null when the source is missing or cannot be compiled. */
 export function sourceFieldNames(model: DatabaseModel, source: string): string[] | null {
   const table = model.tables.find((t) => sameName(t.name, source))
@@ -51,10 +56,12 @@ export function saveForm(ws: Workspace, def: FormDef, replaceName?: string): OpR
   if (replaceName !== undefined && index === -1) return { ok: false, message: `The form '${replaceName}' does not exist.` }
   const problem = checkObjectName(ws, def.name, replaceName)
   if (problem) return { ok: false, message: problem }
-  if (!sourceExists(ws.model, def.source)) return { ok: false, message: missingSourceMessage(def.source) }
+  const source = canonicalSource(ws.model, def.source)
+  if (source === undefined) return { ok: false, message: missingSourceMessage(def.source) }
   const dup = firstDuplicate(allControls(def).map((c) => c.id))
   if (dup !== undefined) return { ok: false, message: `Two controls on this form have the same id '${dup}'.` }
-  const next = index === -1 ? [...forms, def] : forms.map((f, i) => (i === index ? def : f))
+  const saved = source === def.source ? def : { ...def, source }
+  const next = index === -1 ? [...forms, saved] : forms.map((f, i) => (i === index ? saved : f))
   return { ok: true, value: { ...ws, model: { ...ws.model, forms: next } } }
 }
 
@@ -78,6 +85,14 @@ export function deleteForm(ws: Workspace, name: string): OpResult {
  * longer has; otherwise null. Expressions (`=...`) and labels are not checked.
  */
 export function formSourceProblem(ws: Workspace, def: FormDef): string | null {
+  try {
+    return formProblem(ws, def)
+  } catch {
+    return `The form '${String((def as { name?: unknown } | null)?.name)}' is damaged and can't be opened.`
+  }
+}
+
+function formProblem(ws: Workspace, def: FormDef): string | null {
   if (!sourceExists(ws.model, def.source)) return missingSourceMessage(def.source)
   const fields = sourceFieldNames(ws.model, def.source)
   if (fields === null) return null
