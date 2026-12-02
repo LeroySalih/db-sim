@@ -1,12 +1,12 @@
 // Shell commands shared by the ribbon, navigation pane and document tabs.
 import { useApp, APP_TITLE, errorDialog } from '../app/store'
 import {
+  findOpenDoc,
   newQueryDoc,
   newTableDoc,
   queryDoc,
   relationshipsDoc,
   tableDoc,
-  type Doc,
   type DocView,
   type ObjectKind,
 } from '../app/state'
@@ -33,38 +33,59 @@ export function deleteQuestion(kind: ObjectKind, name: string, dependentQueries:
 }
 
 export function useCommands() {
-  const { state, dispatch, run, confirm } = useApp()
+  const { state, getState, dispatch, run, confirm } = useApp()
   const host = useViewHost()
   const runner = useQueryRunner()
 
+  /** Makes `id` the active document. Resolves false when it stays where it is. */
+  const activate = async (id: string): Promise<boolean> => {
+    if (getState().activeId === id) return true
+    dispatch({ type: 'activate', id })
+    return true
+  }
+
   /**
-   * Opens a table or query. Opening a query in Datasheet view runs it first, as Access does: an
-   * error or Cancel on its prompts opens nothing (an open document keeps its view).
+   * Opens a table or query. An open document is brought to the front; if it shows another view,
+   * that view is asked first (`canSwitchView`: e.g. an unsaved table design must be saved first)
+   * and may refuse. Opening a query in Datasheet view runs it first, as Access does: an error or
+   * Cancel on its prompts opens nothing (an open document keeps its view).
    */
   const openObject = async (kind: ObjectKind, name: string, view: DocView) => {
-    if (kind === 'table') {
-      dispatch({ type: 'openDoc', doc: tableDoc(name, view === 'design' ? 'design' : 'datasheet') })
+    const want: DocView = kind === 'table' && view !== 'design' ? 'datasheet' : view
+    const found = findOpenDoc(getState(), kind, name)
+    if (found) {
+      if (!(await activate(found.id))) return
+      const existing = getState().docs.find((d) => d.id === found.id)
+      if (!existing || existing.kind === 'relationships' || existing.view === want) return
+      const canSwitch = host.handlersOf(existing.id).canSwitchView
+      if (canSwitch) {
+        if (await canSwitch(want)) dispatch({ type: 'setView', id: existing.id, view: want })
+        return
+      }
+      if (existing.kind === 'query' && want === 'datasheet') {
+        const q = existing.draft ?? getState().ws.model.queries.find((x) => x.name.toLowerCase() === name.toLowerCase())
+        if (!q) return
+        const r = await runner.start(q)
+        if (r.status !== 'ok') return
+        runner.hand(existing.id, r.outcome)
+      }
+      dispatch({ type: 'setView', id: existing.id, view: want })
       return
     }
-    const doc = queryDoc(name, view)
-    const existing = state.docs.find(
-      (d): d is Extract<Doc, { kind: 'query' }> => d.kind === 'query' && d.name.toLowerCase() === name.toLowerCase(),
-    )
-    if (view !== 'datasheet' || existing?.view === 'datasheet') {
+    if (kind === 'table') {
+      dispatch({ type: 'openDoc', doc: tableDoc(name, want === 'design' ? 'design' : 'datasheet') })
+      return
+    }
+    const doc = queryDoc(name, want)
+    if (want !== 'datasheet') {
       dispatch({ type: 'openDoc', doc })
       return
     }
-    // The active document's own check flushes a half-typed cell before running (Design view).
-    const canSwitch = existing && existing.id === state.activeId ? host.handlersFor(existing.id).canSwitchView : undefined
-    if (existing && canSwitch) {
-      if (await canSwitch('datasheet')) dispatch({ type: 'setView', id: existing.id, view: 'datasheet' })
-      return
-    }
-    const q = existing?.draft ?? state.ws.model.queries.find((x) => x.name.toLowerCase() === name.toLowerCase())
+    const q = getState().ws.model.queries.find((x) => x.name.toLowerCase() === name.toLowerCase())
     if (!q) return
     const r = await runner.start(q)
     if (r.status !== 'ok') return
-    runner.hand(existing?.id ?? doc.id, r.outcome)
+    runner.hand(doc.id, r.outcome)
     dispatch({ type: 'openDoc', doc })
   }
 

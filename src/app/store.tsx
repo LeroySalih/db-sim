@@ -7,6 +7,11 @@ export const APP_TITLE = 'Database Practice'
 
 export interface AppApi {
   state: AppState
+  /**
+   * The state as it is right now, including actions dispatched since this render (for code that
+   * runs after an await and must see, e.g., a draft a view has just flushed).
+   */
+  getState: () => AppState
   dispatch: (action: Action) => void
   /** Runs a workspace operation after every earlier one; commits it, or shows its error. */
   run: (op: Op) => Promise<OpResult>
@@ -35,6 +40,8 @@ export const errorDialog = (message: string): DialogSpec => ({
 export function AppProvider({ initialWorkspace, children }: { initialWorkspace: Workspace; children: ReactNode }) {
   const [state, rawDispatch] = useReducer(reducer, initialWorkspace, initialState)
   const wsRef = useRef(state.ws)
+  // The reducer is pure, so applying each action here too keeps an always-current copy.
+  const stateRef = useRef(state)
   const dialogRef = useRef<DialogSpec | null>(null)
   // Dialogs asked for while another is showing wait their turn.
   const pending = useRef<{ spec: DialogSpec; resolve: (v: string) => void }[]>([])
@@ -43,8 +50,10 @@ export function AppProvider({ initialWorkspace, children }: { initialWorkspace: 
     if (action.type === 'setWorkspace') wsRef.current = action.ws
     if (action.type === 'showDialog') dialogRef.current = action.dialog
     if (action.type === 'closeDialog') dialogRef.current = null
+    stateRef.current = reducer(stateRef.current, action)
     rawDispatch(action)
   }, [])
+  const getState = useCallback(() => stateRef.current, [])
 
   const confirm = useCallback(
     (spec: DialogSpec) =>
@@ -78,6 +87,9 @@ export function AppProvider({ initialWorkspace, children }: { initialWorkspace: 
     [dispatch, confirm],
   )
 
-  const api = useMemo(() => ({ state, dispatch, run, confirm, answerDialog }), [state, dispatch, run, confirm, answerDialog])
+  const api = useMemo(
+    () => ({ state, getState, dispatch, run, confirm, answerDialog }),
+    [state, getState, dispatch, run, confirm, answerDialog],
+  )
   return <AppContext.Provider value={api}>{children}</AppContext.Provider>
 }

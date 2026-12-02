@@ -6,7 +6,15 @@ import type { OpResult, Workspace } from '../workspace/types'
 export type DocView = 'design' | 'datasheet' | 'sql'
 
 export type Doc =
-  | { id: string; kind: 'table'; name: string; view: 'design' | 'datasheet'; draft?: Table }
+  | {
+      id: string
+      kind: 'table'
+      name: string
+      view: 'design' | 'datasheet'
+      draft?: Table
+      /** With a draft of a saved table: old field name → new name, so renames survive a remount. */
+      renames?: Record<string, string>
+    }
   | { id: string; kind: 'query'; name: string; view: DocView; draft?: QueryDef }
   | { id: string; kind: 'relationships' }
 
@@ -53,7 +61,7 @@ export type Action =
    * (used when a new object is saved for the first time: clear the draft and give the saved name;
    * the document keeps its id).
    */
-  | { type: 'setDraft'; id: string; draft: Table | QueryDef | undefined; name?: string }
+  | { type: 'setDraft'; id: string; draft: Table | QueryDef | undefined; name?: string; renames?: Record<string, string> }
   | { type: 'showDialog'; dialog: DialogSpec }
   | { type: 'closeDialog' }
   | { type: 'renameDoc'; kind: ObjectKind; oldName: string; newName: string }
@@ -75,6 +83,10 @@ export const relationshipsDoc = (): Doc => ({ id: 'relationships', kind: 'relati
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** The open document for a saved object (or the Relationships window), if any. */
+export function findOpenDoc(state: AppState, kind: ObjectKind, name: string): Exclude<Doc, { kind: 'relationships' }> | undefined {
+  return findDoc(state.docs, kind, name) as Exclude<Doc, { kind: 'relationships' }> | undefined
+}
+
 function findDoc(docs: Doc[], kind: Doc['kind'], name?: string): Doc | undefined {
   return docs.find((d) => d.kind === kind && (d.kind === 'relationships' || (name !== undefined && sameName(d.name, name))))
 }
@@ -169,7 +181,12 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         docs: state.docs.map((d): Doc => {
           if (d.id !== action.id || d.kind === 'relationships') return d
-          return { ...d, draft: action.draft, ...(action.name !== undefined ? { name: action.name } : {}) } as Doc
+          const next = { ...d, draft: action.draft, ...(action.name !== undefined ? { name: action.name } : {}) } as Doc
+          if (next.kind === 'table') {
+            if (action.draft !== undefined && action.renames && Object.keys(action.renames).length > 0) next.renames = action.renames
+            else delete next.renames
+          }
+          return next
         }),
       }
     case 'showDialog':

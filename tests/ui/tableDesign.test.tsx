@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 // Table Design view (Task 9): field list, data types, primary keys, insert/delete rows and the
 // Access save prompts (Save As, no primary key, data-loss warnings, save before Datasheet view).
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../../src/App'
-import { useApp } from '../../src/app/store'
+import { useApp, type AppApi } from '../../src/app/store'
 import type { DatabaseModel, Dataset, Field, Table } from '../../src/model/types'
 import { starterLibrary } from '../../src/starter/library'
 import { TableDesign } from '../../src/ui/design/TableDesign'
@@ -14,8 +14,12 @@ import { DUPLICATE_KEY_MESSAGE } from '../../src/workspace/design'
 import { newWorkspace } from '../../src/workspace/workspace'
 
 // A probe in the Relationships slot shows the stored model and data, so tests can check what was saved.
+// It also keeps the app API so a test can dispatch actions the UI no longer offers (e.g. a remount).
+let appApi: AppApi
 function Probe() {
-  const { state } = useApp()
+  const api = useApp()
+  appApi = api
+  const { state } = api
   return <pre data-testid="probe">{JSON.stringify({ model: state.ws.model, data: state.ws.data })}</pre>
 }
 let restore: (() => void)[] = []
@@ -541,5 +545,55 @@ describe('table design', () => {
     // the Save As dialog would render inside the hidden panel, so look for it with hidden: true
     expect(screen.queryByRole('dialog', { hidden: true })).toBeNull()
     expect(screen.getByTestId('probe').textContent).toBe(before)
+  })
+
+  describe('C1: a design is never lost through the navigation pane or a remount', () => {
+    it('nav Open on a dirty design asks the save-first question, and No stays in Design view', async () => {
+      const user = setup()
+      await openDesign(user, 'tblBooks')
+      await typeName(user, 1, 'BookTitle')
+      const item = within(screen.getByRole('list', { name: 'Tables' })).getByText('tblBooks').closest('li') as HTMLElement
+      await user.dblClick(item)
+      const q = await dialog()
+      expect(q).toHaveTextContent('You must save the table first. Do you want to save it now?')
+      await answer(user, 'No')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(screen.getByRole('tab', { name: 'tblBooks' })).toHaveAttribute('aria-selected', 'true')
+      expect(document.querySelector('[data-doc-view="design"]')).not.toBeNull()
+      expect(nameInput(1)).toHaveValue('BookTitle')
+      expect(savedTable('tblBooks')?.fields[1].name).toBe('Title')
+    })
+
+    it('a rename survives a remount of the view, and saving keeps the data', async () => {
+      const user = setup()
+      await openDesign(user, 'tblBooks')
+      await typeName(user, 1, 'BookTitle')
+      const titles = saved().data.tblBooks.map((r) => r.Title)
+      const docId = appApi.state.docs.find((d) => d.kind === 'table' && d.name === 'tblBooks')!.id
+      act(() => appApi.dispatch({ type: 'setView', id: docId, view: 'datasheet' }))
+      act(() => appApi.dispatch({ type: 'setView', id: docId, view: 'design' }))
+      expect(nameInput(1)).toHaveValue('BookTitle')
+      await save(user)
+      await waitFor(() => expect(savedTable('tblBooks')?.fields[1].name).toBe('BookTitle'))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(saved().data.tblBooks.map((r) => r.BookTitle)).toEqual(titles)
+    })
+
+    it('a field deleted in an earlier Design session still warns before its data goes', async () => {
+      const user = setup()
+      await openDesign(user, 'tblBooks')
+      await user.click(selector(3)) // Genre
+      await user.click(ribbonButton('Delete Rows'))
+      await answer(user, 'Yes')
+      await waitFor(() => expect(fieldNames()).not.toContain('Genre'))
+      const docId = appApi.state.docs.find((d) => d.kind === 'table' && d.name === 'tblBooks')!.id
+      act(() => appApi.dispatch({ type: 'setView', id: docId, view: 'datasheet' }))
+      act(() => appApi.dispatch({ type: 'setView', id: docId, view: 'design' }))
+      await save(user)
+      const warning = await dialog()
+      expect(warning).toHaveTextContent("You are about to permanently delete the field 'Genre'")
+      await answer(user, 'No')
+      expect(savedTable('tblBooks')?.fields.map((f) => f.name)).toContain('Genre')
+    })
   })
 })

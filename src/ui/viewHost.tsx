@@ -51,6 +51,12 @@ interface ViewHostApi {
   ribbonFor: (docId: string | null) => RibbonGroup[]
   /** The handlers published by `docId`'s view, or none when it is not the active document. */
   handlersFor: (docId: string) => DocHandlers
+  /**
+   * The handlers published by `docId`'s view whether or not it is active. Shell-internal: only for
+   * a user-initiated shell command aimed at that document (e.g. the navigation pane changing the
+   * view of an open document, or closing a tab). Views and ribbon commands use `handlersFor`.
+   */
+  handlersOf: (docId: string) => DocHandlers
   /** Runs a published command of the active document by id, using the latest closure. */
   invoke: (docId: string, groupId: string, commandId: string) => void
   activeId: string | null
@@ -97,6 +103,7 @@ export function ViewHostProvider({ activeId, children }: { activeId: string | nu
     [activeId],
   )
   const handlersFor = useCallback((docId: string) => live(docId)?.handlers ?? {}, [])
+  const handlersOf = useCallback((docId: string) => entries.current.get(docId)?.handlers ?? {}, [])
   const invoke = useCallback((docId: string, groupId: string, commandId: string) => {
     const cmd = live(docId)
       ?.ribbon.find((g) => g.id === groupId)
@@ -105,8 +112,8 @@ export function ViewHostProvider({ activeId, children }: { activeId: string | nu
   }, [])
 
   const api = useMemo(
-    () => ({ publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, invoke, activeId, version }),
-    [publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, invoke, activeId, version],
+    () => ({ publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, handlersOf, invoke, activeId, version }),
+    [publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, handlersOf, invoke, activeId, version],
   )
   return <ViewHostContext.Provider value={api}>{children}</ViewHostContext.Provider>
 }

@@ -36,7 +36,7 @@ const FORBIDDEN_FIELD_MESSAGE =
   'A field name cannot contain a period (.), exclamation mark (!), square brackets ([ ]) or a grave accent (`).'
 const DATA_LOSS_START = 'Some data may be lost.'
 const DATA_LOSS_END = 'Do you want to continue anyway?'
-/** planDesign's warning for a deleted field: already confirmed when the row was deleted. */
+/** planDesign's warning for a deleted field (not repeated when confirmed as the row was deleted). */
 const DELETED_FIELD_WARNING = 'You are about to permanently delete the field'
 
 const FORBIDDEN = /[.![\]`]/
@@ -102,9 +102,20 @@ const newUid = () => `f${++uidSeq}`
 const blankRow = (): DesignRow => ({ uid: newUid(), field: { name: '', type: 'ShortText' } })
 const named = (r: DesignRow | undefined): r is DesignRow => r !== undefined && r.field.name !== ''
 
-function fromTable(table: Table, saved: Table | undefined): Design {
+/**
+ * Rows for `table`. A row's `orig` (its saved field) comes from `renames` (old → new, kept with the
+ * document's draft so renames survive a remount), else from a saved field of the same name that
+ * was not renamed away.
+ */
+function fromTable(table: Table, saved: Table | undefined, renames: Record<string, string> = {}): Design {
   const savedNames = new Set(saved?.fields.map((f) => f.name) ?? [])
-  const rows = table.fields.map((f) => ({ uid: newUid(), field: f, orig: savedNames.has(f.name) ? f.name : undefined }))
+  const renamedFrom = new Map(Object.entries(renames).map(([o, n]) => [n, o]))
+  const origOf = (name: string): string | undefined => {
+    const from = renamedFrom.get(name)
+    if (from !== undefined) return savedNames.has(from) ? from : undefined
+    return savedNames.has(name) && !(name in renames) ? name : undefined
+  }
+  const rows = table.fields.map((f) => ({ uid: newUid(), field: f, orig: origOf(f.name) }))
   return { rows, key: rows.filter((r) => table.primaryKey.includes(r.field.name)).map((r) => r.uid) }
 }
 
@@ -151,11 +162,12 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
   const isActive = useIsActiveDoc(doc.id)
   const name = doc.kind === 'relationships' ? '' : doc.name
   const draft = doc.kind === 'table' ? doc.draft : undefined
+  const draftRenames = doc.kind === 'table' ? doc.renames : undefined
   const savedTable = state.ws.model.tables.find((t) => t.name === name)
 
   // `ui` is what renders; `uiRef` is the same state for code that runs after an await.
   const [ui, setUi] = useState<Ui>(() => ({
-    design: draft ? fromTable(draft, savedTable) : savedTable ? fromTable(savedTable, savedTable) : { rows: [], key: [] },
+    design: draft ? fromTable(draft, savedTable, draftRenames) : savedTable ? fromTable(savedTable, savedTable) : { rows: [], key: [] },
     selection: [],
     anchor: null,
     current: 0,
@@ -170,6 +182,8 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
   const isNew = useRef(draft !== undefined && savedTable === undefined)
   const dirty = useRef(draft !== undefined)
   const saving = useRef(false)
+  /** Saved fields whose deletion was confirmed in this Design session (their warning is not repeated). */
+  const confirmedDeletes = useRef(new Set<string>())
   const latest = useRef({ ws: state.ws, name })
   useLayoutEffect(() => {
     latest.current = { ws: state.ws, name }
@@ -196,12 +210,13 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
   const changeDesign = (design: Design, extra: Partial<Ui> = {}) => {
     set({ design, ...extra })
     dirty.current = true
-    dispatch({ type: 'setDraft', id: doc.id, draft: toTable(latest.current.name, design) })
+    dispatch({ type: 'setDraft', id: doc.id, draft: toTable(latest.current.name, design), renames: renamesOf(design) })
   }
 
   const markSaved = (table: Table) => {
     isNew.current = false
     dirty.current = false
+    confirmedDeletes.current.clear()
     set({ design: fromTable(table, table), selection: [], anchor: null, editing: null })
   }
 
@@ -335,6 +350,7 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
     if (!isNew.current && records > 0 && doomed.some((r) => r.orig !== undefined)) {
       const answer = await confirm({ title: APP_TITLE, message: DELETE_FIELDS_QUESTION, buttons: YES_NO, kind: 'warning' })
       if (answer !== 'yes') return
+      for (const r of doomed) if (r.orig !== undefined) confirmedDeletes.current.add(r.orig)
     }
     const ids = new Set(doomed.map((r) => r.uid))
     const d = uiRef.current.design
@@ -396,7 +412,9 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
       await confirm(errorDialog(plan.blockers.join('\n\n')))
       return false
     }
-    const warnings = plan.warnings.filter((w) => !w.startsWith(DELETED_FIELD_WARNING))
+    // Only a deletion the user confirmed in this Design session is not asked about again.
+    const confirmed = [...confirmedDeletes.current].map((n) => `${DELETED_FIELD_WARNING} '${n}'`)
+    const warnings = plan.warnings.filter((w) => !confirmed.some((c) => w.startsWith(c)))
     if (warnings.length > 0) {
       const answer = await confirm({ title: APP_TITLE, message: dataLossMessage(warnings), buttons: YES_NO, kind: 'warning' })
       if (answer !== 'yes') return false
