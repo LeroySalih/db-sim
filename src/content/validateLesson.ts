@@ -64,6 +64,8 @@ const MSG = {
     `${label}: ${what} picks records by their ID numbers (${fragment}), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead, e.g. Genre = 'Sci-Fi'.`,
   exampleKeyLiteral: (label: string, fragment: string) =>
     `${label}: the model answer's query picks records by their ID numbers (${fragment}), but the hidden data has different IDs, so it only works for the visible rows.`,
+  exampleKeyProblem: (label: string, fragment: string) =>
+    `${label}: The model answer's query picks records by ID numbers (${fragment}); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead.`,
   mayBeCreated: (label: string, name: string, check: 'query' | 'report') =>
     `${label}: if this lesson's exercise creates "${name}", note that ${check} checks only see the start database (see describe_check_kinds); otherwise check the spelling.`,
   noRows: (label: string, what: string, dataset: string) => `${label}: ${what} gives no rows on the ${dataset} data; the first column of the first row is the expected total.`,
@@ -202,45 +204,120 @@ export function lintReferenceSql(sql: string): string[] {
 }
 
 const NUM = '[-+]?\\d+(?:\\.\\d+)?'
+/** A literal number, also as a quoted string ('5'), which SQLite turns into a number when compared. */
+const VAL = `(?:${NUM}|'\\s*${NUM}\\s*')`
+
+/** End of a quoted run starting at `i` (quote character `q`, doubled to escape); exclusive. */
+function quotedEnd(s: string, i: number, q: string): number {
+  let j = i + 1
+  while (j < s.length) {
+    if (s[j] === q && s[j + 1] === q) j += 2
+    else if (s[j] === q) return j + 1
+    else j++
+  }
+  return s.length
+}
 
 /**
- * The first place the SQL picks records by literal ID numbers: one of `keys` (primary-key or AutoNumber
- * field names, optionally table-qualified) compared with a number, IN a list of numbers or BETWEEN two
- * numbers, either way round. Strings, comments, parameters, subqueries and joins on other fields are not
- * flagged. Returns the text as written, or undefined.
+ * Two same-length copies for finding key columns: `code` (comments blanked) and `text`, where quoted
+ * identifiers ([x], `x`, and "x" used as a name) become the bare name between spaces, a '…' string
+ * holding only a number is kept, and every other string is blanked.
  */
-export function findKeyLiteral(sql: string, keys: string[]): string | undefined {
-  if (keys.length === 0) return undefined
-  const { code, blank } = scanSql(sql)
-  const key = `(?:\\w+\\.)?(?:${keys.map(escapeRe).join('|')})\\b`
-  const op = '(?:==|=|<>|!=|<=|>=|<|>)'
-  const patterns = [
-    `(?<![\\w.])${key}\\s*(?:(?:not\\s+)?in\\s*\\(\\s*${NUM}\\s*(?:,\\s*${NUM}\\s*)*\\)|between\\s+${NUM}\\s+and\\s+${NUM}|${op}\\s*${NUM}(?![\\w.]))`,
-    `(?<![\\w.])${NUM}\\s*${op}\\s*${key}`,
-  ]
-  let best: RegExpExecArray | null = null
-  for (const p of patterns) {
-    const m = new RegExp(p, 'i').exec(blank)
-    if (m && (!best || m.index < best.index)) best = m
+function keyScan(sql: string): { code: string; text: string } {
+  const { code } = scanSql(sql)
+  let text = ''
+  let i = 0
+  while (i < code.length) {
+    const ch = code[i]
+    if (ch === "'" || ch === '"') {
+      const end = quotedEnd(code, i, ch)
+      const lit = code.slice(i, end)
+      const inner = ' ' + lit.slice(1, lit.length >= 2 ? -1 : undefined) + (lit.length >= 2 ? ' ' : '')
+      const blanked = ch + ' '.repeat(Math.max(0, lit.length - 2)) + (lit.length >= 2 ? ch : '')
+      if (ch === "'") text += /^'\s*[-+]?\d+(?:\.\d+)?\s*'$/.test(lit) ? lit : blanked
+      else {
+        // SQLite reads "x" as a name where a name fits, else as text: best effort, a name next to a dot,
+        // or followed by a comparison, IN, BETWEEN or IS.
+        const ident = /\.\s*$/.test(code.slice(0, i)) || /^\s*(?:\.|==|=|<>|!=|<=|>=|<|>|(?:not\s+)?in\b|between\b|is\b)/i.test(code.slice(end))
+        text += ident ? inner : blanked
+      }
+      i = end
+    } else if (ch === '[' || ch === '`') {
+      const close = code.indexOf(ch === '[' ? ']' : '`', i + 1)
+      if (close < 0) { text += ch; i++; continue }
+      text += ' ' + code.slice(i + 1, close) + ' '
+      i = close + 1
+    } else {
+      text += ch
+      i++
+    }
   }
-  return best ? code.slice(best.index, best.index + best[0].length) : undefined
+  return { code, text }
+}
+
+/**
+ * Every place the SQL picks records by literal ID numbers: one of `keys` (primary-key or AutoNumber field
+ * names; bare, [bracketed], `backticked` or "quoted", optionally table-qualified) compared with a number
+ * or a number in quotes (=, <>, <, >, IS …, also arithmetic such as 2 + 3), IN a list holding a number, or
+ * BETWEEN numbers, either way round. Other strings, comments, parameters, subqueries, functions of the
+ * key (ABS(BookID)) and joins on fields are not flagged. Returns the fragments as written.
+ */
+export function findKeyLiterals(sql: string, keys: string[]): string[] {
+  if (keys.length === 0) return []
+  const { code, text } = keyScan(sql)
+  const key = `(?:\\w+\\s*\\.\\s*)?(?:${keys.map(escapeRe).join('|')})\\b`
+  const op = '(?:==|=|<>|!=|<=|>=|<|>|\\bis(?:\\s+not)?\\b)'
+  const expr = `${VAL}(?:\\s*[-+*/%]\\s*${VAL})*(?![\\w.'])`
+  const item = `(?:${VAL}|\\?\\d*|[:@$]\\w+)`
+  const patterns = [
+    `(?<![\\w.])${key}\\s*(?:(?:not\\s+)?in\\s*\\(\\s*${item}\\s*(?:,\\s*${item}\\s*)*\\)|between\\s+${expr}\\s+and\\s+${expr}|${op}\\s*${expr})`,
+    `(?<![\\w.'])${VAL}\\s*${op}\\s*${key}`,
+  ]
+  const spans: [number, number][] = []
+  for (const p of patterns) {
+    for (const m of text.matchAll(new RegExp(p, 'gi'))) {
+      // An IN list of parameters only (IN (?, :b)) has no literal.
+      if (/\bin\s*\(/i.test(m[0]) && !/[(,]\s*'?\s*[-+]?\d/.test(m[0].slice(m[0].search(/\(/)))) continue
+      let a = m.index
+      let b = m.index + m[0].length
+      if ('["`'.includes(code[a - 1] ?? '')) a--
+      if (']"`'.includes(code[b] ?? '')) b++
+      spans.push([a, b])
+    }
+  }
+  spans.sort((x, y) => x[0] - y[0])
+  const out: string[] = []
+  let last = -1
+  for (const [a, b] of spans) {
+    if (a < last) continue
+    out.push(code.slice(a, b).trim())
+    last = b
+  }
+  return out
+}
+
+/** All key-literal fragments joined with ", ", or undefined when there are none (see findKeyLiterals). */
+export function findKeyLiteral(sql: string, keys: string[]): string | undefined {
+  const found = findKeyLiterals(sql, keys)
+  return found.length ? found.join(', ') : undefined
 }
 
 /** Primary-key and AutoNumber field names of a model (where ID numbers live). */
 const keyNames = (model: DatabaseModel) =>
   [...new Set(model.tables.flatMap((t) => [...t.primaryKey, ...t.fields.filter((f) => f.type === 'AutoNumber').map((f) => f.name)]))]
 
-/** The first criterion of the model answer's query that picks records by literal ID numbers, as "Field: criterion". */
+/** The criteria of the model answer's query that pick records by literal ID numbers, as "Field: criterion". */
 function exampleKeyLiteral(c: QueryCheck, example: { model: DatabaseModel }): string | undefined {
   const keys = keyNames(c.referenceModel).map(lower)
   const q = example.model.queries.find((x) => lower(x.name) === lower(c.query))
+  const literal = new RegExp(`^\\s*(?:(?:not\\s+)?in\\s*\\(\\s*["']?${NUM}|between\\s+["']?${NUM}|(?:=|<>|<=|>=|<|>)?\\s*["']?${NUM}["']?\\s*$)`, 'i')
+  const hits: string[] = []
   for (const col of q?.columns ?? []) {
-    const name = col.field.split('.').pop()!.replace(/^\[|\]$/g, '')
+    const name = col.field.split('.').pop()!.trim().replace(/^\[|\]$/g, '')
     if (!keys.includes(lower(name))) continue
-    const hit = col.criteria.find((cr) => new RegExp(`^\\s*(?:(?:not\\s+)?in\\s*\\(\\s*${NUM}|between\\s+${NUM}|(?:=|<>|<=|>=|<|>)?\\s*${NUM}\\s*$)`, 'i').test(cr))
-    if (hit !== undefined) return `${name}: ${hit.trim()}`
+    for (const cr of col.criteria) if (literal.test(cr)) hits.push(`${name}: ${cr.trim()}`)
   }
-  return undefined
+  return hits.length ? hits.join(', ') : undefined
 }
 
 // ----- reference SQL on the scenario's data -----
@@ -502,7 +579,13 @@ export async function checkLesson(input: Lesson, opts: CheckLessonOptions = {}):
     for (const c of task.checks) {
       if (c.kind !== 'query' || (c as QueryCheckOptIns).allowKeyLiterals) continue
       const ids = exampleKeyLiteral(c, example)
-      if (ids !== undefined) warnings.push(MSG.exampleKeyLiteral(labelOf(c.id), ids))
+      if (ids === undefined) continue
+      // With a clean reference, the model answer's key list is the only thing that makes this pass.
+      if (findKeyLiteral(c.referenceSql, keyNames(c.referenceModel)) !== undefined) warnings.push(MSG.exampleKeyLiteral(labelOf(c.id), ids))
+      else {
+        problems.push(MSG.exampleKeyProblem(labelOf(c.id), ids))
+        quiet.add(c.id)
+      }
     }
     const results = await runChecks(task.checks, structuredClone({ model: example.model, data: example.data }))
     const withExample = criteria.map((c) => {

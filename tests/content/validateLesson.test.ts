@@ -45,6 +45,7 @@ const withExample = (lesson: Obj, example: Snapshot) => ({ ...lesson, exercise: 
 
 const t = (tasks: TaskDef[], id: string) => tasks.find((x) => x.id === id)!
 const keyProblem = (fragment: string, criterion = 'right-books') => `Criterion "${criterion}", check 1: The reference query picks records by their ID numbers (${fragment}), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead, e.g. Genre = 'Sci-Fi'.`
+const EXAMPLE_KEYS = (fragment: string) => `Criterion "right-books", check 1: The model answer's query picks records by ID numbers (${fragment}); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead.`
 const HARD_CODED = 'Criterion "right-books": the model answer and the reference agree on the visible data but not on the hidden data, so one of them only works for the visible rows (a hard-coded list of IDs or a typed-in total).'
 
 describe('checkLesson: three built-in tasks rewritten as lessons', () => {
@@ -145,8 +146,15 @@ describe('checkLesson problems', () => {
     expect(report.ok).toBe(false)
     expect(report.problems).toEqual([keyProblem('BookID BETWEEN 5 AND 8')])
   })
-  it('a hard-coded model answer is reported the same way', async () => {
+  it('a hard-coded model answer (reference fine) is a problem about the model answer', async () => {
     const l: Obj = queryLesson()
+    const hardCoded = fixturesC.t10.wrong.find((w) => w.misconception === 'works-only-on-visible-data')!
+    const report = await checkLesson(withExample(l, withQueries(l, hardCoded.queries)) as never)
+    expect(report.problems).toEqual([EXAMPLE_KEYS('BookID: Between 5 And 8')])
+    expect(report.warnings).toEqual([])
+  })
+  it('HARD_CODED wording is still used for a hard-coded failure when allowKeyLiterals is set', async () => {
+    const l: Obj = queryWithSql("SELECT Title, Author, Price FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE", { allowKeyLiterals: true })
     const hardCoded = fixturesC.t10.wrong.find((w) => w.misconception === 'works-only-on-visible-data')!
     const report = await checkLesson(withExample(l, withQueries(l, hardCoded.queries)) as never)
     expect(report.problems).toEqual([HARD_CODED])
@@ -484,5 +492,63 @@ describe('re-review minors', () => {
     const l: Obj = ruleLesson()
     l.exercise.start = { scenario: 'library', relationships: false, tables: ['tblBooks'], withoutKeys: ['tblLoans'] }
     expect(compileLesson(l as never).warnings).toEqual([{ path: 'exercise.start.withoutKeys[0]', message: 'withoutKeys names "tblLoans", which is not in the start\'s tables list, so it has no effect.' }])
+  })
+})
+
+// ----- fix round 3 (Task 2 re-review round 2) -----
+
+describe('findKeyLiteral: quoted names and other spellings (round 3)', () => {
+  const KEYS = ['BookID', 'MemberID', 'LoanID']
+  it.each([
+    ['SELECT Title FROM tblBooks WHERE [BookID] IN (5,6,7,8)', '[BookID] IN (5,6,7,8)'],
+    ['SELECT Title FROM tblBooks WHERE "BookID" IN (5,6,7,8)', '"BookID" IN (5,6,7,8)'],
+    ['SELECT Title FROM tblBooks WHERE tblBooks.[BookID] IN (5,6,7,8)', 'tblBooks.[BookID] IN (5,6,7,8)'],
+    ['SELECT Title FROM tblBooks WHERE `BookID` IN (5,6,7,8)', '`BookID` IN (5,6,7,8)'],
+    ['SELECT Title FROM tblBooks WHERE "tblBooks"."BookID" = 5', '"tblBooks"."BookID" = 5'],
+    ['SELECT Title FROM tblBooks WHERE [tblBooks].[BookID] BETWEEN 5 AND 8', '[tblBooks].[BookID] BETWEEN 5 AND 8'],
+    ['SELECT Title FROM tblBooks WHERE BookID IS 5', 'BookID IS 5'],
+    ["SELECT Title FROM tblBooks WHERE BookID = '5'", "BookID = '5'"],
+    ["SELECT Title FROM tblBooks WHERE BookID IN ('5','6')", "BookID IN ('5','6')"],
+    ['SELECT Title FROM tblBooks WHERE BookID IN (?, 5)', 'BookID IN (?, 5)'],
+    ['SELECT Title FROM tblBooks WHERE BookID = 2 + 3', 'BookID = 2 + 3'],
+    ['SELECT Title FROM tblBooks WHERE BookID = 5 OR BookID = 6', 'BookID = 5, BookID = 6'],
+    ['SELECT Title FROM tblBooks WHERE 5 = [BookID]', '5 = [BookID]'],
+  ])('flags %s', (sql, fragment) => expect(findKeyLiteral(sql, KEYS)).toBe(fragment))
+  it.each([
+    'SELECT Title FROM tblBooks WHERE BookID IN (SELECT BookID FROM tblLoans)',
+    'SELECT Title FROM tblBooks WHERE BookID = (SELECT MIN(BookID) FROM tblLoans)',
+    'SELECT Title FROM tblBooks LIMIT 5 OFFSET 10',
+    'SELECT Genre FROM tblBooks GROUP BY Genre HAVING COUNT(DISTINCT BookID) = 5',
+    "SELECT Title FROM tblBooks WHERE Title = 'BookID = 5'",
+    "SELECT Title FROM tblBooks WHERE Title = '[BookID] IN (5,6)'",
+    'SELECT Title FROM tblBooks WHERE OldBookID = 5 OR BookIDX = 5 OR ISBN = 5',
+    'SELECT Title FROM tblBooks WHERE BookID = ? OR BookID = :a OR BookID IN (?, :b)',
+    'SELECT FirstName FROM tblMembers WHERE Year = 7',
+    'SELECT Title FROM tblBooks WHERE ABS(BookID) = 5',
+    'SELECT Title FROM tblBooks WHERE Title = "BookID" AND Price > 1',
+    'SELECT Title FROM tblBooks WHERE BookID IS NULL',
+    'SELECT Title FROM tblBooks WHERE [Price] > 10 AND "Genre" = \'Sci-Fi\'',
+  ])('does not flag %s', (sql) => expect(findKeyLiteral(sql, KEYS)).toBeUndefined())
+  it('still flags none of the existing tasks\' reference SQL', () => {
+    const found = taskSet.tasks.flatMap((task) => task.checks.flatMap((c) =>
+      c.kind === 'query' ? [c.referenceSql] : c.kind === 'report' && c.result ? c.result.totals.map((x) => x.referenceSql) : []))
+      .map((sql) => [sql, findKeyLiteral(sql, KEYS)]).filter(([, f]) => f !== undefined)
+    expect(found).toEqual([])
+  })
+})
+
+describe('checkLesson: quoted key spellings are refused (round 3)', () => {
+  it.each([
+    ['[BookID] IN (5,6,7,8)'],
+    ['"BookID" IN (5,6,7,8)'],
+    ['tblBooks.[BookID] IN (5,6,7,8)'],
+    ['`BookID` IN (5,6,7,8)'],
+    ['BookID IS 5'],
+    ["BookID = '5'"],
+  ])('%s', async (where) => {
+    const l = queryWithSql(`SELECT Title, Author, Price FROM tblBooks WHERE ${where}`)
+    const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
+    expect(report.problems).toEqual([keyProblem(where)])
+    expect(report.ok).toBe(false)
   })
 })
