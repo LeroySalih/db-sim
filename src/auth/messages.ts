@@ -3,7 +3,9 @@ export const SIGN_IN_LABEL = 'Sign in with DINO'
 export const SIGN_OUT_LABEL = 'Sign out'
 export const SIGNING_IN = 'Signing you in…'
 export const SIGNED_IN = 'Signed in'
-export const NO_CLASS = 'no class'
+/** "Signed in as Leroy Salih · 10A, 10B"; without a name "Signed in · 10A"; with neither just "Signed in". */
+export const signedInLabel = (name: string | null, classes: string[]) =>
+  `${name ? `${SIGNED_IN} as ${name}` : SIGNED_IN}${classes.length ? ` · ${classes.join(', ')}` : ''}`
 export const CLASSES_BUTTON = 'My classes'
 export const CLASSES_HEADING = 'Your classes'
 export const CLASSES_LOADING = 'Loading your classes…'

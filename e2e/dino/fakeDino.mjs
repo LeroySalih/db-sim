@@ -10,7 +10,7 @@ const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 20
 const jwk = { ...publicKey.export({ format: 'jwk' }), use: 'sig', alg: 'RS256', kid: 'e2e' }
 const b64u = (b) => Buffer.from(b).toString('base64url')
 
-let who = { sub: 'pupil-1', roles: ['pupil'], groups: ['10A'], pupils: [] }
+let who = { sub: "pupil-1", roles: ["pupil"], groups: ["10A"], pupils: [], name: "Pupil One" }
 const codes = new Map() // code -> { challenge, who }
 const refresh = new Map() // token -> who
 const log = []
@@ -20,7 +20,7 @@ function jwt(w) {
   const head = b64u(JSON.stringify({ alg: 'RS256', typ: 'at+jwt', kid: 'e2e' }))
   const body = b64u(JSON.stringify({
     token_use: 'user', iss: ORIGIN, sub: w.sub, aud: 'db-sim', iat, nbf: iat, exp: iat + 900, jti: randomBytes(8).toString('hex'),
-    sid: 'sid-' + w.sub, client_id: 'db-sim', scope: 'groups', roles: w.roles, groups: w.groups.map((id) => ({ id })),
+    sid: 'sid-' + w.sub, client_id: 'db-sim', scope: 'profile groups', roles: w.roles, groups: w.groups.map((id) => ({ id })),
   }))
   const sig = createSign('RSA-SHA256').update(`${head}.${body}`).sign(privateKey)
   return `${head}.${body}.${b64u(sig)}`
@@ -62,7 +62,13 @@ createServer(async (req, res) => {
     } else return send(res, 400, { error: 'unsupported_grant_type' })
     const rt = randomBytes(24).toString('hex')
     refresh.set(rt, w)
-    return send(res, 200, { access_token: jwt(w), token_type: 'Bearer', expires_in: 900, refresh_token: rt, scope: 'groups' })
+    return send(res, 200, { access_token: jwt(w), token_type: 'Bearer', expires_in: 900, refresh_token: rt, scope: 'profile groups' })
+  }
+  if (url.pathname === '/oauth/userinfo') {
+    const bearer = req.headers.authorization ?? ''
+    if (!bearer.startsWith('Bearer ')) return send(res, 401, { error: 'invalid_token' })
+    const claims = JSON.parse(Buffer.from(bearer.split('.')[1], 'base64url').toString())
+    return send(res, 200, { sub: claims.sub, roles: claims.roles, name: who.name ?? 'Test Person', email: 'secret@school.test' })
   }
   if (url.pathname === '/oauth/jwks') return send(res, 200, { keys: [jwk] })
   if (url.pathname === '/oauth/revoke' && req.method === 'POST') {

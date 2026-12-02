@@ -46,9 +46,24 @@ describe('AccountControl', () => {
     const f = fake({ ...OFF, status: 'signedIn', user: user(['pupil'], ['10A']) })
     render(<DinoProvider auth={f.auth}><AccountControl /></DinoProvider>)
     expect(screen.getByText('Signed in · 10A')).toBeInTheDocument()
+    expect(screen.queryByText(/pupil/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'My classes' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(f.signOut).toHaveBeenCalled()
+  })
+  it('shows the person, then classes only if there are any, and never the role as the label', () => {
+    const a = fake({ ...OFF, status: 'signedIn', user: user(['admin']), name: 'Leroy Salih', groupsStatus: 'ready' })
+    const { unmount } = render(<DinoProvider auth={a.auth}><AccountControl /></DinoProvider>)
+    const who = screen.getByText('Signed in as Leroy Salih')
+    expect(who).toHaveAttribute('title', 'admin')
+    expect(who.textContent).not.toMatch(/admin/)
+    unmount()
+    render(<DinoProvider auth={fake({ ...OFF, status: 'signedIn', user: user(['pupil'], ['10A', '10B']), name: 'Ann' }).auth}><AccountControl /></DinoProvider>)
+    expect(screen.getByText('Signed in as Ann · 10A, 10B')).toBeInTheDocument()
+  })
+  it('a name is plain text, not markup', () => {
+    render(<DinoProvider auth={fake({ ...OFF, status: 'signedIn', user: user(['pupil']), name: '<img src=x onerror=alert(1)>' }).auth}><AccountControl /></DinoProvider>)
+    expect(document.querySelector('img')).toBeNull()
   })
   it('a teacher gets a classes panel with pupil counts', () => {
     const groups = [{ id: '10A', name: '10A', subject: 'ICT', yearGroup: '10', pupils: ['a', 'b'] }, { id: '11B', name: '11B', subject: null, yearGroup: null, pupils: ['c'] }]

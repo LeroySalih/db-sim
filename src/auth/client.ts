@@ -59,9 +59,11 @@ export interface AuthSnapshot {
   /** A teacher's or admin's classes (empty for pupils). */
   groups: DinoGroup[]
   groupsStatus: GroupsStatus
+  /** The person's display name from DINO's userinfo. In memory only: never stored, exported or put in an event. */
+  name: string | null
 }
 
-export const OFF: AuthSnapshot = { status: 'off', user: null, message: null, groups: [], groupsStatus: 'idle' }
+export const OFF: AuthSnapshot = { status: 'off', user: null, message: null, groups: [], groupsStatus: 'idle', name: null }
 
 export const isTeacherRoles = (roles: string[]) => roles.includes('teacher') || roles.includes('admin')
 
@@ -160,7 +162,7 @@ export class DinoAuth {
   async signOut(): Promise<void> {
     const rt = this.readRefresh()
     this.clearSession()
-    this.set({ status: 'signedOut', user: null, message: null, groups: [], groupsStatus: 'idle' })
+    this.set({ status: 'signedOut', user: null, message: null, groups: [], groupsStatus: 'idle', name: null })
     if (rt) {
       try {
         await this.d.fetch(new URL('/oauth/revoke', this.d.config.origin).toString(), {
@@ -275,8 +277,9 @@ export class DinoAuth {
     const previous = this.snap.user
     this.access = { token: res.access_token, v }
     const user = this.userOf(v)
-    this.set({ status: 'signedIn', user, message: null })
+    this.set({ status: 'signedIn', user, message: null, ...(previous?.sub === user.sub ? {} : { name: null }) })
     this.scheduleRefresh(v)
+    if (!this.snap.name && v.scope.split(' ').includes('profile')) void this.loadName(user.sub)
     if (user.isTeacher && v.scope.split(' ').includes('groups') && (previous?.sub !== user.sub || this.snap.groupsStatus === 'idle')) void this.loadGroups()
     return v
   }
@@ -304,12 +307,12 @@ export class DinoAuth {
     if (err.code === 'unreachable') {
       // Keep the refresh token and the work; run signed out and try again later.
       this.access = null
-      this.set({ status: 'unreachable', user: null, message: err.message, groups: [], groupsStatus: 'idle' })
+      this.set({ status: 'unreachable', user: null, message: err.message, groups: [], groupsStatus: 'idle', name: null })
       if (this.readRefresh()) this.retryLater()
       return
     }
     this.clearSession()
-    this.set({ status: 'signedOut', user: null, message: err.message, groups: [], groupsStatus: 'idle' })
+    this.set({ status: 'signedOut', user: null, message: err.message, groups: [], groupsStatus: 'idle', name: null })
   }
 
   private setTimer(fn: () => void, ms: number): unknown {
@@ -359,12 +362,26 @@ export class DinoAuth {
         }
         res = await this.authed('/oauth/groups')
       }
-      if (!res) return this.set({ groups: [], groupsStatus: 'idle' })
+      if (!res) return this.set({ groups: [], groupsStatus: 'idle', name: null })
       if (res.status === 403) return this.set({ groups: [], groupsStatus: 'ready' })
       if (!res.ok) return this.set({ groups: [], groupsStatus: 'unavailable' })
       this.set({ groups: mapGroups(await res.json()), groupsStatus: 'ready' })
     } catch {
       this.set({ groups: [], groupsStatus: 'unavailable' })
+    }
+  }
+
+  /** The display name, from userinfo (needs the `profile` scope). Any failure leaves it empty. */
+  private async loadName(sub: string): Promise<void> {
+    try {
+      const res = await this.authed('/oauth/userinfo')
+      if (!res || !res.ok) return
+      const body: unknown = await res.json()
+      const n = typeof body === 'object' && body !== null ? (body as { name?: unknown }).name : undefined
+      // Only the name is read; an email (teachers and admins) is never looked at. Plain text only.
+      if (typeof n === 'string' && n.trim() && this.snap.user?.sub === sub) this.set({ name: n.trim().slice(0, 100) })
+    } catch {
+      /* "Signed in" without a name */
     }
   }
 
@@ -388,7 +405,7 @@ export function mapGroups(body: unknown): DinoGroup[] {
         id: o.id as string,
         name: str(o.name) ? o.name : (o.id as string),
         subject: str(o.subject) ? o.subject : null,
-        yearGroup: str(o.year_group) ? o.year_group : null,
+        yearGroup: str(o.year_group) ? o.year_group : typeof o.year_group === 'number' ? String(o.year_group) : null,
         pupils: Array.isArray(o.pupils) ? o.pupils.filter(str) : [],
       },
     ]

@@ -10,7 +10,7 @@ const as = (who: object) => fetch(`${FAKE}/__set`, { method: 'POST', body: JSON.
 
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', (e) => { throw e })
-  await as({ sub: 'pupil-1', roles: ['pupil'], groups: ['10A'], pupils: [] })
+  await as({ sub: 'pupil-1', roles: ['pupil'], groups: ['10A'], pupils: [], name: 'Pupil One' })
 })
 
 test('signed out is unchanged, then sign in, keep work per user, sign out', async ({ page }) => {
@@ -29,7 +29,7 @@ test('signed out is unchanged, then sign in, keep work per user, sign out', asyn
 
   // Sign in (the fake DINO redirects straight back with a code).
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
-  await expect(account(page).getByText('Signed in · 10A')).toBeVisible()
+  await expect(account(page).getByText('Signed in as Pupil One · 10A')).toBeVisible()
   await expect(page).toHaveURL('http://localhost:5174/') // the code is gone from the address bar
   await expect(sidebar(page).getByText(/^Task 1 of /)).toBeVisible() // the user's own workspace, not the anonymous one
 
@@ -42,29 +42,54 @@ test('signed out is unchanged, then sign in, keep work per user, sign out', asyn
   const dbs = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
   expect(dbs).toContain('database-practice-u-pupil-1')
 
+  // The name is display-only: it is nowhere in browser storage.
+  const stored = await page.evaluate(async () => {
+    const out: string[] = [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })]
+    for (const d of await indexedDB.databases()) {
+      await new Promise<void>((resolve) => {
+        const open = indexedDB.open(d.name!)
+        open.onsuccess = () => {
+          const db = open.result
+          const names = [...db.objectStoreNames]
+          if (!names.length) { db.close(); return resolve() }
+          const tx = db.transaction(names, 'readonly')
+          let left = names.length
+          for (const n of names) {
+            const all = tx.objectStore(n).getAll()
+            all.onsuccess = () => { out.push(JSON.stringify(all.result)); if (--left === 0) { db.close(); resolve() } }
+          }
+        }
+        open.onerror = () => resolve()
+      })
+    }
+    return out.join('\n')
+  })
+  expect(stored).not.toMatch(/Pupil One|secret@school/)
+
   // A reload keeps the sign-in (refresh token) and the work.
   await page.reload()
-  await expect(account(page).getByText('Signed in · 10A')).toBeVisible()
+  await expect(account(page).getByText('Signed in as Pupil One · 10A')).toBeVisible()
   await expect(sidebar(page).getByText(/^Hint 1 of /)).toBeVisible()
 
   // Sign out: the anonymous workspace is back, untouched (task 3, no hint), and the user's work is not shown.
   await account(page).getByRole('button', { name: 'Sign out' }).click()
   await expect(account(page).getByRole('button', { name: 'Sign in with DINO' })).toBeVisible()
+  await expect(page.getByText('Pupil One')).toHaveCount(0) // the name goes with the sign-out
   await expect(sidebar(page).getByText(/^Task 3 of /)).toBeVisible()
   await expect(sidebar(page).getByText(/^Hint 1 of /)).toHaveCount(0)
   expect(await (await fetch(`${FAKE}/__log`)).json()).toContain('revoke')
 
   // Signing in again brings the user's work back.
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
-  await expect(account(page).getByText('Signed in · 10A')).toBeVisible()
+  await expect(account(page).getByText('Signed in as Pupil One · 10A')).toBeVisible()
   await expect(sidebar(page).getByText(/^Hint 1 of /)).toBeVisible()
 })
 
 test('a teacher sees their classes with pupil counts', async ({ page }) => {
-  await as({ sub: 'teacher-1', roles: ['teacher'], groups: ['10A', '11B'], pupils: ['p1', 'p2', 'p3'] })
+  await as({ sub: 'teacher-1', roles: ['teacher'], groups: ['10A', '11B'], pupils: ['p1', 'p2', 'p3'], name: 'Teacher Two' })
   await page.goto('/')
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
-  await expect(account(page).getByText('Signed in · teacher')).toBeVisible()
+  await expect(account(page).getByText('Signed in as Teacher Two · 10A, 11B')).toBeVisible()
   await account(page).getByRole('button', { name: 'My classes' }).click()
   const panel = page.getByRole('region', { name: 'Your classes' })
   await expect(panel).toContainText('10A · ICT · Year 10 — 3 pupils')

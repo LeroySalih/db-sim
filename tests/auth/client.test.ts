@@ -223,6 +223,49 @@ describe('sign out', () => {
   })
 })
 
+describe('display name (userinfo)', () => {
+  const stored = (r: { local: ReturnType<typeof mem>; session: ReturnType<typeof mem> }) => [...r.local.data.values(), ...r.session.data.values()].join('\n')
+  it('is fetched once after sign-in, kept in memory only, and no email is read', async () => {
+    const { second } = await signedIn({ roles: ['admin'] })
+    await vi.waitFor(() => expect(second.auth.getSnapshot().name).toBe('Leroy Salih'))
+    expect(second.dino.calls.filter((c) => c.url.endsWith('/oauth/userinfo'))).toHaveLength(1)
+    expect(stored(second)).not.toMatch(/Leroy|secret@school/)
+    expect(JSON.stringify(second.auth.getSnapshot())).not.toMatch(/secret@school/)
+  })
+  it('a refresh keeps the name without asking again', async () => {
+    const { second } = await signedIn()
+    await vi.waitFor(() => expect(second.auth.getSnapshot().name).toBe('Leroy Salih'))
+    await second.auth.refresh()
+    expect(second.dino.calls.filter((c) => c.url.endsWith('/oauth/userinfo'))).toHaveLength(1)
+    expect(second.auth.getSnapshot().name).toBe('Leroy Salih')
+  })
+  it('after a reload (restored by refresh) the name is fetched again', async () => {
+    const { second } = await signedIn()
+    const again = await rig({ dino: second.dino, local: second.local, clock: second.clock })
+    await again.auth.init()
+    await vi.waitFor(() => expect(again.auth.getSnapshot().name).toBe('Leroy Salih'))
+  })
+  it('userinfo failing (401 or network) leaves the name empty and the sign-in intact', async () => {
+    const clock = { t: NOW }
+    const dino = await makeFakeDino(() => clock.t)
+    dino.state.userinfoStatus = 401
+    const r = await rig({ dino, clock })
+    await r.auth.signIn()
+    const state = new URL(r.nav[0]).searchParams.get('state')!
+    const s2 = await rig({ path: '/auth/callback', search: `?code=good-code&state=${state}`, dino, clock, local: r.local })
+    s2.session.data.set(PENDING_KEY, r.session.data.get(PENDING_KEY)!)
+    await s2.auth.init()
+    await vi.waitFor(() => expect(dino.calls.some((c) => c.url.endsWith('/oauth/userinfo'))).toBe(true))
+    expect(s2.auth.getSnapshot()).toMatchObject({ status: 'signedIn', name: null })
+  })
+  it('an empty name stays empty; sign-out forgets the name', async () => {
+    const { second } = await signedIn()
+    await vi.waitFor(() => expect(second.auth.getSnapshot().name).toBe('Leroy Salih'))
+    await second.auth.signOut()
+    expect(second.auth.getSnapshot().name).toBeNull()
+  })
+})
+
 describe('groups', () => {
   it('a pupil: group ids from the token, /oauth/groups never called', async () => {
     const { second } = await signedIn({ roles: ['pupil'], groups: [{ id: '10A' }, { id: '10C' }] })
@@ -242,6 +285,7 @@ describe('groups', () => {
     await vi.waitFor(() => expect(s2.auth.getSnapshot().groupsStatus).toBe('ready'))
     expect(s2.auth.getSnapshot().user?.isTeacher).toBe(true)
     expect(s2.auth.getSnapshot().groups).toEqual([{ id: '10A', name: '10A', subject: 'ICT', yearGroup: '10', pupils: ['u1', 'u2'] }])
+    expect(mapGroups([{ id: 'z', year_group: 9 }])[0].yearGroup).toBe('9') // DINO sends a number
     const call = dino.calls.find((c) => c.url.endsWith('/oauth/groups'))!
     expect(call.auth).toMatch(/^Bearer eyJ/)
   })

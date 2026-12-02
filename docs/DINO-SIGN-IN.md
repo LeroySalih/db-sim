@@ -12,7 +12,7 @@ Pupil work stays in the browser, in a separate store for each DINO user; nothing
 | Name | Database Practice |
 | Redirect URIs (exact) | `https://db-sim.mr-salih.org/auth/callback` and `http://localhost:5173/auth/callback` |
 | Roles | pupil, teacher, admin, technician |
-| Scopes | `profile`, `groups` (the site asks only for `groups`) |
+| Scopes | `profile`, `groups` (both are requested: `profile` lets `/oauth/userinfo` return the display name, `groups` gives class ids; DINO's `readUserinfo` returns `name` only when the token has `profile`) |
 | Audience | `db-sim` |
 | Access token lifetime | 900 seconds |
 | Refresh token lifetime | 604800 seconds |
@@ -44,6 +44,7 @@ For local work, put the same three lines in `.env.local`, run `npm run dev`, and
 - Refresh tokens rotate, so refreshes run one at a time across tabs (Web Locks) and read the stored token inside the lock.
 - Work is saved in IndexedDB `database-practice-u-<DINO user id>`; signed-out work stays in `database-practice`.
 - Attempt events and exported progress files carry the DINO user id and class ids (no names or emails).
+- The display name comes from `/oauth/userinfo` after sign-in, is shown as "Signed in as <name>" and is kept in memory only (never in storage, exports or events). An email, which DINO gives to teachers and admins, is never read.
 - `useDinoSession()` and `useGroups()` (`src/auth/react.tsx`) give later features `user`, `roles`, `groupIds`, `isTeacher` and, for teachers and admins, `groups` from `/oauth/groups`.
 
 Tests: `npx vitest run tests/auth`; end to end against a fake DINO: `npm run e2e:dino`.

@@ -14,7 +14,7 @@ const check = (t: string, jwks = [keys.jwk]) => verifyAccessToken(t, { config: C
 describe('verifyAccessToken', () => {
   it('accepts a good token and returns the claims we use', async () => {
     const v = await check(await signJwt(keys, NOW, { claims: { roles: ['teacher', 'pupil'], groups: [{ id: '10A' }, { id: '10B' }] } }))
-    expect(v).toMatchObject({ sub: 'user-1', roles: ['teacher', 'pupil'], groupIds: ['10A', '10B'], sid: 'sid-1', scope: 'groups' })
+    expect(v).toMatchObject({ sub: 'user-1', roles: ['teacher', 'pupil'], groupIds: ['10A', '10B'], sid: 'sid-1', scope: 'profile groups' })
     expect(v.exp).toBe(Math.floor(NOW / 1000) + 900)
   })
   it('groups default to none', async () => {

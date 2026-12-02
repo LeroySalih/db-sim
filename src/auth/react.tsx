@@ -16,6 +16,8 @@ export interface DinoSession {
   /** The class ids in the token (a pupil's own classes). */
   groupIds: string[]
   isTeacher: boolean
+  /** Display name from DINO, memory only; null until known or when DINO gave none. */
+  name: string | null
   /** Plain-English notice: a failed sign-in, an ended session, DINO unreachable. */
   message: string | null
   groups: DinoGroup[]
@@ -45,6 +47,7 @@ const toSession = (s: AuthSnapshot, auth: DinoAuth | null): DinoSession => ({
   roles: s.user?.roles ?? [],
   groupIds: s.user?.groupIds ?? [],
   isTeacher: s.user?.isTeacher ?? false,
+  name: s.name,
   message: s.message,
   groups: s.groups,
   groupsStatus: s.groupsStatus,

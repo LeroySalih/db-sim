@@ -21,7 +21,7 @@ describe('authorize URL', () => {
     expect(u.origin + u.pathname).toBe('https://dino.test/oauth/authorize')
     expect(Object.fromEntries(u.searchParams)).toEqual({
       response_type: 'code', client_id: 'db-sim', redirect_uri: 'https://db-sim.mr-salih.org/auth/callback',
-      code_challenge: 'ch', code_challenge_method: 'S256', state: 'st', scope: 'groups',
+      code_challenge: 'ch', code_challenge_method: 'S256', state: 'st', scope: 'profile groups',
     })
   })
   it('redirect uri is the page origin plus /auth/callback', () => {

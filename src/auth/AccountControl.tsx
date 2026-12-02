@@ -3,8 +3,8 @@
 // when the build has no DINO settings.
 import { useState } from 'react'
 import {
-  ANONYMOUS_WORK_HINT, CLASSES_BUTTON, CLASSES_HEADING, CLASSES_LOADING, CLASSES_NONE, CLASSES_UNAVAILABLE, NO_CLASS, pupilCount,
-  SIGN_IN_LABEL, SIGN_OUT_LABEL, SIGNED_IN, SIGNED_OUT_NOTE, SIGNING_IN,
+  ANONYMOUS_WORK_HINT, CLASSES_BUTTON, CLASSES_HEADING, CLASSES_LOADING, CLASSES_NONE, CLASSES_UNAVAILABLE, pupilCount,
+  SIGN_IN_LABEL, SIGN_OUT_LABEL, signedInLabel, SIGNED_OUT_NOTE, SIGNING_IN,
 } from './messages'
 import { useDinoSession } from './react'
 import './account.css'
@@ -35,12 +35,12 @@ export function AccountControl() {
       </div>
     )
   }
-  // A pupil's classes come from the token; a teacher's from /oauth/groups.
-  const labels = s.isTeacher ? [] : s.groupIds
+  // A pupil's classes come from the token; a teacher's from /oauth/groups. Roles go in the tooltip only.
+  const labels = s.isTeacher ? s.groups.map((g) => g.name) : s.groupIds
   return (
     <div className="account" aria-label="Account" role="group">
-      <span className="account-who">
-        {SIGNED_IN} · {s.isTeacher ? s.roles.includes('admin') ? 'admin' : 'teacher' : labels.length ? labels.join(', ') : NO_CLASS}
+      <span className="account-who" title={s.roles.join(', ')}>
+        {signedInLabel(s.name, labels)}
       </span>
       {s.isTeacher && (
         <button type="button" className="account-btn" aria-expanded={open} aria-controls="account-classes" onClick={() => setOpen(!open)}>

@@ -34,7 +34,7 @@ export async function signJwt(keys: Keys, now: number, o: SignOpts = {}): Promis
   const iat = Math.floor(now / 1000)
   const claims: Record<string, unknown> = {
     token_use: 'user', iss: ORIGIN, sub: 'user-1', aud: AUDIENCE, iat, nbf: iat, exp: iat + 900, jti: 'j', sid: 'sid-1',
-    client_id: CLIENT_ID, scope: 'groups', roles: ['pupil'], groups: [{ id: '10A' }], ...o.claims,
+    client_id: CLIENT_ID, scope: 'profile groups', roles: ['pupil'], groups: [{ id: '10A' }], ...o.claims,
   }
   for (const k of o.omit ?? []) delete claims[k]
   const header = { alg: 'RS256', typ: 'at+jwt', kid: keys.jwk.kid, ...o.header }
@@ -49,7 +49,7 @@ export interface FakeDino {
   calls: { url: string; method: string; body: string; auth: string | null }[]
   /** Refresh tokens that have been spent (presenting one again revokes the connection). */
   spent: Set<string>
-  state: { current: string; revoked: boolean; unreachable: boolean; groupsStatus: number; groups: unknown; claims: Record<string, unknown>; code: string; tokenStatus: number; tokenError: string; now: () => number }
+  state: { current: string; revoked: boolean; unreachable: boolean; groupsStatus: number; groups: unknown; claims: Record<string, unknown>; code: string; tokenStatus: number; tokenError: string; name: string; userinfoStatus: number; now: () => number }
   /** What the next token response will say, for a given grant. */
   expectCodes: { code: string; verifier: string }[]
 }
@@ -59,7 +59,7 @@ export async function makeFakeDino(now: () => number, claims: Record<string, unk
   let n = 0
   const d: FakeDino = {
     keys, calls: [], spent: new Set(), expectCodes: [],
-    state: { current: 'rt-0', revoked: false, unreachable: false, groupsStatus: 200, groups: [], claims, code: 'good-code', tokenStatus: 200, tokenError: 'invalid_grant', now },
+    state: { current: 'rt-0', revoked: false, unreachable: false, groupsStatus: 200, groups: [], claims, code: 'good-code', tokenStatus: 200, tokenError: 'invalid_grant', name: 'Leroy Salih', userinfoStatus: 200, now },
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       const method = init?.method ?? 'GET'
@@ -84,9 +84,13 @@ export async function makeFakeDino(now: () => number, claims: Record<string, unk
         } else return json(400, { error: 'unsupported_grant_type' })
         d.state.current = `rt-${++n}`
         const access = await signJwt(keys, d.state.now(), { claims: d.state.claims })
-        return json(200, { access_token: access, token_type: 'Bearer', expires_in: 900, refresh_token: d.state.current, scope: 'groups' })
+        return json(200, { access_token: access, token_type: 'Bearer', expires_in: 900, refresh_token: d.state.current, scope: 'profile groups' })
       }
       if (path === '/oauth/revoke') { d.state.revoked = true; return new Response('', { status: 200 }) }
+      if (path === '/oauth/userinfo') {
+        if (!headers.get('authorization')?.startsWith('Bearer ')) return json(401, { error: 'invalid_token' })
+        return json(d.state.userinfoStatus, d.state.userinfoStatus === 200 ? { sub: 'user-1', roles: ['admin'], name: d.state.name, email: 'secret@school.test' } : { error: 'invalid_token' })
+      }
       if (path === '/oauth/groups') {
         if (!headers.get('authorization')?.startsWith('Bearer ')) return json(401, { error: 'invalid_token' })
         return json(d.state.groupsStatus, d.state.groupsStatus === 200 ? d.state.groups : { error: 'forbidden' })

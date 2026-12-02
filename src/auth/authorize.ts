@@ -2,8 +2,8 @@ import { AuthError, type DinoConfig } from './types'
 import { DENIED, GENERIC_FAILURE, INVALID_REQUEST, STATE_MISMATCH } from './messages'
 
 export const CALLBACK_PATH = '/auth/callback'
-/** Scopes asked for: the class groups only. No `profile`: this app never shows or stores names. */
-export const SCOPE = 'groups'
+/** Scopes asked for: `groups` (class ids, and /oauth/groups) and `profile` (the display name, shown and never stored). */
+export const SCOPE = 'profile groups'
 
 export const redirectUriFor = (pageOrigin: string) => `${pageOrigin}${CALLBACK_PATH}`
 
