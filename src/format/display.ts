@@ -12,6 +12,10 @@ interface Parts { y: number; m: number; d: number; time: [number, number, number
 function parseIso(iso: string): Parts | null {
   const r = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(iso)
   if (!r) return null
+  // An impossible month or day (bad data) is shown as stored rather than formatted.
+  const m = Number(r[2])
+  const d = Number(r[3])
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null
   return {
     y: Number(r[1]), m: Number(r[2]), d: Number(r[3]),
     time: r[4] === undefined ? null : [Number(r[4]), Number(r[5]), Number(r[6] ?? 0)],

@@ -1,5 +1,5 @@
 // React wiring for the app state: context, operation queue and promise-based dialogs.
-import { createContext, useCallback, useContext, useMemo, useReducer, useRef, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react'
 import type { OpResult, Workspace } from '../workspace/types'
 import { createOpQueue, initialState, reducer, type Action, type AppState, type DialogSpec, type Op } from './state'
 
@@ -86,6 +86,18 @@ export function AppProvider({ initialWorkspace, children }: { initialWorkspace: 
       }),
     [dispatch, confirm],
   )
+
+  // Until work is saved anywhere (Plan 3), leaving or reloading the page would lose it: warn.
+  const unsaved = state.ws !== initialWorkspace || state.docs.some((d) => d.kind !== 'relationships' && d.draft !== undefined)
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = '' // older browsers need this as well
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsaved])
 
   const api = useMemo(
     () => ({ state, getState, dispatch, run, confirm, answerDialog }),

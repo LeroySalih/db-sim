@@ -130,3 +130,14 @@ describe('formatColumn with a type and no field', () => {
     expect(formatColumn('Price', 1234.5, f('Currency'), 'Number')).toBe('£1,234.50')
   })
 })
+
+describe('impossible stored dates (I2)', () => {
+  test('a month outside 1–12 or a day outside 1–31 never throws and shows the raw text', () => {
+    for (const fmt of ['Medium Date', 'Long Date', 'Short Date', undefined]) {
+      expect(() => formatValue(f('DateTime', fmt), '2026-13-01')).not.toThrow()
+      expect(formatValue(f('DateTime', fmt), '2026-13-01')).toBe('2026-13-01')
+      expect(formatValue(f('DateTime', fmt), '2026-00-10')).toBe('2026-00-10')
+      expect(formatValue(f('DateTime', fmt), '2026-01-32')).toBe('2026-01-32')
+    }
+  })
+})

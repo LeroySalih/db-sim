@@ -7,6 +7,7 @@ import { DialogHost } from './Dialog'
 import { Datasheet } from './datasheet/Datasheet'
 import { TableDesign } from './design/TableDesign'
 import { DocumentTabs } from './DocumentTabs'
+import { DocErrorBoundary } from './ErrorBoundary'
 import { NavPane } from './NavPane'
 import { Ribbon } from './Ribbon'
 import { RelationshipsWindow } from './relationships/RelationshipsWindow'
@@ -150,7 +151,12 @@ function ShellLayout({ sidebar }: ShellProps) {
           <DocumentTabs>
             {(doc) => {
               const View = viewFor(doc)
-              return <View key={doc.id} doc={doc} />
+              // A view that throws shows a message in its own tab; the rest of the app carries on.
+              return (
+                <DocErrorBoundary key={`${doc.id}:${viewKey(doc)}`}>
+                  <View doc={doc} />
+                </DocErrorBoundary>
+              )
             }}
           </DocumentTabs>
         </main>

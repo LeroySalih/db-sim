@@ -277,6 +277,14 @@
   height: 100%;
 }
 
+/* A view (or the app) that failed to render: the message in place of it. */
+.doc-error,
+.app-error {
+  padding: 16px;
+  color: var(--text);
+  background: var(--bg);
+}
+
 .task-sidebar {
   background: var(--bg-nav);
   border-left: var(--border-width) solid var(--border);
