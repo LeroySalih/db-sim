@@ -36,6 +36,11 @@ export function deleteQuestion(kind: ObjectKind, name: string, dependentQueries:
 /** Drafted wording: closing a tab whose record breaks a rule (Access's own text names the product). */
 export const CLOSE_ANYWAY_QUESTION = "This record can't be saved. Close anyway and lose your changes?"
 
+/** Drafted wording: renaming or deleting an object that is open (Access refuses both). */
+export const renameWhileOpen = (kind: ObjectKind, name: string) => `You can't rename the ${kind} '${name}' while it is open.`
+export const deleteWhileOpen = (kind: ObjectKind, name: string) =>
+  `You can't delete the ${kind} '${name}' while it is open. Close it, and then delete it.`
+
 /** Runs `then` on a result straight away when it is already known, else once it resolves. */
 function after<T>(r: boolean | Promise<boolean>, then: (ok: boolean) => T): T | Promise<T> {
   return typeof r === 'boolean' ? then(r) : r.then(then)
@@ -166,9 +171,21 @@ export function useCommands() {
     dispatch({ type: 'closeDoc', id })
   }
 
+  /** True while `name` has an open tab, or an open query's unsaved design uses it as a source. */
+  const inUse = (kind: ObjectKind, name: string): boolean => {
+    const s = getState()
+    if (findOpenDoc(s, kind, name)) return true
+    const lower = name.toLowerCase()
+    return s.docs.some((d) => d.kind === 'query' && d.draft?.sources.some((src) => src.toLowerCase() === lower))
+  }
+
   /** Renames a saved table or query. Resolves true when renamed. */
   const renameObject = async (kind: ObjectKind, oldName: string, newName: string): Promise<boolean> => {
     if (newName === oldName) return true
+    if (inUse(kind, oldName)) {
+      await confirm(errorDialog(renameWhileOpen(kind, oldName)))
+      return false
+    }
     const problem = checkObjectName(state.ws, newName, oldName)
     if (problem) {
       await confirm(errorDialog(problem))
@@ -182,6 +199,10 @@ export function useCommands() {
 
   /** Asks, then deletes a saved table or query and closes the tabs of everything deleted. */
   const deleteObject = async (kind: ObjectKind, name: string) => {
+    if (inUse(kind, name)) {
+      await confirm(errorDialog(deleteWhileOpen(kind, name)))
+      return
+    }
     // A delete that would be refused says so straight away, without asking first.
     const trial = kind === 'table' ? deleteTable(state.ws, name) : deleteQuery(state.ws, name)
     if (!trial.ok) {

@@ -150,16 +150,80 @@ describe('shell', () => {
     ])
   })
 
-  it('rename updates the navigation pane and the open tab', async () => {
+  it('rename updates the navigation pane', async () => {
     const user = setup()
-    await user.dblClick(navItem('tblMembers'))
     await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
     const input = within(tablesList()).getByRole('textbox')
     await user.clear(input)
     await user.type(input, 'tblPeople{Enter}')
     expect(await within(tablesList()).findByText('tblPeople')).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'tblPeople' })).toBeInTheDocument()
+  })
+
+  it('rename and delete are refused while the table is open (I1)', async () => {
+    const user = setup(noRelsWs())
+    await user.dblClick(navItem('tblMembers'))
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = within(tablesList()).getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, 'tblPeople{Enter}')
+    let dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't rename the table 'tblMembers' while it is open.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    expect(within(tablesList()).getByText('tblMembers')).toBeInTheDocument()
+
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't delete the table 'tblMembers' while it is open. Close it, and then delete it.")
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['OK'])
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    expect(within(tablesList()).getByText('tblMembers')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'tblMembers' })).toBeInTheDocument()
+  })
+
+  it('rename and delete are refused while an open query design uses the table (I1)', async () => {
+    const user = setup(noRelsWs())
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: 'Query Design' }))
+    const showTable = await screen.findByRole('dialog', { name: 'Show Table' })
+    await user.selectOptions(within(showTable).getByRole('listbox', { name: 'Tables' }), ['tblMembers'])
+    await user.click(within(showTable).getByRole('button', { name: 'Add' }))
+    await user.click(within(showTable).getByRole('button', { name: 'Close' }))
+    await screen.findByRole('group', { name: 'tblMembers' })
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't delete the table 'tblMembers' while it is open. Close it, and then delete it.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = within(tablesList()).getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, 'tblPeople{Enter}')
+    expect(await screen.findByRole('dialog')).toHaveTextContent("You can't rename the table 'tblMembers' while it is open.")
+  })
+
+  it('a query cannot be renamed or deleted while it is open (I1)', async () => {
+    const base = noRelsWs()
+    const qry = { name: 'qryMembers', sources: ['tblMembers'], joins: [], columns: [], totals: false }
+    const user = setup({ ...base, model: { ...base.model, queries: [qry] } })
+    const queryItem = () => within(screen.getByRole('list', { name: 'Queries' })).getByText('qryMembers').closest('li') as HTMLElement
+    await user.pointer({ keys: '[MouseRight]', target: queryItem() })
+    await user.click(screen.getByRole('menuitem', { name: 'Design View' }))
+    await user.pointer({ keys: '[MouseRight]', target: queryItem() })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    let dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't delete the query 'qryMembers' while it is open. Close it, and then delete it.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    await user.pointer({ keys: '[MouseRight]', target: queryItem() })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = within(screen.getByRole('list', { name: 'Queries' })).getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, 'qryPeople{Enter}')
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't rename the query 'qryMembers' while it is open.")
   })
 
   it('delete asks first and Cancel keeps the table', async () => {
@@ -172,17 +236,12 @@ describe('shell', () => {
     expect(within(tablesList()).getByText('tblMembers')).toBeInTheDocument()
   })
 
-  it('delete with Yes removes the table and closes its tab', async () => {
+  it('delete with Yes removes the table', async () => {
     const user = setup(noRelsWs())
-    await user.dblClick(navItem('tblMembers'))
     await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes' }))
-    await within(tablesList()).findAllByRole('listitem')
-    await waitFor(() => {
-      expect(within(tablesList()).queryByText('tblMembers')).toBeNull()
-      expect(screen.queryByRole('tab', { name: 'tblMembers' })).toBeNull()
-    })
+    await waitFor(() => expect(within(tablesList()).queryByText('tblMembers')).toBeNull())
   })
 
   it('deleting a table names the saved query that goes with it', async () => {

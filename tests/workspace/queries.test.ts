@@ -11,6 +11,11 @@ const titles = (name: string): QueryDef => setColumnField(addSource(emptyQuery(n
 const fromQuery = (name: string, source: string): QueryDef => ({ ...emptyQuery(name), sources: [source] })
 
 describe('saveQuery', () => {
+  it('refuses a source that does not exist (compile message)', () => {
+    const r = saveQuery(ws0(), { ...titles('qGone'), sources: ['tblGone'] })
+    expect(r).toEqual({ ok: false, message: "Cannot find the input table or query 'tblGone'." })
+  })
+
   it('adds a new query, dropping trailing blank columns', () => {
     const q = setColumnField(titles('qTitles'), model, 3, '')
     expect(q.columns).toHaveLength(4)

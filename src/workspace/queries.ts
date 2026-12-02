@@ -36,6 +36,9 @@ export function saveQuery(ws: Workspace, q: QueryDef, replaceName?: string): OpR
   const saved = cleanQuery(q)
   const queries = index === -1 ? [...ws.model.queries, saved] : ws.model.queries.map((x, i) => (i === index ? saved : x))
   const model = { ...ws.model, queries }
+  // As compiling the query in Access would: every source must still exist.
+  const missing = saved.sources.find((src) => !model.tables.some((t) => same(t.name, src)) && !model.queries.some((x) => same(x.name, src)))
+  if (missing !== undefined) return { ok: false, message: `Cannot find the input table or query '${missing}'.` }
   // Defensive: Show Table never offers these, but a query must not read from itself.
   if (saved.sources.some((s) => same(s, saved.name)) || dependsOn(model, saved.name, saved.name)) {
     return { ok: false, message: `Circular reference caused by '${saved.name}'.` }
