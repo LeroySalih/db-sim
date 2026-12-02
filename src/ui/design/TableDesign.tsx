@@ -91,6 +91,8 @@ export interface PropertySheetProps {
   field: Field | null
   /** Replaces the current row's field (its name is kept). */
   onChange: (field: Field) => void
+  /** The current row is the table's only primary-key field. */
+  soleKey?: boolean
 }
 
 export interface TableDesignProps extends ViewProps {
@@ -678,6 +680,7 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
         {(renderPropertySheet ?? ((p) => <PropertySheet {...p} docId={doc.id} registerFlush={registerFlush} />))({
           field: sheetField,
           onChange: (f) => changeField(sheetUid, f),
+          soleKey: named(currentRow) && ui.design.key.length === 1 && ui.design.key[0] === currentRow.uid,
         })}
       </section>
       {saveAs && (

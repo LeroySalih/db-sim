@@ -181,6 +181,19 @@ describe('property sheet', () => {
     await waitFor(() => expect(savedTable('tblBooks')?.fields[1]).toMatchObject({ indexed: 'YesDuplicates', required: true }))
   })
 
+  it('a single-field primary key shows Indexed Yes (No Duplicates), read-only (I4)', async () => {
+    const user = setup()
+    await openDesign(user, 'tblBooks')
+    await pick(user, 0) // BookID, the primary key
+    const indexed = prop('Indexed') as HTMLSelectElement
+    expect(indexed.value).toBe('YesNoDuplicates')
+    expect(indexed.selectedOptions[0].textContent).toBe('Yes (No Duplicates)')
+    expect(indexed).toBeDisabled()
+    await pick(user, 1) // Title, not a key
+    expect(prop('Indexed')).toHaveValue('No')
+    expect(prop('Indexed')).toBeEnabled()
+  })
+
   it('Combo Box row source "a";"b" becomes lookupValues', async () => {
     const user = setup()
     await openDesign(user, 'tblBooks')

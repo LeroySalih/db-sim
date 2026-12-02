@@ -118,6 +118,11 @@ export interface FieldPropertySheetProps {
   docId: string
   /** Gives the host a function that commits any text typed but not yet committed (false: refused). */
   registerFlush?: (flush: (() => Promise<boolean> | boolean) | null) => void
+  /**
+   * The field is the table's only primary-key field: Indexed shows Yes (No Duplicates) and can't be
+   * changed, as in Access. (A composite key's fields show their own setting.)
+   */
+  soleKey?: boolean
 }
 
 type Tab = 'general' | 'lookup'
@@ -126,7 +131,7 @@ const TABS: [Tab, string][] = [
   ['lookup', 'Lookup'],
 ]
 
-export function PropertySheet({ field, onChange, docId, registerFlush }: FieldPropertySheetProps) {
+export function PropertySheet({ field, onChange, docId, registerFlush, soleKey }: FieldPropertySheetProps) {
   const [tab, setTab] = useState<Tab>('general')
   const base = useId()
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ general: null, lookup: null })
@@ -165,13 +170,21 @@ export function PropertySheet({ field, onChange, docId, registerFlush }: FieldPr
       </div>
       <div role="tabpanel" id={`${base}-panel-${tab}`} aria-labelledby={`${base}-tab-${tab}`} className="ps-panel">
         {/* Keyed by field name: text typed but not committed belongs to its field. */}
-        <Panel key={`${field.name}/${tab}`} tab={tab} field={field} onChange={onChange} docId={docId} registerFlush={registerFlush} />
+        <Panel
+          key={`${field.name}/${tab}`}
+          tab={tab}
+          field={field}
+          onChange={onChange}
+          docId={docId}
+          registerFlush={registerFlush}
+          soleKey={soleKey}
+        />
       </div>
     </div>
   )
 }
 
-function Panel({ tab, field, onChange, docId, registerFlush }: FieldPropertySheetProps & { field: Field; tab: Tab }) {
+function Panel({ tab, field, onChange, docId, registerFlush, soleKey }: FieldPropertySheetProps & { field: Field; tab: Tab }) {
   const { state, confirm } = useApp()
   const isActive = useIsActiveDoc(docId)
   const ids = useId()
@@ -322,8 +335,8 @@ function Panel({ tab, field, onChange, docId, registerFlush }: FieldPropertyShee
     />
   )
 
-  const select = (id: string, value: string, options: [string, string][], onPick: (value: string) => void) => (
-    <select id={id} className="ps-select" value={value} onChange={(e) => onPick(e.target.value)}>
+  const select = (id: string, value: string, options: [string, string][], onPick: (value: string) => void, disabled = false) => (
+    <select id={id} className="ps-select" value={value} disabled={disabled} onChange={(e) => onPick(e.target.value)}>
       {options.map(([v, text]) => (
         <option key={v} value={v}>
           {text}
@@ -393,11 +406,16 @@ function Panel({ tab, field, onChange, docId, registerFlush }: FieldPropertyShee
         )
       case 'indexed':
         return row(key, label, (id) =>
-          select(id, field.indexed ?? 'No', INDEXED, (v) =>
-            apply((f) => {
-              if (v === 'No') delete f.indexed
-              else f.indexed = v as Indexed
-            }),
+          select(
+            id,
+            soleKey ? 'YesNoDuplicates' : (field.indexed ?? 'No'),
+            INDEXED,
+            (v) =>
+              apply((f) => {
+                if (v === 'No') delete f.indexed
+                else f.indexed = v as Indexed
+              }),
+            soleKey,
           ),
         )
     }
