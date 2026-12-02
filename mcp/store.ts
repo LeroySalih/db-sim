@@ -124,13 +124,18 @@ interface FoundUnit { unit: Unit; dir: string }
 
 const byOrderThenId = <T extends { order: number; id: string }>(a: T, b: T) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
+export interface FileStoreOptions {
+  /** The DOM window used to sanitise lesson text; the MCP server passes its one shared jsdom window. */
+  window?: WindowLike
+}
+
 /** A file-backed store under `root/content/units` and `root/public/lesson-assets` (`root` = repository root). */
-export function createFileStore(root: string): ContentStore {
+export function createFileStore(root: string, opts: FileStoreOptions = {}): ContentStore {
   const rootAbs = path.resolve(root)
   const locks = new KeyedLock()
   const inflight = new Set<string>()
   let realRoot: string | null = null
-  let domWindow: WindowLike | null = null
+  let domWindow: WindowLike | null = opts.window ?? null
 
   const rel = (p: string) => path.relative(realRoot ?? rootAbs, p).split(path.sep).join('/')
 

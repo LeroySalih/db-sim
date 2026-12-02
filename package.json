@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test -c e2e/playwright.config.ts",
-    "docs:review": "UPDATE_DOCS=1 vitest run tests/docs"
+    "docs:review": "UPDATE_DOCS=1 vitest run tests/docs",
+    "mcp": "tsx mcp/server.ts"
   },
   "dependencies": {
     "dompurify": "^3.5.0",
@@ -19,6 +20,7 @@
     "sql.js": "^1.17.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/test": "^1.65.2",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
@@ -31,8 +33,10 @@
     "fake-indexeddb": "^6.2.8",
     "jsdom": "^29.1.1",
     "oxlint": "^1.94.0",
+    "tsx": "^4.23.15",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
   }
 }

@@ -1,0 +1,175 @@
+// The authoring guide (resource guide://authoring) and the author_lesson prompt. The guide is generated
+// from the same data the tools use (scenarios, describeCheckKinds, the sanitiser and content limits), so it
+// cannot drift from them. Drafted wording: the section titles are listed in
+// docs/superpowers/plans/ui-wording-for-review.md.
+import { scenarios } from '../src/content/scenarios'
+import { COMMON_CHECK_FIELDS, describeCheckKinds } from '../src/content/describe'
+import { MAX_DATA_IMAGE_CHARS, SANITIZE_LIMITS } from '../src/content/sanitize'
+import { LIMITS } from '../src/content/validate'
+import { MAX_EXAMPLE_RECORDS } from '../src/content/validateLesson'
+import { STORE_LIMITS } from './store'
+
+export const GUIDE_URI = 'guide://authoring'
+
+const n = (x: number) => x.toLocaleString('en-GB')
+
+/** Said after every publish or unpublish. */
+export const PUBLISH_NOTE = 'Pupils see the change once the teacher commits and pushes the content files (content/units and public/lesson-assets) to the repository; the site is rebuilt from it.'
+
+/** Notes that go with describe_check_kinds. */
+export const CHECK_NOTES = [
+  'Query and report checks only see the START database (the scenario as set by set_exercise_start) plus the scenario\'s data: their reference SQL cannot use a table or field that the pupil creates during the exercise. Check created tables and fields with tableExists, field, primaryKey or relationship checks instead.',
+  'Every reference SQL is also run on the scenario\'s HIDDEN data, which has different IDs and awkward values: describe records by their values (Genre = \'Sci-Fi\'), never by their ID numbers.',
+  'A criterion passes when all its checks pass. Each checked criterion must fail at the start and pass with the model answer (validate_lesson tells you).',
+]
+
+/** The tags lesson text may use (the sanitiser's allow-list; tests check each one survives it). */
+export const GUIDE_TAGS = ['p', 'br', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'strong', 'em', 'u', 'code', 'pre', 'blockquote',
+  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img', 'a', 'span', 'div']
+
+const json = (x: unknown) => '```json\n' + JSON.stringify(x, null, 2) + '\n```'
+
+export interface GuideTool { name: string; title: string; description: string }
+
+/** The guide as markdown. `tools` is the server's tool list (for the generated reference at the end). */
+export function authoringGuide(tools: GuideTool[]): string {
+  const s: string[] = []
+  s.push(`# Authoring units and lessons for the database simulator
+
+This server lets you, the teacher's assistant, write **units** (named groups of lessons) and **lessons** for the iGCSE ICT database simulator. A lesson has a title, text (HTML with pictures), hints, and ONE exercise that is marked automatically by its **success criteria**. Everything is saved as content files in the teacher's copy of the repository; nothing reaches pupils until a lesson and its unit are published AND the files are committed and pushed.`)
+
+  s.push(`## Workflow
+
+1. Read this guide, then call \`list_scenarios\` (the starting databases) and \`describe_check_kinds\` (what checks can test).
+2. Find or make the unit: \`list_units\`, \`get_unit\`, or \`create_unit\` (title, summary).
+3. \`create_lesson\` in that unit with a title (and optionally the text). Use the returned \`lessonId\` from now on.
+4. Write the text with \`update_lesson\` (\`bodyHtml\`, \`hints\`). Add pictures first with \`add_image\` and paste the returned \`html\`.
+5. Choose the starting database with \`set_exercise_start\`.
+6. Write the success criteria and their checks with \`set_success_criteria\`.
+7. Give the model answer (the database a pupil ends with) with \`set_example_solution\`.
+8. \`validate_lesson\` and fix every problem it lists (warnings are worth a look but do not block).
+9. \`publish_lesson\`, then \`publish_unit\` if the unit is still a draft.
+10. Tell the teacher to commit and push the content files (see "Making it live").
+
+Read a lesson back at any time with \`get_lesson\`.`)
+
+  s.push(`## Units
+
+- \`list_units\` lists every unit (id, title, status, revision, lessonCount); \`get_unit\` lists one unit's lessons (id, title, order, status, criteria count, whether a model answer is set). Pass \`validate: true\` to \`get_unit\` to dry-run every lesson.
+- \`create_unit\` makes a draft unit at the end of the list. The id is made from the title (e.g. "Queries" → \`queries\`) and never changes, even if the title does: always use the \`unitId\` the result gives you.
+- \`update_unit\` changes the title or summary (\`summary: ""\` removes it). Titles are at most ${LIMITS.title} characters and summaries at most ${LIMITS.summary}; two units cannot have the same title.
+- \`reorder_units\` takes EVERY unit id in the new order; a list with a missing, unknown or repeated id is refused.
+- \`delete_unit\` deletes the unit and all its lessons. Call it first WITHOUT \`confirm\`: it changes nothing and returns what would be deleted. Show that to the teacher, and only then call it again with \`confirm: true\`.
+- \`publish_unit\` shows the unit's published lessons to pupils; \`unpublish_unit\` hides the whole unit again (its lessons keep their own status).`)
+
+  s.push(`## Lessons
+
+- \`create_lesson\` makes a draft lesson at the end of a unit, with an empty exercise on the \`library\` scenario. Lesson ids are unique across ALL units; a second "Intro" gets \`intro-2\`.
+- \`get_lesson\` returns the whole lesson, including the exercise and the model answer.
+- \`update_lesson\` replaces the title, \`bodyHtml\` and/or \`hints\` (at most ${LIMITS.hints} hints of at most ${LIMITS.hint} characters each, shown to the pupil one at a time). These edits are allowed on published lessons too, and the lesson stays published (a published lesson cannot be left without text).
+- \`reorder_lessons\` takes EVERY lesson id of the unit in the new order.
+- \`delete_lesson\` works like \`delete_unit\`: without \`confirm: true\` it only says what would be deleted.`)
+
+  s.push(`## Lesson text (HTML)
+
+The text is HTML. It is cleaned when you save it and again when a pupil's browser shows it. Only these tags are kept:
+${GUIDE_TAGS.map(t => `\`<${t}>\``).join(', ')}.
+
+- Use \`<h2>\`–\`<h4>\` for headings (the lesson title is the \`<h1>\`), \`<strong>\` and \`<em>\` (not \`<b>\`/\`<i>\`), \`<ul>\`/\`<ol>\` for steps, \`<table>\` with \`<thead>\`/\`<tbody>\`/\`<tr>\`/\`<th>\`/\`<td>\` for small tables, \`<code>\` for field names and typed values, \`<blockquote>\` for a tip.
+- Attributes: \`class\` on any tag, but only class names that start with \`lesson-\` (e.g. \`class="lesson-tip"\`; at most ${SANITIZE_LIMITS.maxClassTokens} names and ${n(SANITIZE_LIMITS.maxClassChars)} characters); \`href\` on \`<a>\` (only https://, http:// or mailto: addresses; \`rel="noopener noreferrer"\` is added for you; \`target="_blank"\` is allowed); \`src\`, \`alt\`, \`width\`, \`height\` on \`<img>\`. No \`style\`, \`id\`, event handlers (\`onclick\`), scripts, forms, iframes or SVG.
+- To show a literal angle bracket (for example a criterion such as \`&lt;50\` or a code sample), write \`&lt;\` and \`&gt;\`: a raw \`<\` followed by a letter counts as a tag.
+- Limits: at most ${n(SANITIZE_LIMITS.maxChars)} characters, ${n(SANITIZE_LIMITS.maxTags)} tags (opening and closing tags both count) and ${SANITIZE_LIMITS.maxDepth} levels of nesting.
+- Anything that is not allowed is removed, the cleaned text is saved, and the result's \`warnings\` say what was removed (for example "<b> element"): fix your HTML and send it again. Text that cannot be cleaned at all (too long, too deep) is refused with the reason and nothing is saved.`)
+
+  s.push(`## Pictures
+
+1. Call \`add_image\` with \`filename\`, \`dataBase64\` (the picture's bytes as base64) and \`alt\` (what the picture shows, for pupils who cannot see it).
+2. Pictures are PNG, JPEG, GIF or WebP, at most 1 MB each (${STORE_LIMITS.assets} pictures in all). The type is decided by the bytes; SVG and other files are refused. Identical pictures are stored once.
+3. The result gives \`url\` ("lesson-assets/…") and \`html\` (a ready \`<img>\` tag): put the \`html\` in \`bodyHtml\`.
+
+Images in lesson text may only point at \`lesson-assets/…\` files from \`add_image\`, or be small \`data:image/png|jpeg|gif|webp;base64,…\` images of at most ${n(MAX_DATA_IMAGE_CHARS)} characters. Pictures from other websites are removed.`)
+
+  s.push(`## The exercise: the start database
+
+Each lesson has ONE exercise. \`set_exercise_start\` chooses the database the pupil starts with:
+
+- \`scenario\`: one of the scenarios below (\`list_scenarios\` gives the same list).
+- \`relationships\`: true to keep the scenario's relationships, false to start without any (for lessons where pupils create them).
+- \`tables\` (optional): keep only these tables. \`withoutKeys\` (optional): remove these tables' primary keys so the pupil sets them.
+- \`savedQueries\`, \`forms\`, \`reports\` (optional): objects the pupil starts with (for example a query to fix).
+
+Scenarios:
+${scenarios.map(sc => `- \`${sc.id}\` (${sc.title}): ${sc.description} Tables: ${sc.tables.join(', ')}.`).join('\n')}
+
+Every scenario also has HIDDEN data with different IDs and awkward values. Checks are run on it too, so an answer that only works for the visible rows is caught.`)
+
+  s.push(`## Writing success criteria for pupils
+
+\`set_success_criteria\` replaces the whole list (at most ${LIMITS.criteria} criteria). Each criterion is shown to the pupil as a checklist item that ticks when its checks pass.
+
+- Write \`text\` for the pupil (at most ${LIMITS.criterionText} characters): one observable outcome, in the words of the exam, e.g. "tblLoans has LoanID as its primary key." Avoid "correctly" and "properly": say what correct looks like.
+- One criterion per thing the pupil does; give it the checks that decide it (ALL must pass). Use \`failMessage\` on a check to say, kindly and specifically, what to look at when it fails (don't give the answer away).
+- A criterion with \`selfCheck: true\` (and no checks) is a tick-box the pupil ticks themselves, e.g. "I can explain why LoanID is a good key." It is not counted when marking.
+- \`id\`s are optional: criterion ids are made from the text, check ids are c1, c2, … Every check is validated: a bad one is refused with its path, e.g. \`criteria[0].checks[1].expect.type\`.
+- The result's \`warnings\` point out things such as names the start database does not have (fine for tables the pupil creates).
+${CHECK_NOTES.map(x => `- ${x}`).join('\n')}`)
+
+  s.push(`## Check kinds
+
+\`describe_check_kinds\` returns this list as data. Fields every check has:
+${Object.entries(COMMON_CHECK_FIELDS).map(([k, v]) => `- \`${k}\`: ${v}`).join('\n')}
+
+${describeCheckKinds().map(d => `### ${d.kind}
+
+${d.purpose}
+
+${Object.entries(d.fields).map(([k, v]) => `- \`${k}\`: ${v}`).join('\n')}
+
+Example:
+${json(d.example)}`).join('\n\n')}`)
+
+  s.push(`## The model answer
+
+\`set_example_solution\` stores the database a pupil would end with after doing the exercise correctly: \`model\` (tables, relationships, queries, and optionally forms and reports) and \`data\` (the records of each table), at most ${n(MAX_EXAMPLE_RECORDS)} records in all. The easiest way to make one is to start from the start database and apply the change the pupil should make. It is used only by validation and is never shown to pupils.`)
+
+  s.push(`## Validation and publishing
+
+- \`validate_lesson\` changes nothing. It reports \`ok\`, \`problems\` (each one blocks publishing), \`atStart\` (each checked criterion must be "fail"), \`withExample\` (each must be "pass") and \`warnings\`. It checks that the lesson has text, that every check is well-formed, that nothing is already done at the start, that the model answer passes, and that every reference SQL runs on the visible AND hidden data (and does not pick records by ID number).
+- \`publish_lesson\` runs the same validation and is refused, with the report, while there are problems. A lesson with no text ("Add the lesson text first.") cannot be published. A lesson in a draft unit is saved as published but stays hidden until \`publish_unit\`.
+- A published lesson stays published when you edit it. Title, text and hints can always be changed. A change to its exercise (\`set_exercise_start\`, \`set_success_criteria\`, \`set_example_solution\`) is saved only if the lesson still validates; otherwise nothing is saved and the report comes back. To rework an exercise, \`unpublish_lesson\` first.
+- \`unpublish_lesson\` hides the lesson again. Pupils' saved work is kept either way.`)
+
+  s.push(`## Making it live: commit and push
+
+Publishing only changes files in the teacher's copy of the repository: \`content/units/<unit>/unit.json\`, \`content/units/<unit>/lessons/<lesson>.json\` and pictures in \`public/lesson-assets/\`. ${PUBLISH_NOTE} Remind the teacher to commit and push after publishing (for example: \`git add content public/lesson-assets\`, \`git commit -m "Add lesson …"\`, \`git push\`).`)
+
+  s.push(`## Errors, revisions and retries
+
+- A refused call returns \`isError: true\` and \`{ "errors": [ { "path", "message" } ] }\`: the path names the field (e.g. \`criteria[0].checks[1].kind\`) and the message says how to fix it. Fix the input; do not just send the same call again.
+- Every result echoes the stored id, revision and status. Ids are slugs (lowercase letters, digits and hyphens); they are never file paths and are never trimmed for you.
+- Each unit and lesson has a \`revision\` that goes up by one on every change. Pass the revision you last read as \`expectedRevision\` on updates: if someone else changed it meanwhile, nothing is saved and the error has path \`revision\`. Only then: call \`get_lesson\` (or \`get_unit\`) again, re-apply your change to what you read, and send it with the new revision.`)
+
+  s.push(`## Tool reference
+
+${tools.map(t => `- \`${t.name}\` (${t.title}): ${t.description}`).join('\n')}`)
+
+  return s.join('\n\n') + '\n'
+}
+
+export interface AuthorLessonArgs { unitTitle: string; learningGoal: string }
+
+/** The author_lesson prompt: a short walk through the workflow with the tools. */
+export function authorLessonPrompt({ unitTitle, learningGoal }: AuthorLessonArgs): string {
+  return `Write one lesson for the database simulator, in the unit "${unitTitle}", so that pupils can: ${learningGoal}
+
+Work through these steps with the authoring tools, and show me (the teacher) what you plan before saving anything big:
+1. Read the resource ${GUIDE_URI}. Call list_scenarios and describe_check_kinds.
+2. Call list_units. If a unit called "${unitTitle}" exists, use its id; otherwise create_unit with that title.
+3. create_lesson in that unit with a short title. Use the lessonId it returns.
+4. update_lesson with the lesson text as HTML (short paragraphs, <h2> headings, numbered steps) and two or three hints that get more specific. If a picture helps, add it with add_image and paste its html. Fix anything listed in "warnings".
+5. set_exercise_start: choose the scenario and what the pupil starts with, so the task is NOT already done.
+6. set_success_criteria: one pupil-friendly sentence per outcome, each with the checks that decide it; add a self-check item if useful.
+7. set_example_solution: the database a pupil would end with after doing it right.
+8. validate_lesson and fix every problem. Repeat until the report is ok.
+9. publish_lesson (and publish_unit if the unit is a draft). Then remind me to commit and push the content files.`
+}

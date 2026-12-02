@@ -497,6 +497,59 @@ Errors are `{ path, message }`; `<…>` marks a value filled in. The slug and re
 - problems(), read error: This could not be read (<error code>), so it was skipped.
 - problems(), same lesson id in two units: A lesson with this id is also in unit "<unitId>": lesson ids must be unique, so this copy was skipped.
 
+### Authoring MCP tools (Plan 5 Task 4, mcp/tools/*.ts and mcp/guide.ts, shown to the MCP client)
+
+Refusals are `{ errors: [{ path, message }] }` with isError; `<…>` marks a value filled in. Tool descriptions and input-field descriptions are in mcp/tools/*.ts (review them there). Store messages (above) pass through unchanged except the revision conflict.
+- Bad id argument: <field>: <store id message> Use <list_units|get_unit> to see the ids.
+- Unknown unit: Unit "<id>" does not exist. Use list_units to see the unit ids.
+- Unknown lesson: Lesson "<id>" does not exist. Use get_unit (or list_units) to see the lesson ids.
+- Revision conflict (path "revision"): "<title>" changed since you read it: the current revision is <n>. Call <get_lesson|get_unit> to read the current version, then make your change to that version (pass its revision as expectedRevision).
+- Unexpected server failure: The server could not finish <tool>. It may or may not have saved the change: call <get_lesson|get_unit> to see what is stored before doing anything else.
+- Lesson file too large: <The model answer|The lesson text> would make the lesson file <n> KB; a lesson file can be at most 1,024 KB. Make the model answer or the lesson smaller.
+- Exercise edit of a published lesson that fails validation: This lesson is published, so its exercise can only be changed to one that still passes validation, and this change gives <n> problem(s) (listed in "report"). Nothing was saved. Fix the problems, or call unpublish_lesson first.
+- Publishing a lesson with no text (also a validate_lesson problem): Add the lesson text first.
+- Emptying a published lesson's text: A published lesson needs text: write the lesson text, or call unpublish_lesson first.
+- Duplicate unit title: There is already a unit called "<title>" (id "<id>"): use that unit, or choose a different title.
+- Duplicate lesson title in a unit: This unit already has a lesson called "<title>" (id "<id>"): use that lesson, or choose a different title.
+- Request over 4 MB: The request is too large (<n> characters; the limit is <n>). Send pictures with add_image one at a time and keep model answers small.
+- update_unit with nothing to change: Nothing to change: give title and/or summary.
+- Reorder, missing ids: <unitIds|lessonIds> must list every id exactly once. Missing: "<id>", ….
+- Reorder, unknown ids: <field> lists ids that do not exist here: "<id>", …. Use <list_units|get_unit> to see the ids.
+- Reorder, repeated ids: <field> lists "<id>", … more than once: list every id exactly once.
+- delete_unit without confirm: Nothing was deleted. Deleting unit "<title>" would also delete its <n> lesson(s) (listed in "wouldDelete"). To delete them, call delete_unit again with confirm: true.
+- delete_lesson without confirm: Nothing was deleted. To delete the <draft|published> lesson "<title>", call delete_lesson again with confirm: true.
+- publish_unit with no published lesson (warning): This unit has no published lessons yet, so pupils will see nothing in it until you publish one (publish_lesson).
+- Already published / already draft (unit): The unit was already published; nothing changed. / The unit was already a draft; nothing changed.
+- unpublish_unit note: The unit and its lessons are hidden from pupils once the content files are committed and pushed.
+- After publishing (note): Pupils see the change once the teacher commits and pushes the content files (content/units and public/lesson-assets) to the repository; the site is rebuilt from it.
+- Lesson text over the limit: bodyHtml is too long: it has <n> characters; the limit is <SANITIZE_LIMITS.maxChars>. Shorten the text, or split the lesson in two.
+- Too many hints: hints has <n> hints; a lesson can have at most 20. Merge or remove some.
+- update_lesson with nothing to change: Nothing to change: give title, bodyHtml and/or hints.
+- Picture too large (checked on the base64 length before decoding): dataBase64 is too large: a picture can be at most 1 MB (1,398,104 base64 characters). Make the picture smaller (crop it, or save it as a JPEG) and try again with the smaller file.
+- Not base64: dataBase64 is not valid base64: send the picture's bytes encoded as base64 (A–Z, a–z, 0–9, + and /, with = padding), optionally starting with "data:image/png;base64,".
+- Empty base64: dataBase64 is empty: send the picture's bytes encoded as base64.
+- No alt text: alt is empty: describe the picture for pupils who cannot see it (for example "The Primary Key button in Design view").
+- Alt text too long: alt is too long: keep it under 300 characters and put longer explanations in the lesson text.
+- Too many criteria: criteria has <n> items; a lesson can have at most 12. Merge some, or split the lesson.
+- Model answer too big: data has <n> records in all; a model answer can have at most 5,000. Use the scenario's data plus only the records the pupil adds.
+- Model answer table without name/fields: Each table needs a "name" (text) and a "fields" list.
+- set_example_solution next step: Call validate_lesson to try the checks against the start and this model answer.
+- publish_lesson refused: The lesson cannot be published: validation found <n> problem(s) (listed in "report"). Fix them, then call publish_lesson again.
+- Lesson published in a draft unit (note): Its unit "<title>" is a draft, so pupils will not see this lesson until you call publish_unit.
+- Already published / already draft (lesson): The lesson was already published; nothing changed. / The lesson was already a draft; nothing changed.
+- unpublish_lesson note: The lesson is hidden from pupils once the content files are committed and pushed. Pupils' saved work for it is kept.
+- Unknown tool: Unknown tool "<name>". The tools are: <list>.
+- Missing argument: <path> is missing: add it (<text (a string)|a number|a whole number|true or false|a list ([ … ])|an object ({ … })>).
+- Wrong argument type: <path> must be <same list>.
+- Unknown argument field: Unknown field "<key>"[ in <path>]: remove it.[ The fields are: <list>.]
+- Value not allowed: <path> must be one of: <values>.
+- Other argument problem: <path|The arguments>: <zod message>.
+- Server instructions (initialize): Authoring tools for units and lessons of the database simulator. Read the resource guide://authoring first (workflow, HTML rules, check kinds, publishing), or use the author_lesson prompt.
+- describe_check_kinds notes (3, also in the guide): Query and report checks only see the START database (the scenario as set by set_exercise_start) plus the scenario's data: their reference SQL cannot use a table or field that the pupil creates during the exercise. Check created tables and fields with tableExists, field, primaryKey or relationship checks instead. / Every reference SQL is also run on the scenario's HIDDEN data, which has different IDs and awkward values: describe records by their values (Genre = 'Sci-Fi'), never by their ID numbers. / A criterion passes when all its checks pass. Each checked criterion must fail at the start and pass with the model answer (validate_lesson tells you).
+- Resource title/description: Authoring guide — How to write units and lessons with these tools: workflow, allowed HTML, pictures, success criteria, check kinds, validation, publishing.
+- Prompt author_lesson (title "Author a lesson"; args unitTitle, learningGoal): a 9-step walk-through beginning "Write one lesson for the database simulator, in the unit "<unitTitle>", so that pupils can: <learningGoal>" (full text in mcp/guide.ts, authorLessonPrompt).
+- Guide guide://authoring (generated; section titles only): Authoring units and lessons for the database simulator; Workflow; Units; Lessons; Lesson text (HTML); Pictures; The exercise: the start database; Writing success criteria for pupils; Check kinds (one subsection per kind, from describe_check_kinds); The model answer; Validation and publishing; Making it live: commit and push; Errors, revisions and retries; Tool reference (generated from the tool list).
+
 ## Check in real Access
 
 Wording to confirm against UK Access:

@@ -1,0 +1,159 @@
+// Lesson tools: create_lesson, get_lesson, update_lesson, reorder_lessons, delete_lesson.
+// Lesson text is cleaned with sanitizeLessonHtml BEFORE it reaches the (strict) store: what was removed
+// comes back as warnings so the client can fix its HTML; text that cannot be cleaned is refused.
+import { z } from 'zod'
+import { LIMITS, slugify } from '../../src/content/validate'
+import { SANITIZE_LIMITS } from '../../src/content/sanitize'
+import type { Lesson } from '../../src/content/types'
+import {
+  MSG, Refusal, allLessonIds, checkLessonFits, done, echoLesson, loadLesson, loadUnit, optRevision, sameTitle,
+  storeErrors, updateLesson, type ToolContext, type ToolDef,
+} from './common'
+import { expectedRevisionArg, orderProblems, unitIdArg } from './units'
+
+export const lessonIdArg = z.string().describe('The lesson id (a slug such as "sort-a-query"), exactly as returned by create_lesson or get_unit.')
+
+const n = (x: number) => x.toLocaleString('en-GB')
+
+const LMSG = {
+  bodyTooLong: (chars: number) => `bodyHtml is too long: it has ${n(chars)} characters; the limit is ${n(SANITIZE_LIMITS.maxChars)}. Shorten the text, or split the lesson in two.`,
+  tooManyHints: (count: number) => `hints has ${count} hints; a lesson can have at most ${LIMITS.hints}. Merge or remove some.`,
+  nothingToChange: 'Nothing to change: give title, bodyHtml and/or hints.',
+  wouldDelete: (title: string, status: string) => `Nothing was deleted. To delete the ${status} lesson "${title}", call delete_lesson again with confirm: true.`,
+}
+
+/** Cleans lesson HTML: the sanitised text plus what was removed, or a Refusal for text that cannot be cleaned. */
+export function cleanBody(ctx: ToolContext, html: string): { html: string; warnings: string[] } {
+  if (html.length > SANITIZE_LIMITS.maxChars) throw new Refusal([{ path: 'bodyHtml', message: LMSG.bodyTooLong(html.length) }])
+  const s = ctx.dom.sanitize(html)
+  if (s.error !== undefined) throw new Refusal([{ path: 'bodyHtml', message: s.error }])
+  return { html: s.html, warnings: s.removed }
+}
+
+function duplicateTitle(lessons: Lesson[], title: string, except?: string): Refusal | null {
+  const same = lessons.find(l => l.id !== except && sameTitle(l.title, title))
+  return same ? new Refusal([{ path: 'title', message: MSG.duplicateLessonTitle(same.title, same.id) }]) : null
+}
+
+export const lessonTools: ToolDef[] = [
+  {
+    name: 'create_lesson',
+    title: 'Create a lesson',
+    description: 'Creates a draft lesson at the end of a unit, with an empty exercise on the "library" scenario (relationships on, no success criteria, no model answer). Its id is made from the title and returned as lessonId: use that id from now on. bodyHtml is cleaned: anything removed is listed in "warnings" so you can fix it.',
+    input: {
+      unitId: unitIdArg,
+      title: z.string().describe('The lesson title pupils see, 1 to 120 characters, different from the other lessons in the unit.'),
+      bodyHtml: z.string().optional().describe('Optional. The lesson text as HTML (see guide://authoring for the allowed tags). Can be set later with update_lesson.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    async run(args, ctx) {
+      const title = args.title as string
+      const body = typeof args.bodyHtml === 'string' ? cleanBody(ctx, args.bodyHtml) : { html: '', warnings: [] }
+      for (let attempt = 0; ; attempt++) {
+        const { unit, lessons } = await loadUnit(ctx, args.unitId)
+        const dup = duplicateTitle(lessons, title)
+        if (dup) throw dup
+        const lesson: Lesson = {
+          id: slugify(title, await allLessonIds(ctx)), unitId: unit.id, title,
+          order: lessons.reduce((m, l) => Math.max(m, l.order), 0) + 1, status: 'draft', revision: 0,
+          bodyHtml: body.html, hints: [],
+          exercise: { start: { scenario: 'library', relationships: true }, successCriteria: [] },
+        }
+        await checkLessonFits(ctx, lesson, null, {})
+        const saved = await ctx.store.putLesson(lesson, { expectedRevision: 0 })
+        if (saved.ok) return done({ ...echoLesson(saved.value), order: saved.value.order, warnings: body.warnings })
+        if (saved.errors.some(e => e.path === 'revision') && attempt < 3) continue // the id was taken meanwhile
+        throw new Refusal(storeErrors(saved.errors, 'lessonId', 'get_lesson'))
+      }
+    },
+  },
+  {
+    name: 'get_lesson',
+    title: 'Get a lesson',
+    description: 'Returns the whole lesson: title, status, revision, body HTML, hints and the exercise (start, success criteria with their checks, and the model answer).',
+    input: { lessonId: lessonIdArg },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    async run(args, ctx) {
+      const lesson = await loadLesson(ctx, args.lessonId)
+      return done({ ...echoLesson(lesson), lesson: lesson as unknown as Record<string, unknown> })
+    },
+  },
+  {
+    name: 'update_lesson',
+    title: 'Update a lesson',
+    description: 'Changes a lesson\'s title, text (bodyHtml) and/or hints; each one given replaces the old one. bodyHtml is cleaned and the cleaned text is saved: anything removed is listed in "warnings" (fix your HTML and send it again). Allowed on published lessons too (they stay published).',
+    input: {
+      lessonId: lessonIdArg,
+      title: z.string().optional().describe('Optional. The new title, 1 to 120 characters.'),
+      bodyHtml: z.string().optional().describe('Optional. The new lesson text as HTML (see guide://authoring). "" empties a draft.'),
+      hints: z.array(z.string()).optional().describe(`Optional. The new list of hints, shown one at a time (at most ${LIMITS.hints}, each at most ${LIMITS.hint} characters; [] removes them).`),
+      expectedRevision: expectedRevisionArg,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    async run(args, ctx) {
+      if (args.title === undefined && args.bodyHtml === undefined && args.hints === undefined) throw new Refusal([{ path: '', message: LMSG.nothingToChange }])
+      const hints = args.hints as string[] | undefined
+      if (hints && hints.length > LIMITS.hints) throw new Refusal([{ path: 'hints', message: LMSG.tooManyHints(hints.length) }])
+      const body = typeof args.bodyHtml === 'string' ? cleanBody(ctx, args.bodyHtml) : null
+      const current = await loadLesson(ctx, args.lessonId)
+      if (typeof args.title === 'string') {
+        const dup = duplicateTitle((await loadUnit(ctx, current.unitId)).lessons, args.title, current.id)
+        if (dup) throw dup
+      }
+      const saved = await updateLesson(ctx, args.lessonId, l => ({
+        ...l,
+        ...(typeof args.title === 'string' ? { title: args.title } : {}),
+        ...(body ? { bodyHtml: body.html } : {}),
+        ...(hints ? { hints } : {}),
+      }), { expectedRevision: optRevision(args.expectedRevision) })
+      return done({ ...echoLesson(saved), warnings: body?.warnings ?? [] })
+    },
+  },
+  {
+    name: 'reorder_lessons',
+    title: 'Reorder lessons',
+    description: 'Puts a unit\'s lessons in the order given. lessonIds must list EVERY lesson id of the unit exactly once (get_unit shows them); a list with missing, unknown or repeated ids is refused and nothing changes.',
+    input: {
+      unitId: unitIdArg,
+      lessonIds: z.array(z.string()).describe('Every lesson id of the unit, in the new order.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    async run(args, ctx) {
+      const { lessons } = await loadUnit(ctx, args.unitId)
+      const errors = orderProblems('lessonIds', args.lessonIds as unknown[], lessons.map(l => l.id), 'get_unit')
+      if (errors.length) throw new Refusal(errors)
+      const out = []
+      for (const [i, id] of (args.lessonIds as string[]).entries()) {
+        const l = lessons.find(x => x.id === id)!
+        const saved = l.order === i + 1 ? l : await updateLesson(ctx, id, x => ({ ...x, order: i + 1 }))
+        out.push({ id: saved.id, title: saved.title, order: saved.order, revision: saved.revision })
+      }
+      return done({ unitId: args.unitId as string, lessons: out })
+    },
+  },
+  {
+    name: 'delete_lesson',
+    title: 'Delete a lesson',
+    description: 'Deletes a lesson (and its exercise and model answer). Without confirm: true it deletes nothing and returns what would be deleted. Pictures are kept. Pupils\' saved work for it is kept in their browsers but the lesson disappears from the site.',
+    input: {
+      lessonId: lessonIdArg,
+      confirm: z.boolean().optional().describe('true to really delete. Leave it out first to see what would be deleted.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    async run(args, ctx) {
+      const lesson = await loadLesson(ctx, args.lessonId)
+      if (args.confirm !== true) {
+        return done({
+          deleted: false,
+          wouldDelete: { lesson: { id: lesson.id, unitId: lesson.unitId, title: lesson.title, status: lesson.status, criteriaCount: lesson.exercise.successCriteria.length } },
+          message: LMSG.wouldDelete(lesson.title, lesson.status),
+        })
+      }
+      const r = await ctx.store.deleteLesson(lesson.id)
+      if (!r.ok) throw new Refusal(storeErrors(r.errors, 'lessonId', 'get_lesson'))
+      return done({ deleted: true, lessonId: lesson.id, unitId: lesson.unitId, title: lesson.title })
+    },
+  },
+]
+
+export const LESSON_MESSAGES = LMSG
