@@ -369,7 +369,7 @@ Each validator message comes with the path of the value at fault (for example `e
 - Bad selfCheck (src/content/validate): "selfCheck" must be true; leave it out for a criterion decided by checks.
 - Self-check with checks (src/content/validate): A self-check criterion has no checks: remove "checks" or remove "selfCheck".
 - Id differs from where the file is stored (src/content/validate): Must be "<expected>" (where this file is stored), got "<value>".
-- Removed from lesson HTML (src/content/sanitize, the `removed` list): "<tag> element"; "<name> attribute"; "comment"; "CDATA section"; "link href not allowed: <value>"; "target attribute not allowed: <value>"; "img src not allowed: <value>"; "img src not allowed: <value> (too large: <n> characters; the limit is 204800)"; "<width|height> attribute not allowed: <value>"; "<img> element without an allowed src"; "class token not allowed: <token>" (only class names starting "lesson-" are kept). Values are cut to 60 characters (…) and control characters shown as \uXXXX.
+- Removed from lesson HTML (src/content/sanitize, the `removed` list): "<tag> element"; "<name> attribute"; "comment"; "CDATA section"; "link href not allowed: <value>"; "target attribute not allowed: <value>"; "img src not allowed: <value>"; "image too large: use add_image (a data: image may have at most 50000 characters; this one has <n>)"; "<width|height> attribute not allowed: <value>"; "<img> element without an allowed src"; "class token not allowed: <token>" (only class names starting "lesson-" are kept); "class token dropped: <token> (at most 8 class names)"; "class attribute too long: <value> (at most 200 characters)". Values are cut to 60 characters (…) and control characters shown as \uXXXX.
 - Reserved id (src/content/validate): "<id>" is a reserved word: choose another id.
 - Not plain JSON inside checks, start objects or the example (src/content/validate): Expected plain JSON data (text, numbers, true/false, null, lists and objects).
 - Reserved key inside checks, start objects or the example (src/content/validate): The key "<key>" is not allowed: rename it.
@@ -377,11 +377,12 @@ Each validator message comes with the path of the value at fault (for example `e
 - Lesson HTML not text (src/content/sanitize, `error`): Lesson text must be text.
 - No DOM to clean with (src/content/sanitize, `error`): The lesson text cannot be cleaned here: no DOM is available (in Node, pass { window } from jsdom).
 - Lesson HTML too long (src/content/sanitize, `error`): The text is too long: it has <n> characters; the limit is 204800.
-- Too many tags (src/content/sanitize, `error`): The text is too complicated: it has more than 5000 tags.
+- Too many tags (src/content/sanitize, `error`): The text is too complicated: it has more than 3000 tags (opening and closing).
 - Nested too deep (src/content/sanitize, `error`): The text is too complicated: its tags are nested more than 100 deep.
 - Nothing left after cleaning, nothing reported (src/content/sanitize, `error`): Nothing could be kept from this text.
 - Cleaning does not settle (src/content/sanitize, `error`): The text could not be made safe: it changes each time it is cleaned.
-- Unexpected failure while cleaning (src/content/sanitize, `error`): The text could not be cleaned (<reason>).
+- Too complicated after parsing, output too large, or an internal failure while cleaning (src/content/sanitize, `error`): The text is too complicated to be saved safely. Make it simpler.
+- Lesson text limits (guide text for the MCP client, Task 4/6): Lesson text (bodyHtml) may be up to 200 KB, with at most 3000 tags counting opening and closing tags (about 1500 elements), nested at most 100 deep (a table cell counts 4 levels: table, tbody, tr, td). Every "<" followed by a letter, "/", "!" or "?" counts as a tag, even inside comments or attribute values. Pictures over 50000 characters as data: URIs must be added with add_image. Class names must start "lesson-" (at most 8 per element, 200 characters).
 
 ### Lesson checks, scenarios, compiling and validate_lesson (Plan 5 Task 2, shown to the MCP client)
 

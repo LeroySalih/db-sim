@@ -2,17 +2,32 @@
 // rendered in pupils' browsers, so only a small allow-list of formatting survives and everything
 // removed is reported in readable words. Used on write (MCP server, jsdom window) and again on
 // render (browser). Pure: a fresh DOMPurify instance per pass, so no hooks or state leak between calls.
-// Never throws: input it cannot handle safely gives `{ html: '', removed: [], error }`.
+// Never throws: input it cannot handle safely gives `{ html: '', removed: [], error }`. The MCP server (on
+// write) and the app (on render) must both call this same function, so they cannot disagree: any output
+// it accepts passes its own limits again.
 
 /* oxlint-disable no-control-regex -- URLs are cleaned of control characters on purpose */
 import createDOMPurify from 'dompurify'
 import type { Config, WindowLike } from 'dompurify'
 
-/** Largest `data:` image URI kept in a lesson body, in characters (200 KB). */
-export const MAX_DATA_IMAGE_CHARS = 200 * 1024
+/** Largest `data:` image URI kept in a lesson body, in characters; bigger pictures go through add_image. */
+export const MAX_DATA_IMAGE_CHARS = 50_000
 
-/** Limits checked on the raw text before it is parsed (deep or huge markup is slow or crashes the parser). */
-export const SANITIZE_LIMITS = { maxChars: 200 * 1024, maxTags: 5000, maxDepth: 100 } as const
+/**
+ * Limits on the lesson text (deep or huge markup is slow or crashes the parser). Checked on the raw
+ * text (a scan that over-counts), on the parsed document before DOMPurify runs, and on the output,
+ * so text accepted when it is saved is accepted again when it is rendered.
+ * maxTags counts opening and closing tags (and comments, <!…>, <?…>); maxElements counts parsed elements.
+ */
+export const SANITIZE_LIMITS = {
+  maxChars: 200 * 1024,
+  maxOutputChars: 400 * 1024,
+  maxTags: 3000,
+  maxElements: 3000,
+  maxDepth: 100,
+  maxClassTokens: 8,
+  maxClassChars: 200,
+} as const
 
 const TAGS = ['p', 'br', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'strong', 'em', 'u', 'code', 'pre', 'blockquote',
   'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img', 'a', 'span', 'div']
@@ -57,19 +72,21 @@ const SAFE_HREF = /^(?:https?:\/\/|mailto:)[^\u0000-\u001f\u007f]+$/i
 const PIXELS = /^\d{1,4}$/
 const CLASS_TOKEN = /^lesson-[a-z0-9-]{1,40}$/
 
+const FORMATTING = new Set(['a', 'b', 'big', 'code', 'em', 'font', 'i', 'nobr', 's', 'small', 'strike', 'strong', 'tt', 'u'])
+/** Elements the scan may expect the parser to make (tags plus re-opened formatting elements) before parsing is refused. */
+const MAX_ELEMENT_ESTIMATE = 3 * 3000
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr', 'keygen'])
-const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext'])
 
 // ----- messages (drafted wording, listed in docs/superpowers/plans/ui-wording-for-review.md) -----
 const ERR = {
   notText: 'Lesson text must be text.',
   noWindow: 'The lesson text cannot be cleaned here: no DOM is available (in Node, pass { window } from jsdom).',
   tooLong: (n: number) => `The text is too long: it has ${n} characters; the limit is ${SANITIZE_LIMITS.maxChars}.`,
-  tooManyTags: `The text is too complicated: it has more than ${SANITIZE_LIMITS.maxTags} tags.`,
+  tooManyTags: `The text is too complicated: it has more than ${SANITIZE_LIMITS.maxTags} tags (opening and closing).`,
   tooDeep: `The text is too complicated: its tags are nested more than ${SANITIZE_LIMITS.maxDepth} deep.`,
   nothingKept: 'Nothing could be kept from this text.',
   unstable: 'The text could not be made safe: it changes each time it is cleaned.',
-  failed: (why: string) => `The text could not be cleaned (${why}).`,
+  tooComplicated: 'The text is too complicated to be saved safely. Make it simpler.',
 }
 
 /** A value for a reason: control characters shown as \uXXXX, at most 60 characters. */
@@ -88,7 +105,7 @@ function cleanHref(v: string): string {
 function srcProblem(v: string): string | null {
   if (v.startsWith('data:')) {
     if (!DATA_IMAGE.test(v)) return `img src not allowed: ${short(v)}`
-    if (v.length > MAX_DATA_IMAGE_CHARS) return `img src not allowed: ${short(v)} (too large: ${v.length} characters; the limit is ${MAX_DATA_IMAGE_CHARS})`
+    if (v.length > MAX_DATA_IMAGE_CHARS) return `image too large: use add_image (a data: image may have at most ${MAX_DATA_IMAGE_CHARS} characters; this one has ${v.length})`
     return null
   }
   if (!SAFE_ASSET.test(v) || v.includes('..')) return `img src not allowed: ${short(v)}`
@@ -96,50 +113,77 @@ function srcProblem(v: string): string | null {
 }
 
 /**
- * One linear pass over the raw text, like a rough HTML tokenizer: counts tags, the deepest nesting
- * (opens minus closes of non-void tags; unclosed tags count as open) and collects the tag names used.
- * Comments, raw-text element content and quoted attribute values are skipped.
+ * One linear pass over the raw text that OVER-counts, never under-counts: every '<' followed by a
+ * letter, '/', '!' or '?' is a tag, whatever its context (inside a comment, an attribute value,
+ * <textarea>, <noscript>, <svg><title> …). Depth uses a stack of names: a non-void opening tag
+ * (also `<div/>`) pushes; a closing tag pops up to and including the nearest element of that name,
+ * and is ignored when there is none (as the HTML parser ignores a stray closer). Collects tag names.
  */
 function scan(s: string): { error?: string; names: Set<string> } {
   const names = new Set<string>()
-  const lower = s.toLowerCase()
-  const n = s.length
-  let i = 0, tags = 0, depth = 0
-  const tagRe = /<(\/?)([a-zA-Z][^\s/>]*)/y
-  while (i < n) {
-    const j = s.indexOf('<', i)
-    if (j < 0) break
-    if (s.startsWith('<!--', j)) { const k = s.indexOf('-->', j + 4); i = k < 0 ? n : k + 3; continue }
-    if (s[j + 1] === '!' || s[j + 1] === '?') { const k = s.indexOf('>', j); i = k < 0 ? n : k + 1; continue }
-    tagRe.lastIndex = j
-    const m = tagRe.exec(s)
-    if (!m) { i = j + 1; continue }
-    const close = m[1] === '/'
-    const name = m[2].toLowerCase()
-    names.add(name)
+  const stack: string[] = []
+  const nameRe = /([a-zA-Z][^\s/>]*)/y
+  let tags = 0
+  // The parser re-opens formatting elements (<b>, <em>, …) left open when a block closes, so a few
+  // tags can make many elements. Over-estimate: every tag may re-open every unclosed formatting element.
+  const openFormatting = new Map<string, number>()
+  let unclosedFormatting = 0
+  let elementEstimate = 0
+  for (let j = s.indexOf('<'); j >= 0; j = s.indexOf('<', j + 1)) {
+    const c = s[j + 1]
+    if (c === undefined) break
+    const close = c === '/'
+    if (!(close || c === '!' || c === '?' || /[a-zA-Z]/.test(c))) continue
     if (++tags > SANITIZE_LIMITS.maxTags) return { error: ERR.tooManyTags, names }
-    // Skip the attributes up to the closing '>', honouring quoted values.
-    let k = j + m[0].length
-    while (k < n && s[k] !== '>') {
-      if (s[k] === '=') {
-        k++
-        while (k < n && /\s/.test(s[k])) k++
-        const q = s[k]
-        if (q === '"' || q === "'") { const e = s.indexOf(q, k + 1); k = e < 0 ? n : e + 1; continue }
-      }
-      k++
+    elementEstimate += 1 + unclosedFormatting
+    if (elementEstimate > MAX_ELEMENT_ESTIMATE) return { error: ERR.tooComplicated, names }
+    if (c === '!' || c === '?') continue
+    nameRe.lastIndex = close ? j + 2 : j + 1
+    const m = nameRe.exec(s)
+    if (!m) continue
+    const name = m[1].toLowerCase()
+    names.add(name)
+    if (FORMATTING.has(name)) {
+      const open = openFormatting.get(name) ?? 0
+      if (!close) { openFormatting.set(name, open + 1); unclosedFormatting++ }
+      else if (open > 0) { openFormatting.set(name, open - 1); unclosedFormatting-- }
     }
-    if (close) depth = Math.max(0, depth - 1)
-    else if (!VOID.has(name)) {
-      if (++depth > SANITIZE_LIMITS.maxDepth) return { error: ERR.tooDeep, names }
-    }
-    i = k + 1
-    if (!close && RAW_TEXT.has(name)) {
-      const e = lower.indexOf('</' + name, i)
-      i = e < 0 ? n : e
+    if (close) {
+      const at = stack.lastIndexOf(name)
+      if (at >= 0) stack.length = at
+    } else if (!VOID.has(name)) {
+      stack.push(name)
+      if (stack.length > SANITIZE_LIMITS.maxDepth) return { error: ERR.tooDeep, names }
     }
   }
   return { names }
+}
+
+/**
+ * Elements and deepest nesting under `root`, counted without recursion (template contents included);
+ * stops early once a limit is passed. Returns true when within the limits.
+ */
+function withinLimits(root: Node, startDepth: number, startCount: number): boolean {
+  // depth = number of element ancestors inside <body>; 100 nested elements give 0 … 99.
+  let elements = startCount
+  const stack: [Node, number][] = [[root, startDepth]]
+  while (stack.length) {
+    const [node, depth] = stack.pop()!
+    if (node.nodeType === 1) {
+      if (++elements > SANITIZE_LIMITS.maxElements || depth >= SANITIZE_LIMITS.maxDepth) return false
+    }
+    const content = (node as { content?: Node }).content
+    if (content && content.nodeType === 11) stack.push([content, depth])
+    for (let ch = node.firstChild; ch; ch = ch.nextSibling) stack.push([ch, node.nodeType === 1 ? depth + 1 : depth])
+  }
+  return true
+}
+
+/** Parses `html` the way DOMPurify does (a whole document, scripting off) and checks the limits on <body>. */
+function parsedWithinLimits(html: string, win: WindowLike): boolean {
+  const doc = new win.DOMParser().parseFromString('<!DOCTYPE html><html><head></head><body>' + html, 'text/html')
+  // <html> is at depth -2 and <head>/<body> at -1, and those three are not counted.
+  return withinLimits(doc.documentElement, -2, -3)
 }
 
 /** One DOMPurify pass with a fresh instance and our hooks. */
@@ -164,9 +208,16 @@ function purifyOnce(html: string, win: WindowLike): { html: string; removed: str
     if (name !== 'class' && !(ATTRS_BY_TAG[tag] ?? []).includes(name)) { data.keepAttr = false; return }
     const v = data.attrValue
     if (name === 'class') {
+      if (v.length > SANITIZE_LIMITS.maxClassChars) {
+        data.keepAttr = false
+        note(node, name, `class attribute too long: ${short(v)} (at most ${SANITIZE_LIMITS.maxClassChars} characters)`)
+        return
+      }
       const tokens = [...new Set(v.split(/[\t\n\f\r ]+/).filter(Boolean))]
-      const kept = tokens.filter(t => CLASS_TOKEN.test(t))
+      const valid = tokens.filter(t => CLASS_TOKEN.test(t))
+      const kept = valid.slice(0, SANITIZE_LIMITS.maxClassTokens)
       for (const t of tokens) if (!CLASS_TOKEN.test(t)) extra.push(`class token not allowed: ${short(t)}`)
+      for (const t of valid.slice(SANITIZE_LIMITS.maxClassTokens)) extra.push(`class token dropped: ${short(t)} (at most ${SANITIZE_LIMITS.maxClassTokens} class names)`)
       if (kept.length) data.attrValue = kept.join(' ')
       else { data.keepAttr = false; if (tokens.length) note(node, name, '') }
     } else if (tag === 'a' && name === 'href') {
@@ -222,7 +273,7 @@ function purifyOnce(html: string, win: WindowLike): { html: string; removed: str
  * an `is` attribute keeps its "is value" after DOMPurify removes the attribute, and the serialiser
  * writes it back (`<p is="x">`); such elements are rebuilt without it.
  */
-function reserialise(html: string, win: WindowLike): string {
+function reserialise(html: string, win: WindowLike): { html: string; withinLimits: boolean } {
   const doc = (win as unknown as Window).document
   const tpl = doc.createElement('template')
   tpl.innerHTML = html
@@ -232,8 +283,13 @@ function reserialise(html: string, win: WindowLike): string {
     while (el.firstChild) fresh.appendChild(el.firstChild)
     el.replaceWith(fresh)
   }
-  return tpl.innerHTML
+  // The template content itself is not an element; its children are at depth 0.
+  return { html: tpl.innerHTML, withinLimits: withinLimits(tpl.content, -1, 0) }
 }
+
+/** A last resort only: the deterministic limits above are what normally refuse slow input. */
+const TIME_BUDGET_MS = 5000
+const now = () => (globalThis.performance ?? Date).now()
 
 export interface SanitizeOptions {
   /** The DOM to parse with. Defaults to the global `window` (browser, or a jsdom test environment). */
@@ -258,19 +314,36 @@ export function sanitizeLessonHtml(html: string, opts: SanitizeOptions = {}): Sa
     if (!win) return fail(ERR.noWindow)
     const scanned = scan(html)
     if (scanned.error) return fail(scanned.error)
+    // The parser can make more elements than there are tags (it re-opens formatting elements), so
+    // the parsed document is checked too, before the slow part.
+    if (!parsedWithinLimits(html, win)) return fail(ERR.tooComplicated)
 
+    const started = now()
     const first = purifyOnce(html, win)
     const removed = [...first.removed]
+    // The output must pass the same checks, so text accepted when saved is accepted when rendered
+    // (checked before the confirming passes, which are as slow as the first).
+    const outputProblem = (out: { html: string; withinLimits: boolean }): string | undefined => {
+      if (out.html.length > SANITIZE_LIMITS.maxOutputChars || !out.withinLimits) return ERR.tooComplicated
+      return scan(out.html).error
+    }
     // Reach a fixed point: what the page will parse must sanitise to itself.
-    let current = reserialise(first.html, win)
+    let parsed = reserialise(first.html, win)
+    const problem = outputProblem(parsed)
+    let current = parsed.html
+    if (problem) return fail(problem)
     let stable = false
     for (let pass = 0; pass < 3; pass++) {
       const next = purifyOnce(current, win)
       removed.push(...next.removed)
       if (next.html === current) { stable = true; break }
-      current = reserialise(next.html, win)
+      parsed = reserialise(next.html, win)
+      const later = outputProblem(parsed)
+      if (later) return fail(later)
+      current = parsed.html
     }
     if (!stable) return fail(ERR.unstable)
+    if (now() - started > TIME_BUDGET_MS) return fail(ERR.tooComplicated)
 
     // Tags the parser dropped before DOMPurify saw them (<frameset>, a second <body>, …) or that sat
     // inside a removed element (<circle> in <svg>): report each disallowed tag name the input used.
@@ -281,7 +354,8 @@ export function sanitizeLessonHtml(html: string, opts: SanitizeOptions = {}): Sa
     const unique = [...new Set(removed)]
     if (current === '' && unique.length === 0 && html.trim() !== '') return fail(ERR.nothingKept)
     return { html: current, removed: unique }
-  } catch (e) {
-    return fail(ERR.failed(e instanceof Error ? e.message : String(e)))
+  } catch {
+    // e.g. "Maximum call stack size exceeded" or "a node selected for removal could not be detached"
+    return fail(ERR.tooComplicated)
   }
 }
