@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 // Task sidebar (Plan 3, Task 9): task list, instructions, Check / Hint / Reset, progress, saving,
 // export / import, and the per-task workspace remount.
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createMemoryStore, type SavedTask, type Store } from '../../../src/storage'
+import { buildExport, createMemoryStore, type AcquireWriterLock, type SavedTask, type Store } from '../../../src/storage'
 import { taskById, taskSet } from '../../../src/tasks'
 import { runTaskChecks } from '../../../src/tasks/run'
 import { baseSnapshot, startWorkspace } from '../../../src/tasks/snapshot'
 import { TaskApp } from '../../../src/ui/tasks/TaskApp'
-import { TaskProvider } from '../../../src/ui/tasks/TaskProvider'
+import { AUTOSAVE_MAX_WAIT_MS, AUTOSAVE_MS, TaskProvider, useTasks, type TasksApi } from '../../../src/ui/tasks/TaskProvider'
 import type { Workspace } from '../../../src/workspace/types'
 import { fixtures } from '../../tasks/fixtures/batchA'
 
@@ -42,11 +42,19 @@ async function seed(store: Store, taskId: string, workspace: Workspace, extra: P
   await store.saveMeta({ currentTaskId: taskId, events: [], taskSetId: taskSet.id, taskSetVersion: taskSet.version })
 }
 
-async function mount(store: Store) {
+/** Lets a test reach the task layer's API directly (always the latest render's copy). */
+type Probe = { api: TasksApi | null }
+function ProbeApi({ probe }: { probe: Probe }) {
+  probe.api = useTasks()
+  return null
+}
+
+async function mount(store: Store, opts: { probe?: Probe; writerLock?: AcquireWriterLock } = {}) {
   const user = userEvent.setup()
   const r = render(
-    <TaskProvider taskSet={taskSet} store={store}>
+    <TaskProvider taskSet={taskSet} store={store} writerLock={opts.writerLock}>
       <TaskApp />
+      {opts.probe && <ProbeApi probe={opts.probe} />}
     </TaskProvider>,
   )
   const aside = await screen.findByRole('complementary', { name: 'Task sidebar' })
@@ -426,5 +434,314 @@ describe('task sidebar', () => {
     const { user: user2 } = await mount(store)
     expect(sb().getByText('Task 2 of 15')).toBeInTheDocument()
     expect(await firstNameShown(user2)).toBe('Zed')
+  })
+})
+
+// ---- review fixes (Task 9 fix wave) ------------------------------------------------------------
+
+/** Lets queued promise callbacks run (no timers involved). */
+async function flushMicrotasks() {
+  for (let i = 0; i < 50; i++) await Promise.resolve()
+}
+
+/** The current task's workspace with the first member renamed (a committed edit, as the app reports it). */
+function editedWorkspace(api: TasksApi, firstName: string): Workspace {
+  const ws = structuredClone(api.session.tasks[api.current.id].workspace)
+  ws.data.tblMembers[0].FirstName = firstName
+  return ws
+}
+
+const savedFirstName = async (store: Store, taskId: string) => (await store.load())?.tasks[taskId]?.workspace.data.tblMembers[0].FirstName
+
+const fakeLock = (acquired: boolean) => {
+  const release = vi.fn()
+  const lock: AcquireWriterLock = () => ({ acquired: Promise.resolve(acquired), release })
+  return { lock, release }
+}
+
+const ANOTHER_TAB_TEXT = "Database Practice is open in another tab. Changes in this tab won't be saved — use the other tab."
+const STORAGE_TEXT = "Your progress can't be saved in this browser (private browsing?). Use Export progress to keep your work."
+
+describe('task sidebar: review fixes', () => {
+  it('(f) a workspace report whose key is not the live key is dropped (switch before the next render)', async () => {
+    const { store } = spyStore()
+    const probe: Probe = { api: null }
+    await mount(store, { probe })
+    const api = probe.api!
+    const stale = editedWorkspace(api, 'Stale')
+    await act(async () => {
+      expect(await api.select('t02')).toBe(true)
+      // The old app subtree's pending effect reports with its own key before React re-renders.
+      api.onWorkspaceChange('t01:0', stale)
+    })
+    await sb().findByText('Task 2 of 15')
+    const s = probe.api!.session
+    expect(s.tasks.t02.workspace.data.tblMembers[0].FirstName).toBe(FIRST)
+    expect(s.tasks.t01.workspace.data.tblMembers[0].FirstName).toBe(FIRST)
+    expect(probe.api!.mountKey).toBe('t02:0')
+    // A report with the live key is taken, into the task named by the key.
+    // (Workspace reports update the session without a re-render: read it back from the store.)
+    act(() => probe.api!.onWorkspaceChange('t02:0', editedWorkspace(probe.api!, 'Live')))
+    await waitFor(async () => expect(await savedFirstName(store, 't02')).toBe('Live'))
+    expect(await savedFirstName(store, 't01')).not.toBe('Stale')
+  })
+
+  it('(f) after Reset task, a late report from the replaced app (before the next render) does not undo the reset', async () => {
+    const { store } = spyStore()
+    const probe: Probe = { api: null }
+    const { user } = await mount(store, { probe })
+    act(() => probe.api!.onWorkspaceChange('t01:0', editedWorkspace(probe.api!, 'Zed')))
+    await waitFor(async () => expect(await savedFirstName(store, 't01')).toBe('Zed'))
+    const zed = (await store.load())!.tasks.t01.workspace
+    const api = probe.api!
+    // Answer the reset question without a render in between (the app's own dialog needs one).
+    api.registerApp({
+      commitActive: async () => true,
+      drain: async () => {},
+      getState: () => {
+        throw new Error('not used')
+      },
+      confirm: async () => 'yes',
+    })
+    await act(async () => {
+      expect(await api.resetTask()).toBe(true)
+      api.onWorkspaceChange('t01:0', zed) // late, from the old subtree
+    })
+    window.dispatchEvent(new Event('pagehide')) // save anything that was taken
+    await flushMicrotasks()
+    await waitFor(() => expect(probe.api!.mountKey).toBe('t01:1'))
+    expect((await store.load())?.tasks.t01).toBeUndefined()
+    expect(await firstNameShown(user)).toBe(FIRST)
+  })
+
+  it('(c) an edit followed by pagehide before the autosave delay is in the store', async () => {
+    const { store } = spyStore()
+    const probe: Probe = { api: null }
+    await mount(store, { probe })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const api = probe.api!
+      api.onWorkspaceChange(api.mountKey, editedWorkspace(api, 'Zed'))
+      await flushMicrotasks()
+      expect(await savedFirstName(store, 't01')).toBeUndefined() // the autosave delay has not passed
+      window.dispatchEvent(new Event('pagehide'))
+      await flushMicrotasks()
+      expect(await savedFirstName(store, 't01')).toBe('Zed')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('(I2) leaving while a change is unsaved starts the save and asks the browser to warn; nothing pending, no warning', async () => {
+    const { store } = spyStore()
+    const probe: Probe = { api: null }
+    await mount(store, { probe })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const api = probe.api!
+      api.onWorkspaceChange(api.mountKey, editedWorkspace(api, 'Zed'))
+      const leave = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(leave)
+      expect(leave.defaultPrevented).toBe(true)
+      await flushMicrotasks()
+      expect(await savedFirstName(store, 't01')).toBe('Zed')
+      const again = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(again)
+      expect(again.defaultPrevented).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('(I2) changes save within the autosave delay, and steady changes still save by the max wait', async () => {
+    const { store } = spyStore()
+    const probe: Probe = { api: null }
+    await mount(store, { probe })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const api = probe.api!
+      expect(AUTOSAVE_MS).toBeLessThanOrEqual(100)
+      api.onWorkspaceChange(api.mountKey, editedWorkspace(api, 'One'))
+      vi.advanceTimersByTime(AUTOSAVE_MS)
+      await flushMicrotasks()
+      expect(await savedFirstName(store, 't01')).toBe('One')
+      // A change every half delay never lets the delay pass; the max wait saves anyway.
+      let n = 0
+      for (let t = 0; t < AUTOSAVE_MAX_WAIT_MS; t += AUTOSAVE_MS / 2) {
+        api.onWorkspaceChange(api.mountKey, editedWorkspace(api, `Name${++n}`))
+        vi.advanceTimersByTime(AUTOSAVE_MS / 2)
+      }
+      api.onWorkspaceChange(api.mountKey, editedWorkspace(api, 'Last'))
+      await flushMicrotasks()
+      expect(await savedFirstName(store, 't01')).toMatch(/^(Name\d+|Last)$/)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('(I3) a second tab (no writer lock) shows the saved work and the banner, and saves nothing', async () => {
+    const { store, ctl } = spyStore()
+    await seed(store, 't02', startWorkspace(taskById('t02')!), { hintsShown: 1 })
+    const before = ctl.saveTaskCalls
+    const { lock } = fakeLock(false)
+    const { user } = await mount(store, { writerLock: lock })
+    expect(sb().getByText('Task 2 of 15')).toBeInTheDocument()
+    expect(sb().getByText(ANOTHER_TAB_TEXT)).toHaveAttribute('role', 'status')
+    expect(sb().queryByText(STORAGE_TEXT)).toBeNull()
+    await user.click(sb().getByRole('button', { name: /^Hint/ }))
+    await sb().findByText('Hint 2 of 3')
+    await flushMicrotasks()
+    expect(ctl.saveTaskCalls).toBe(before)
+    expect((await store.load())?.tasks.t02?.hintsShown).toBe(1)
+  })
+
+  it('(I3) the tab holding the lock saves normally and releases the lock on unmount', async () => {
+    const { store } = spyStore()
+    const { lock, release } = fakeLock(true)
+    const { user, unmount } = await mount(store, { writerLock: lock })
+    expect(sb().queryByText(ANOTHER_TAB_TEXT)).toBeNull()
+    await user.click(sb().getByRole('button', { name: /^Hint/ }))
+    await waitFor(async () => expect((await store.load())?.tasks.t01?.hintsShown).toBe(1))
+    expect(release).not.toHaveBeenCalled()
+    unmount()
+    expect(release).toHaveBeenCalled()
+  })
+
+  it('(M4) a store whose load fails is not written to: the storage warning shows instead', async () => {
+    const { store, ctl } = spyStore()
+    const broken: Store = { ...store, load: () => Promise.reject(new Error('corrupt')) }
+    const { user } = await mount(broken)
+    expect(sb().getByText(STORAGE_TEXT)).toBeInTheDocument()
+    await user.click(sb().getByRole('button', { name: /^Hint/ }))
+    await sb().findByText('Hint 1 of 3')
+    await flushMicrotasks()
+    expect(ctl.saveTaskCalls).toBe(0)
+  })
+
+  it('(e) a failed save is announced and marked on the rail while the sidebar is collapsed', async () => {
+    const { store, ctl } = spyStore()
+    const probe: Probe = { api: null }
+    const { user } = await mount(store, { probe })
+    await user.click(sb().getByRole('button', { name: 'Hide task sidebar' }))
+    await sb().findByRole('button', { name: 'Show task sidebar' })
+    expect(sidebar().querySelector('.ts-rail-badge')).toBeNull()
+    ctl.failSaves = true
+    act(() => probe.api!.onWorkspaceChange(probe.api!.mountKey, editedWorkspace(probe.api!, 'Zed')))
+    expect(await sb().findByRole('alert')).toHaveTextContent("We couldn't save your latest changes.")
+    expect(sidebar().querySelector('.ts-rail-badge')).toHaveTextContent('!')
+  })
+
+  it('(d) focus stays on the task list after switching task by keyboard', async () => {
+    const { store } = spyStore()
+    const { user } = await mount(store)
+    taskButton(3).focus()
+    await user.keyboard('{Enter}')
+    await sb().findByText('Task 3 of 15')
+    await waitFor(() => expect(document.activeElement).toBe(taskButton(3)))
+    await user.keyboard('{ArrowDown}{Enter}')
+    await sb().findByText('Task 4 of 15')
+    await waitFor(() => expect(document.activeElement).toBe(taskButton(4)))
+  })
+
+  it('(d) focus goes to Check after Reset task and to More after Reset everything', async () => {
+    const { store } = spyStore()
+    const probe: Probe = { api: null }
+    const { user } = await mount(store, { probe })
+    await user.click(sb().getByRole('button', { name: 'Reset task' }))
+    await answer(user, 'Yes')
+    await waitFor(() => expect(probe.api!.mountKey).toBe('t01:1'))
+    await waitFor(() => expect(document.activeElement).toBe(sb().getByRole('button', { name: 'Check' })))
+    await user.click(sb().getByRole('button', { name: 'More' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset everything' }))
+    await answer(user, 'Yes')
+    await waitFor(() => expect(probe.api!.mountKey).toBe('t01:2'))
+    await waitFor(() => expect(document.activeElement).toBe(sb().getByRole('button', { name: 'More' })))
+  })
+
+  it('(a) Import over existing progress asks first: Cancel keeps progress, Yes replaces it and remounts', async () => {
+    const other = createMemoryStore()
+    await seed(other, 't03', startWorkspace(taskById('t03')!), { hintsShown: 2 })
+    const text = buildExport((await other.load())!)
+    const { store } = spyStore()
+    const { user } = await mount(store)
+    await user.click(sb().getByRole('button', { name: /^Hint/ }))
+    await sb().findByText('Hint 1 of 3')
+    await openTable(user, 'tblMembers')
+    const file = () => new File([text], 'progress.json', { type: 'application/json' })
+    await user.upload(sb().getByLabelText('Import progress file'), file())
+    expect(await dialog()).toHaveTextContent('Replace your current progress with the progress in this file? Your current work will be lost.')
+    await answer(user, 'Cancel')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(sb().getByText('Task 1 of 15')).toBeInTheDocument()
+    expect(sb().getByText('Hint 1 of 3')).toBeInTheDocument()
+    expect(screen.getByRole('grid', { name: 'tblMembers' })).toBeInTheDocument()
+    await user.upload(sb().getByLabelText('Import progress file'), file())
+    await answer(user, 'Yes')
+    expect(await sb().findByText('Task 3 of 15')).toBeInTheDocument()
+    expect(sb().getByText('Hint 2 of 3')).toBeInTheDocument()
+    expect(sb().getByText('Progress imported.')).toBeInTheDocument()
+    expect(screen.queryByRole('grid', { name: 'tblMembers' })).toBeNull() // the app was remounted
+    await waitFor(() => expect(document.activeElement).toBe(sb().getByRole('button', { name: 'More' })))
+    await waitFor(async () => expect((await store.load())?.tasks.t03?.hintsShown).toBe(2))
+    expect((await store.load())?.tasks.t01).toBeUndefined()
+  })
+
+  it('(b) Check results go away after switching to another task and back', async () => {
+    const { store } = spyStore()
+    const { user } = await mount(store)
+    await user.click(sb().getByRole('button', { name: 'Check' }))
+    await sb().findByRole('list', { name: 'Check results' })
+    await selectTask(user, 2)
+    expect(sb().queryByRole('list', { name: 'Check results' })).toBeNull()
+    await selectTask(user, 1)
+    expect(sb().queryByRole('list', { name: 'Check results' })).toBeNull()
+  })
+
+  it('(M5) one results live region is always there and holds Checking…, save-first and the results', async () => {
+    const { store } = spyStore()
+    const { user } = await mount(store)
+    const area = sidebar().querySelector('.ts-results-area')
+    expect(area).toHaveAttribute('role', 'status')
+    expect(area).toBeEmptyDOMElement()
+    await user.click(sb().getByRole('button', { name: 'Check' }))
+    const list = await sb().findByRole('list', { name: 'Check results' })
+    expect(sidebar().querySelector('.ts-results-area')).toBe(area)
+    expect(area).toContainElement(list)
+    expect(within(sidebar()).queryAllByRole('status').filter((el) => el.querySelector('[role="status"]'))).toHaveLength(0) // not nested
+  })
+
+  it('(M7) a Check whose commit throws leaves no unhandled rejection and no "Checking…"', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { store } = spyStore()
+    const probe: Probe = { api: null }
+    await mount(store, { probe })
+    const real = probe.api!
+    real.registerApp({
+      commitActive: () => Promise.reject(new Error('boom')),
+      drain: async () => {},
+      getState: () => {
+        throw new Error('not used')
+      },
+      confirm: async () => 'yes',
+    })
+    let result: unknown = 'unset'
+    await act(async () => {
+      result = await real.check()
+    })
+    expect(result).toBeNull()
+    expect(sidebar().querySelector('.ts-results-area')).toBeEmptyDOMElement()
+    expect(errors).toHaveBeenCalled()
+  })
+
+  it('(M7) the More button says whether its menu is open', async () => {
+    const { store } = spyStore()
+    const { user } = await mount(store)
+    const more = sb().getByRole('button', { name: 'More' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    await user.click(more)
+    await screen.findByRole('menuitem', { name: 'Export progress' })
+    expect(sb().getByRole('button', { name: 'More' })).toHaveAttribute('aria-expanded', 'true')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(sb().getByRole('button', { name: 'More' })).toHaveAttribute('aria-expanded', 'false'))
   })
 })

@@ -164,8 +164,13 @@ test('an edit survives an immediate reload (the pagehide flush)', async ({ page 
   await page.keyboard.type('Zed')
   await page.keyboard.press('ArrowDown') // leaving the record saves it in the workspace
   await expect(cell(first, 1)).toHaveText('Zed')
+  // The page may ask "Leave site?" while the change is still being saved: leave anyway (the worst
+  // case), and prove the page really was reloaded.
+  page.on('dialog', (d) => void (d.type() === 'beforeunload' ? d.accept() : d.dismiss()))
+  await page.evaluate(() => Object.assign(window, { beforeReload: true }))
   await page.reload()
   await expect(sidebar(page).getByText('Task 1 of 15')).toBeVisible()
+  expect(await page.evaluate(() => 'beforeReload' in window)).toBe(false)
   await navPane(page).getByText('tblMembers', { exact: true }).dblclick()
   await expect(cell(page.getByRole('grid', { name: 'tblMembers', exact: true }).getByRole('row').nth(1), 1)).toHaveText('Zed')
 })
@@ -190,7 +195,7 @@ test('task 10: an unsaved query gives the save message; the saved query passes',
   await grid.getByRole('checkbox', { name: 'Show', exact: true }).nth(3).uncheck()
 
   await check(page)
-  await expect(sidebar(page).getByRole('alert')).toHaveText('Save your work first, then press Check.')
+  await expect(sidebar(page).getByRole('status').filter({ hasText: 'Save your work first, then press Check.' })).toBeVisible()
   await expect(results(page)).toBeHidden()
 
   await page.keyboard.press('ControlOrMeta+s')

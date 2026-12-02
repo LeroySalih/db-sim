@@ -8,7 +8,7 @@ import { progressOf } from '../../tasks/session'
 import { useViewHost } from '../viewHost'
 import { CheckResults } from './CheckResults'
 import { TaskList } from './TaskList'
-import { SAVE_FAILED, SAVE_FIRST, STORAGE_UNAVAILABLE, useTasks } from './TaskProvider'
+import { ANOTHER_TAB, SAVE_FAILED, SAVE_FIRST, STORAGE_UNAVAILABLE, useTasks, type TasksApi } from './TaskProvider'
 import './sidebar.css'
 
 const COLLAPSE_KEY = 'database-practice.sidebarCollapsed'
@@ -28,8 +28,23 @@ function writeCollapsed(v: boolean) {
   }
 }
 
-// After a task switch the sidebar is remounted with the new app: put focus back where it was.
-let focusAfterRemount: 'list' | 'check' | null = null
+// A task switch, Reset task, Reset everything or Import remounts the sidebar with the new app, and
+// the focused button goes with the old one: the new sidebar puts focus here when it mounts.
+type FocusTarget = 'list' | 'check' | 'more'
+let focusAfterRemount: FocusTarget | null = null
+
+/** Runs an action that may remount the app; focus goes to `target` in the new sidebar if it does. */
+function withFocusAfterRemount(target: FocusTarget, action: () => Promise<boolean>) {
+  focusAfterRemount = target
+  void action().then(
+    (remounted) => {
+      if (!remounted && focusAfterRemount === target) focusAfterRemount = null
+    },
+    () => {
+      if (focusAfterRemount === target) focusAfterRemount = null
+    },
+  )
+}
 
 /** Plain text with **bold** spans. */
 function rich(text: string): ReactNode {
@@ -46,24 +61,54 @@ function WorkspaceBridge({ mountKey }: { mountKey: string }) {
   const { registerApp, onWorkspaceChange } = tasks
   const initial = useRef(app.state.ws)
   const { commitActive } = host
-  const { getState, confirm } = app
+  const { getState, confirm, drain } = app
   useLayoutEffect(() => {
-    registerApp({ commitActive, getState, confirm })
+    registerApp({ commitActive, drain, getState, confirm })
     return () => registerApp(null)
-  }, [registerApp, commitActive, getState, confirm])
+  }, [registerApp, commitActive, drain, getState, confirm])
   useEffect(() => {
     if (app.state.ws !== initial.current) onWorkspaceChange(mountKey, app.state.ws)
   }, [app.state.ws, mountKey, onWorkspaceChange])
   return null
 }
 
+/** The storage, save and import messages (shown at the top; while collapsed, read out only). */
+function Banners({ t }: { t: TasksApi }) {
+  return (
+    <>
+      {t.anotherTab ? (
+        <p className="ts-banner ts-banner-warn" role="status">
+          {ANOTHER_TAB}
+        </p>
+      ) : (
+        !t.storageAvailable && (
+          <p className="ts-banner ts-banner-warn" role="status">
+            {STORAGE_UNAVAILABLE}
+          </p>
+        )
+      )}
+      {t.saveFailed && (
+        <p className="ts-banner ts-banner-error" role="alert">
+          {SAVE_FAILED}
+        </p>
+      )}
+      {t.notice && (
+        <p className={`ts-banner ${t.notice.kind === 'error' ? 'ts-banner-error' : 'ts-banner-info'}`} role={t.notice.kind === 'error' ? 'alert' : 'status'}>
+          {t.notice.text}
+        </p>
+      )}
+    </>
+  )
+}
+
 export function TaskSidebar({ mountKey }: { mountKey: string }) {
   const t = useTasks()
-  const { dispatch } = useApp()
+  const { dispatch, state: appState } = useApp()
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const rootRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
+  const checkRef = useRef<HTMLButtonElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
   const firstToggle = useRef(true)
 
@@ -85,7 +130,15 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
   useEffect(() => {
     const target = focusAfterRemount
     focusAfterRemount = null
-    if (target === 'list') rootRef.current?.querySelector<HTMLElement>('.ts-list [aria-current="true"]')?.focus()
+    if (target === null) return
+    const el =
+      target === 'list'
+        ? rootRef.current?.querySelector<HTMLElement>('.ts-list [aria-current="true"]')
+        : target === 'check'
+          ? checkRef.current
+          : moreRef.current
+    // Collapsed, none of those exist: the rail button takes focus.
+    ;(el ?? toggleRef.current)?.focus()
   }, [])
 
   const { session, current, taskSet } = t
@@ -105,16 +158,23 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
         items: [
           { label: 'Export progress', onSelect: () => void t.exportProgress() },
           { label: 'Import progress…', onSelect: () => fileRef.current?.click() },
-          { label: 'Reset everything', onSelect: () => void t.resetAll() },
+          { label: 'Reset everything', onSelect: () => withFocusAfterRemount('more', t.resetAll) },
         ],
       },
     })
   }
 
+  const moreOpen = appState.menu?.label === 'More'
+  const attention = t.anotherTab || !t.storageAvailable || t.saveFailed || t.notice?.kind === 'error'
+
   if (collapsed) {
     return (
       <div className="ts ts-collapsed" ref={rootRef}>
         <WorkspaceBridge mountKey={mountKey} />
+        {/* The messages are still announced; the rail shows a "!" so the pupil knows to open it. */}
+        <div className="ts-sr-only">
+          <Banners t={t} />
+        </div>
         <button
           ref={toggleRef}
           type="button"
@@ -125,6 +185,11 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
           onClick={toggle}
         >
           <span aria-hidden="true">«</span>
+          {attention && (
+            <span className="ts-rail-badge" aria-hidden="true">
+              !
+            </span>
+          )}
           <span className="ts-rail-label" aria-hidden="true">
             Task {index}
           </span>
@@ -143,7 +208,7 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
           <div className="ts-progress">{`${progress.passed} of ${progress.total} done`}</div>
         </div>
         <div className="ts-head-buttons">
-          <button ref={moreRef} type="button" className="ts-toggle" aria-haspopup="menu" onClick={showMore}>
+          <button ref={moreRef} type="button" className="ts-toggle" aria-haspopup="menu" aria-expanded={moreOpen} onClick={showMore}>
             More
           </button>
           <button
@@ -160,32 +225,9 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
         </div>
       </div>
 
-      {!t.storageAvailable && (
-        <p className="ts-banner ts-banner-warn" role="status">
-          {STORAGE_UNAVAILABLE}
-        </p>
-      )}
-      {t.saveFailed && (
-        <p className="ts-banner ts-banner-error" role="alert">
-          {SAVE_FAILED}
-        </p>
-      )}
-      {t.notice && (
-        <p className={`ts-banner ${t.notice.kind === 'error' ? 'ts-banner-error' : 'ts-banner-info'}`} role={t.notice.kind === 'error' ? 'alert' : 'status'}>
-          {t.notice.text}
-        </p>
-      )}
+      <Banners t={t} />
 
-      <TaskList
-        tasks={taskSet.tasks}
-        session={session}
-        onSelect={(id) => {
-          focusAfterRemount = 'list'
-          void t.select(id).finally(() => {
-            focusAfterRemount = null
-          })
-        }}
-      />
+      <TaskList tasks={taskSet.tasks} session={session} onSelect={(id) => withFocusAfterRemount('list', () => t.select(id))} />
 
       <section className="ts-task" aria-labelledby="ts-task-title">
         <h2 id="ts-task-title" className="ts-title">
@@ -207,28 +249,23 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
       </section>
 
       <div className="ts-actions">
-        <button type="button" className="ts-btn ts-btn-primary" onClick={() => void t.check()}>
+        <button ref={checkRef} type="button" className="ts-btn ts-btn-primary" onClick={() => void t.check()}>
           Check
         </button>
         <button type="button" className="ts-btn" onClick={t.hint} disabled={hintsShown >= current.hints.length}>
           Hint
         </button>
-        <button type="button" className="ts-btn" onClick={() => void t.resetTask()}>
+        <button type="button" className="ts-btn" onClick={() => withFocusAfterRemount('check', t.resetTask)}>
           Reset task
         </button>
       </div>
 
-      {view?.kind === 'checking' && (
-        <p className="ts-checking" role="status">
-          Checking…
-        </p>
-      )}
-      {view?.kind === 'saveFirst' && (
-        <p className="ts-banner ts-banner-warn" role="alert">
-          {SAVE_FIRST}
-        </p>
-      )}
-      {view?.kind === 'run' && <CheckResults run={view.run} />}
+      {/* One live region, always there, so each change inside it is announced. */}
+      <div className="ts-results-area" role="status">
+        {view?.kind === 'checking' && <p className="ts-checking">Checking…</p>}
+        {view?.kind === 'saveFirst' && <p className="ts-banner ts-banner-warn">{SAVE_FIRST}</p>}
+        {view?.kind === 'run' && <CheckResults run={view.run} />}
+      </div>
 
       <input
         ref={fileRef}
@@ -240,7 +277,7 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
         onChange={(e) => {
           const file = e.target.files?.[0]
           e.target.value = ''
-          if (file) void t.importProgress(file)
+          if (file) withFocusAfterRemount('more', () => t.importProgress(file))
         }}
       />
     </div>

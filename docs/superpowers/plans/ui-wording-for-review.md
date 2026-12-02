@@ -143,7 +143,8 @@ should never reach.
 - While checking (ui/tasks/TaskSidebar): Checking…
 - Check with an unsaved design (ui/tasks/TaskProvider): Save your work first, then press Check.
 - Check summary (ui/tasks/CheckResults): All checks passed ✓ / N of M checks passed; with any unsure result also: Some parts couldn't be checked.
-- Unsure check (ui/tasks/CheckResults): We couldn't check this part: <reason>
+- Unsure check (ui/tasks/CheckResults): We couldn't check this part: <reason> (not when the checks could not run at all: "Something went wrong while checking this task. Your work is safe — try Check again." is shown on its own)
+- Misconception lines under a failing check (ui/tasks/CheckResults): only those whose text differs from the check's own message (the "only works on the data you can see" message is no longer shown twice)
 - Result marks (ui/tasks/CheckResults, read by screen readers): Passed (✓), Not yet (✗), Couldn't check (?)
 - Switching task with an unsaved design (ui/tasks/TaskProvider, Yes/No): You have unsaved changes in this task. Switch anyway?
 - Reset task (ui/tasks/TaskProvider, Yes/Cancel): Reset this task? Your changes to this task will be lost.
@@ -151,10 +152,13 @@ should never reach.
 - Import over existing progress (ui/tasks/TaskProvider, Yes/Cancel): Replace your current progress with the progress in this file? Your current work will be lost.
 - Import done (ui/tasks/TaskProvider): Progress imported.
 - Import refused (ui/tasks/TaskProvider): Progress not imported. <reason from the list above>
-- Storage unavailable banner (ui/tasks/TaskProvider): Your progress can't be saved in this browser (private browsing?). Use Export progress to keep your work.
+- Storage unavailable banner (ui/tasks/TaskProvider): Your progress can't be saved in this browser (private browsing?). Use Export progress to keep your work. Also shown when the saved work can't be read at start-up (nothing is then saved over it).
+- Open in another tab banner (ui/tasks/TaskProvider, in the tab that opened second; that tab saves nothing): Database Practice is open in another tab. Changes in this tab won't be saved — use the other tab.
+- Collapsed sidebar with a warning (ui/tasks/TaskSidebar): the rail shows a red "!" (hidden from screen readers); the warning text itself is still read out by screen readers.
+- Leaving or reloading the page while a change is still being saved (ui/tasks/TaskProvider beforeunload): (browser's own "Leave site?" wording)
 - Save failed warning (ui/tasks/TaskProvider): We couldn't save your latest changes.
 - Export file name (ui/tasks/TaskProvider): database-practice-progress.json
-- Accessible names (ui/Shell, ui/tasks): the sidebar region "Task sidebar"; the task list "Tasks"; the results list "Check results"; the hidden file box behind Import progress… "Import progress file". The task layer's questions use the app's message box, titled "Database Practice".
+- Accessible names (ui/Shell, ui/tasks): the sidebar region "Task sidebar"; the task list "Tasks"; the results list "Check results"; the hidden file box behind Import progress… "Import progress file"; the menu button "More" (it says whether its menu is open). Checking…, the save-first message and the results are read out from one results area (a status region). The task layer's questions use the app's message box, titled "Database Practice".
 - Check, Reset task and Export progress first finish the cell being typed (ui/tasks/TaskProvider). If that value is refused, the field's own message shows (for example "The value you entered isn't valid for this field.") and nothing else happens: no question, no reset, no file.
 - Check feedback (src/checks, the messages under each check): drafted by the checker, not by the sidebar. Every message a prepared wrong answer gets is listed, task by task, in task-content-for-review.md (generated). The row and column counts read "returned 1 row" / "shows 1 column" in the singular.
 

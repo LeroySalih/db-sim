@@ -279,3 +279,32 @@
   padding: 16px;
   font-family: var(--font-sans);
 }
+
+/* Read by screen readers only (the banners while the sidebar is collapsed). */
+.ts-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The rail's "something to read" mark (save failed, storage warnings). */
+.ts-rail-badge {
+  min-width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--danger);
+  color: var(--bg-nav);
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Always present and never display:none (a live region must stay in the accessibility tree);
+   while empty it cancels the column gap so it takes no room. */
+.ts-results-area:empty {
+  margin-top: -8px;
+}

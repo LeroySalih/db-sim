@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { chooseStart, opensTasks } from './app/start'
+import { browserWriterLock } from './storage'
 import { taskSet } from './tasks'
 import { TaskApp } from './ui/tasks/TaskApp'
 import { TaskProvider } from './ui/tasks/TaskProvider'
@@ -19,7 +20,8 @@ function Root() {
     return <App initialWorkspace={newWorkspace(start.model, start.data)} />
   }
   return (
-    <TaskProvider taskSet={taskSet}>
+    // One tab saves at a time: a second tab works but tells the pupil its changes won't be saved.
+    <TaskProvider taskSet={taskSet} writerLock={browserWriterLock}>
       <TaskApp />
     </TaskProvider>
   )

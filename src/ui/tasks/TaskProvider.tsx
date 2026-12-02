@@ -10,7 +10,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { APP_TITLE } from '../../app/store'
 import { hasUnsavedDesign, type AppState, type DialogSpec } from '../../app/state'
-import { buildExport, createMemoryStore, openStore, parseImport, type Store } from '../../storage'
+import { buildExport, createMemoryStore, openStore, parseImport, type AcquireWriterLock, type Store } from '../../storage'
 import { runTaskChecks, type TaskRun } from '../../tasks/run'
 import {
   newSession,
@@ -38,15 +38,20 @@ export const importFailed = (reason: string) => `Progress not imported. ${reason
 export const STORAGE_UNAVAILABLE =
   "Your progress can't be saved in this browser (private browsing?). Use Export progress to keep your work."
 export const SAVE_FAILED = "We couldn't save your latest changes."
+export const ANOTHER_TAB = "Database Practice is open in another tab. Changes in this tab won't be saved — use the other tab."
 export const EXPORT_FILE_NAME = 'database-practice-progress.json'
 
-const AUTOSAVE_MS = 500
+/** A change is saved this long after the last one, and never later than the max wait after the first. */
+export const AUTOSAVE_MS = 100
+export const AUTOSAVE_MAX_WAIT_MS = 1000
 
 // ---- types ----------------------------------------------------------------------------------
 
 /** What the app subtree lends the task layer (registered by WorkspaceBridge). */
 export interface AppBridge {
   commitActive: () => Promise<boolean>
+  /** Waits for the app's queued workspace operations to finish. */
+  drain: () => Promise<void>
   getState: () => AppState
   confirm: (spec: DialogSpec) => Promise<string>
 }
@@ -63,16 +68,19 @@ export interface TasksApi {
   /** Key for the app subtree: changes on task switch, reset and import (remount). */
   mountKey: string
   storageAvailable: boolean
+  /** Another tab holds the writer lock: this tab works but saves nothing. */
+  anotherTab: boolean
   saveFailed: boolean
   checkView: CheckView | null
   notice: Notice
-  select: (id: string) => Promise<void>
+  /** The resolved value of these says whether the app was remounted (task switched, reset, imported). */
+  select: (id: string) => Promise<boolean>
   check: () => Promise<TaskRun | null>
   hint: () => void
-  resetTask: () => Promise<void>
-  resetAll: () => Promise<void>
+  resetTask: () => Promise<boolean>
+  resetAll: () => Promise<boolean>
   exportProgress: () => Promise<void>
-  importProgress: (file: File) => Promise<void>
+  importProgress: (file: File) => Promise<boolean>
   /** Bridge plumbing (WorkspaceBridge). */
   registerApp: (bridge: AppBridge | null) => void
   onWorkspaceChange: (mountKey: string, ws: Workspace) => void
@@ -128,12 +136,27 @@ function hasProgress(s: TaskSession): boolean {
 
 // ---- provider -------------------------------------------------------------------------------
 
-export function TaskProvider({ taskSet, store: given, children }: { taskSet: TaskSet; store?: Store; children: ReactNode }) {
-  const [loaded, setLoaded] = useState<{ store: Store; session: TaskSession } | null>(null)
+const currentOf = (taskSet: TaskSet, s: TaskSession): TaskDef => taskSet.tasks.find((t) => t.id === s.currentTaskId) ?? taskSet.tasks[0]
+
+export function TaskProvider({
+  taskSet,
+  store: given,
+  writerLock,
+  children,
+}: {
+  taskSet: TaskSet
+  store?: Store
+  /** Single-writer lock across tabs (main passes `browserWriterLock`); without it this tab always saves. */
+  writerLock?: AcquireWriterLock
+  children: ReactNode
+}) {
+  const [loaded, setLoaded] = useState<{ store: Store; session: TaskSession; anotherTab: boolean } | null>(null)
 
   useEffect(() => {
     let cancelled = false
+    const lock = writerLock?.() ?? null
     void (async () => {
+      const writer = lock ? await lock.acquired : true
       let store: Store
       try {
         store = given ?? (await openStore())
@@ -144,16 +167,22 @@ export function TaskProvider({ taskSet, store: given, children }: { taskSet: Tas
       try {
         saved = await store.load()
       } catch {
+        // The saved work can't be read: don't start fresh on top of it (the first save would
+        // overwrite it). Work unsaved, with the storage warning, instead.
         saved = null
+        store = createMemoryStore(false)
       }
       // Work saved for another task set is not used (and not overwritten by loading this one).
       if (saved && saved.taskSetId !== '' && saved.taskSetId !== taskSet.id) saved = null
-      if (!cancelled) setLoaded({ store, session: newSession(taskSet, saved) })
+      // Another tab is saving: show the saved work but save nothing from this tab.
+      if (!writer) store = createMemoryStore(false)
+      if (!cancelled) setLoaded({ store, session: newSession(taskSet, saved), anotherTab: !writer })
     })()
     return () => {
       cancelled = true
+      lock?.release()
     }
-  }, [given, taskSet])
+  }, [given, taskSet, writerLock])
 
   if (!loaded) {
     return (
@@ -163,19 +192,37 @@ export function TaskProvider({ taskSet, store: given, children }: { taskSet: Tas
     )
   }
   return (
-    <LoadedTasks taskSet={taskSet} store={loaded.store} initial={loaded.session}>
+    <LoadedTasks taskSet={taskSet} store={loaded.store} initial={loaded.session} anotherTab={loaded.anotherTab}>
       {children}
     </LoadedTasks>
   )
 }
 
-function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; store: Store; initial: TaskSession; children: ReactNode }) {
+function LoadedTasks({
+  taskSet,
+  store,
+  initial,
+  anotherTab,
+  children,
+}: {
+  taskSet: TaskSet
+  store: Store
+  initial: TaskSession
+  anotherTab: boolean
+  children: ReactNode
+}) {
   // The session lives in a ref (always current for async code); `version` re-renders when something
   // the sidebar shows changes. Workspace edits update the ref only: the app already shows them.
   const sessionRef = useRef(initial)
   const [, setVersion] = useState(0)
   const rerender = useCallback(() => setVersion((v) => v + 1), [])
-  const [resetCounter, setResetCounter] = useState(0)
+  // The live mount key (`taskId:resetCounter`) changes at the same moment as the session (switch,
+  // reset, import), not at the next render: a workspace report from the replaced app subtree that
+  // React runs before that render must not count.
+  const resetCounterRef = useRef(0)
+  const keyFor = useCallback((s: TaskSession) => `${currentOf(taskSet, s).id}:${resetCounterRef.current}`, [taskSet])
+  const liveKeyRef = useRef<string | null>(null)
+  if (liveKeyRef.current === null) liveKeyRef.current = keyFor(initial)
   const [saveFailed, setSaveFailed] = useState(false)
   const [checkView, setCheckView] = useState<CheckView | null>(null)
   const [notice, setNotice] = useState<Notice>(null)
@@ -183,18 +230,21 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
   const busy = useRef(false)
 
   const session = sessionRef.current
-  const current = taskSet.tasks.find((t) => t.id === session.currentTaskId) ?? taskSet.tasks[0]
-  const mountKey = `${current.id}:${resetCounter}`
-  const mountKeyRef = useRef(mountKey)
-  mountKeyRef.current = mountKey
+  const current = currentOf(taskSet, session)
+  const mountKey = liveKeyRef.current
 
   const setSession = useCallback(
     (next: TaskSession, visible = true) => {
       sessionRef.current = next
+      liveKeyRef.current = keyFor(next)
       if (visible) rerender()
     },
-    [rerender],
+    [keyFor, rerender],
   )
+  /** A remount of the app for the same task (reset, import): bump the counter before setSession. */
+  const bumpReset = useCallback(() => {
+    resetCounterRef.current += 1
+  }, [])
 
   // ---- saving ----------------------------------------------------------------------------
   // Dirty task ids are saved (with the meta record) one batch at a time; a failed batch stays dirty
@@ -203,12 +253,17 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
   const metaDirty = useRef(false)
   const chain = useRef<Promise<void>>(Promise.resolve())
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** When the oldest change not yet handed to a save was made (for the max wait). */
+  const firstChangeAt = useRef<number | null>(null)
+  /** Saves queued or running. */
+  const inFlight = useRef(0)
 
   const persistNow = useCallback((): Promise<void> => {
     if (timer.current !== null) {
       clearTimeout(timer.current)
       timer.current = null
     }
+    firstChangeAt.current = null
     const run = async () => {
       if (dirty.current.size === 0 && !metaDirty.current) return
       const ids = [...dirty.current]
@@ -233,8 +288,12 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
         setSaveFailed(true)
       }
     }
-    chain.current = chain.current.then(run, run)
-    return chain.current
+    inFlight.current += 1
+    const p = chain.current.then(run, run).finally(() => {
+      inFlight.current -= 1
+    })
+    chain.current = p
+    return p
   }, [store, taskSet])
 
   const markDirty = useCallback((id?: string) => {
@@ -242,28 +301,52 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
     metaDirty.current = true
   }, [])
 
+  /** Saves shortly after a change: AUTOSAVE_MS after the last one, at most AUTOSAVE_MAX_WAIT_MS after the first. */
   const scheduleSave = useCallback(() => {
+    const now = Date.now()
+    if (firstChangeAt.current === null) firstChangeAt.current = now
+    const waited = now - firstChangeAt.current
     if (timer.current !== null) clearTimeout(timer.current)
-    timer.current = setTimeout(() => {
-      timer.current = null
+    timer.current = null
+    if (waited >= AUTOSAVE_MAX_WAIT_MS) {
       void persistNow()
-    }, AUTOSAVE_MS)
+      return
+    }
+    timer.current = setTimeout(
+      () => {
+        timer.current = null
+        void persistNow()
+      },
+      Math.min(AUTOSAVE_MS, AUTOSAVE_MAX_WAIT_MS - waited),
+    )
   }, [persistNow])
 
-  // Flush when the page is hidden or left, and when the provider goes away.
+  /** Whether a change has not reached storage yet (waiting for its save, or being saved). */
+  const unsaved = useCallback(() => timer.current !== null || dirty.current.size > 0 || metaDirty.current || inFlight.current > 0, [])
+
+  // Flush when the page is hidden or left, and when the provider goes away. Leaving while a change is
+  // still on its way to storage starts its save and asks the browser to warn first.
   useEffect(() => {
     const onHide = () => {
       if (document.visibilityState === 'hidden') void persistNow()
     }
     const onPageHide = () => void persistNow()
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!store.available || !unsaved()) return
+      void persistNow()
+      e.preventDefault()
+      e.returnValue = '' // older browsers need this as well
+    }
     document.addEventListener('visibilitychange', onHide)
     window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('beforeunload', onBeforeUnload)
     return () => {
       document.removeEventListener('visibilitychange', onHide)
       window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('beforeunload', onBeforeUnload)
       void persistNow()
     }
-  }, [persistNow])
+  }, [persistNow, store, unsaved])
 
   // ---- bridge from the app subtree -------------------------------------------------------
   const registerApp = useCallback((bridge: AppBridge | null) => {
@@ -272,12 +355,14 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
 
   const onWorkspaceChange = useCallback(
     (key: string, ws: Workspace) => {
-      // A late report from an app subtree that has been replaced (switch, reset) is ignored.
-      if (key !== mountKeyRef.current) return
+      // A late report from an app subtree that has been replaced (switch, reset, import) is ignored.
+      if (key !== liveKeyRef.current) return
+      // The report belongs to the task in its own key (the same as the live one, checked above).
+      const taskId = key.slice(0, key.lastIndexOf(':'))
       const s = sessionRef.current
-      if (s.tasks[s.currentTaskId]?.workspace === ws) return
-      setSession(updateWorkspace(s, s.currentTaskId, ws, nowIso()), false)
-      markDirty(s.currentTaskId)
+      if (!(taskId in s.tasks) || s.tasks[taskId].workspace === ws) return
+      setSession(updateWorkspace(s, taskId, ws, nowIso()), false)
+      markDirty(taskId)
       scheduleSave()
     },
     [markDirty, scheduleSave, setSession],
@@ -286,31 +371,44 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
   /** Takes the app's current workspace into the session (after a commit, before leaving). */
   const syncFromApp = useCallback(() => {
     const app = appRef.current
-    if (app) onWorkspaceChange(mountKeyRef.current, app.getState().ws)
+    if (app && liveKeyRef.current !== null) onWorkspaceChange(liveKeyRef.current, app.getState().ws)
   }, [onWorkspaceChange])
 
-  /** Runs one sidebar action at a time (a second click while one is waiting is ignored). */
+  /**
+   * Runs one sidebar action at a time (a second click while one is waiting is ignored). An action
+   * that throws gives the fallback (the error goes to the console, never an unhandled rejection).
+   */
   const exclusive = useCallback(async <T,>(fallback: T, fn: () => Promise<T>): Promise<T> => {
     if (busy.current) return fallback
     busy.current = true
     try {
       return await fn()
+    } catch (e) {
+      console.error(e)
+      return fallback
     } finally {
       busy.current = false
     }
   }, [])
 
+  /** Commits the cell being typed, then waits for the app's queued operations (false: refused). */
+  const commitApp = useCallback(async (app: AppBridge) => {
+    if (!(await app.commitActive())) return false
+    await app.drain()
+    return true
+  }, [])
+
   // ---- actions ---------------------------------------------------------------------------
   const select = useCallback(
     (id: string) =>
-      exclusive(undefined, async () => {
+      exclusive(false, async () => {
         const s = sessionRef.current
-        if (id === s.currentTaskId || !(id in s.tasks)) return
+        if (id === s.currentTaskId || !(id in s.tasks)) return false
         const app = appRef.current
         if (app) {
-          if (!(await app.commitActive())) return
+          if (!(await commitApp(app))) return false
           if (app.getState().docs.some(hasUnsavedDesign)) {
-            if ((await app.confirm(question(SWITCH_QUESTION, YES_NO))) !== 'yes') return
+            if ((await app.confirm(question(SWITCH_QUESTION, YES_NO))) !== 'yes') return false
           }
           syncFromApp()
         }
@@ -319,8 +417,9 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
         setSession(selectTask(sessionRef.current, id))
         markDirty()
         void persistNow()
+        return true
       }),
-    [exclusive, markDirty, persistNow, setSession, syncFromApp],
+    [commitApp, exclusive, markDirty, persistNow, setSession, syncFromApp],
   )
 
   const check = useCallback(
@@ -329,22 +428,28 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
         const app = appRef.current
         const task = taskSet.tasks.find((t) => t.id === sessionRef.current.currentTaskId)
         if (!app || !task) return null
-        if (!(await app.commitActive())) return null
-        const st = app.getState()
-        if (st.docs.some(hasUnsavedDesign)) {
-          setCheckView({ kind: 'saveFirst', taskId: task.id })
-          return null
+        try {
+          if (!(await commitApp(app))) return null
+          const st = app.getState()
+          if (st.docs.some(hasUnsavedDesign)) {
+            setCheckView({ kind: 'saveFirst', taskId: task.id })
+            return null
+          }
+          syncFromApp()
+          setCheckView({ kind: 'checking', taskId: task.id })
+          const run = await runTaskChecks(task, st.ws, new Date(), taskSet.id, taskSet.version)
+          setSession(recordAttempt(sessionRef.current, task.id, run, nowIso()))
+          markDirty(task.id)
+          void persistNow()
+          setCheckView({ kind: 'run', taskId: task.id, run })
+          return run
+        } catch (e) {
+          // Nothing was checked: don't leave "Checking…" (or old results) showing.
+          setCheckView(null)
+          throw e
         }
-        syncFromApp()
-        setCheckView({ kind: 'checking', taskId: task.id })
-        const run = await runTaskChecks(task, st.ws, new Date(), taskSet.id, taskSet.version)
-        setSession(recordAttempt(sessionRef.current, task.id, run, nowIso()))
-        markDirty(task.id)
-        void persistNow()
-        setCheckView({ kind: 'run', taskId: task.id, run })
-        return run
       }),
-    [exclusive, markDirty, persistNow, setSession, syncFromApp, taskSet],
+    [commitApp, exclusive, markDirty, persistNow, setSession, syncFromApp, taskSet],
   )
 
   const hint = useCallback(() => {
@@ -366,22 +471,23 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
 
   const resetTask = useCallback(
     () =>
-      exclusive(undefined, async () => {
+      exclusive(false, async () => {
         const task = taskSet.tasks.find((t) => t.id === sessionRef.current.currentTaskId)
-        if (!task) return
+        if (!task) return false
         // Commit pending input first, as Check does: a failed commit shows its own message and the
         // pupil stays put (no question, nothing reset).
         const app = appRef.current
-        if (app && !(await app.commitActive())) return
-        if (!(await ask(RESET_TASK_QUESTION))) return
+        if (app && !(await commitApp(app))) return false
+        if (!(await ask(RESET_TASK_QUESTION))) return false
         setCheckView(null)
         setNotice(null)
+        bumpReset()
         setSession(resetTaskSession(sessionRef.current, task))
-        setResetCounter((n) => n + 1)
         markDirty(task.id)
         void persistNow()
+        return true
       }),
-    [ask, exclusive, markDirty, persistNow, setSession, taskSet],
+    [ask, bumpReset, commitApp, exclusive, markDirty, persistNow, setSession, taskSet],
   )
 
   /** Replaces the whole session (reset everything, import) and saves all of it. */
@@ -391,8 +497,8 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
       timer.current = null
       dirty.current.clear()
       setCheckView(null)
+      bumpReset()
       setSession(next)
-      setResetCounter((n) => n + 1)
       const saved = toSavedProgress(next, taskSet)
       for (const id of Object.keys(saved.tasks)) dirty.current.add(id)
       metaDirty.current = true
@@ -405,15 +511,16 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
       })
       await persistNow()
     },
-    [persistNow, setSession, store, taskSet],
+    [bumpReset, persistNow, setSession, store, taskSet],
   )
 
   const resetAll = useCallback(
     () =>
-      exclusive(undefined, async () => {
-        if (!(await ask(RESET_ALL_QUESTION))) return
+      exclusive(false, async () => {
+        if (!(await ask(RESET_ALL_QUESTION))) return false
         setNotice(null)
         await replaceSession(resetAllSession(sessionRef.current, taskSet))
+        return true
       }),
     [ask, exclusive, replaceSession, taskSet],
   )
@@ -424,16 +531,16 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
         // Commit pending input first so a half-typed record is in the file. A failed commit shows
         // its own message and nothing is exported.
         const app = appRef.current
-        if (app && !(await app.commitActive())) return
+        if (app && !(await commitApp(app))) return
         syncFromApp()
         downloadExport(buildExport(toSavedProgress(sessionRef.current, taskSet)))
       }),
-    [exclusive, syncFromApp, taskSet],
+    [commitApp, exclusive, syncFromApp, taskSet],
   )
 
   const importProgress = useCallback(
     (file: File) =>
-      exclusive(undefined, async () => {
+      exclusive(false, async () => {
         let text: string
         try {
           text = await readFile(file)
@@ -443,12 +550,13 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
         const parsed = parseImport(text, taskSet)
         if (!parsed.ok) {
           setNotice({ kind: 'error', text: importFailed(parsed.reason) })
-          return
+          return false
         }
         syncFromApp()
-        if (hasProgress(sessionRef.current) && !(await ask(IMPORT_QUESTION))) return
+        if (hasProgress(sessionRef.current) && !(await ask(IMPORT_QUESTION))) return false
         await replaceSession(newSession(taskSet, parsed.progress))
         setNotice({ kind: 'info', text: IMPORT_DONE })
+        return true
       }),
     [ask, exclusive, replaceSession, syncFromApp, taskSet],
   )
@@ -460,6 +568,7 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
       current,
       mountKey,
       storageAvailable: store.available,
+      anotherTab,
       saveFailed,
       checkView,
       notice,
@@ -473,7 +582,7 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
       registerApp,
       onWorkspaceChange,
     }),
-    [taskSet, session, current, mountKey, store, saveFailed, checkView, notice, select, check, hint, resetTask, resetAll, exportProgress, importProgress, registerApp, onWorkspaceChange],
+    [taskSet, session, current, mountKey, store, anotherTab, saveFailed, checkView, notice, select, check, hint, resetTask, resetAll, exportProgress, importProgress, registerApp, onWorkspaceChange],
   )
   return <TasksContext.Provider value={api}>{children}</TasksContext.Provider>
 }
