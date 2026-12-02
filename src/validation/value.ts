@@ -84,6 +84,8 @@ export function validationRuleProblem(db: AccessDb, field: Field): string | null
 
 export function validateValue(db: AccessDb, field: Field, input: string): ValueResult {
   if (input.trim() === '') {
+    // Access never stores Null in a Yes/No field: an untouched box is No.
+    if (field.type === 'YesNo') return { ok: true, value: false }
     return field.required ? invalid(`You must enter a value in the '${field.name}' field.`) : { ok: true, value: null }
   }
 

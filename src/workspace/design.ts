@@ -106,7 +106,8 @@ async function compute(ws: Workspace, edit: DesignEdit): Promise<{ plan: DesignP
           newAutoMax = rows.length
         } else {
           const def = f.defaultValue?.trim()
-          let value: CellValue = null
+          // A Yes/No is never Null: existing rows get No unless a valid default says otherwise.
+          let value: CellValue = f.type === 'YesNo' ? false : null
           if (def) {
             const res = validateValue(db, plain(f), def)
             if (res.ok) value = res.value
@@ -131,9 +132,11 @@ async function compute(ws: Workspace, edit: DesignEdit): Promise<{ plan: DesignP
       const after: CellValue[] = []
       let cut = 0
       let failed = 0
+      // A Yes/No is never Null: blanks and values that won't convert become No.
+      const empty: CellValue = f.type === 'YesNo' ? false : null
       for (const v of before) {
         if (v === null) {
-          after.push(null)
+          after.push(empty)
         } else if (isText(f)) {
           const text = toText(prev, v)
           if (text.length > textSize(f)) {
@@ -150,7 +153,7 @@ async function compute(ws: Workspace, edit: DesignEdit): Promise<{ plan: DesignP
           } else after.push(r)
         } else {
           const res = validateValue(db, plain(f), toText(prev, v))
-          after.push(res.ok ? res.value : null)
+          after.push(res.ok ? res.value : empty)
           if (!res.ok) failed++
         }
       }

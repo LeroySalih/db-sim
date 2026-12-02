@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { starterLibrary } from '../../src/starter/library'
 import { newWorkspace } from '../../src/workspace/workspace'
 import { DUPLICATE_KEY_MESSAGE } from '../../src/workspace/design'
+import { executeQuery, prepareQuery } from '../../src/workspace/queryRun'
 import { deleteRecord, insertRecord, RI_CHILDREN, RI_ORPHAN, updateRecord, validateField } from '../../src/workspace/records'
 import type { DatabaseModel, Field, Relationship } from '../../src/model/types'
 import type { Workspace } from '../../src/workspace/types'
@@ -232,5 +233,33 @@ describe('invalid operations', () => {
     expect(await insertRecord(lib(), 'nope', {})).toMatchObject({ ok: false })
     expect(await updateRecord(lib(), 'tblBooks', 99, {})).toMatchObject({ ok: false })
     expect(await deleteRecord(lib(), 'tblBooks', -1)).toMatchObject({ ok: false })
+  })
+})
+
+describe('C3: Yes/No values are never Null', () => {
+  it('an inserted record with an untouched Yes/No stores No and matches the criteria No', async () => {
+    const ws = mustOk(await insertRecord(lib(), 'tblLoans', { BookID: '1', MemberID: '1', LoanDate: '01/12/2026' })).value
+    const added = ws.data.tblLoans[ws.data.tblLoans.length - 1]
+    expect(added.Returned).toBe(false)
+    const q = {
+      name: 'q',
+      sources: ['tblLoans'],
+      joins: [],
+      columns: [
+        { field: 'LoanID', table: 'tblLoans', show: true, criteria: [''] },
+        { field: 'Returned', table: 'tblLoans', show: true, criteria: ['No'] },
+      ],
+      totals: false,
+    }
+    const p = prepareQuery(ws, q)
+    if (!p.ok) throw new Error(p.message)
+    const r = await executeQuery(ws, p.cq, {})
+    if (!r.ok) throw new Error(r.message)
+    expect(r.result.rows.map((row) => row[0])).toContain(added.LoanID)
+  })
+
+  it('updating a Yes/No to blank stores No', async () => {
+    const ws = mustOk(await updateRecord(lib(), 'tblBooks', 0, { InStock: '' })).value
+    expect(ws.data.tblBooks[0].InStock).toBe(false)
   })
 })

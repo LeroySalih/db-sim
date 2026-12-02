@@ -4,6 +4,7 @@ import { newWorkspace } from '../../src/workspace/workspace'
 import { applyDesign, DUPLICATE_KEY_MESSAGE, planDesign, type DesignEdit } from '../../src/workspace/design'
 import type { CellValue, DatabaseModel, Field, Table } from '../../src/model/types'
 import type { Workspace } from '../../src/workspace/types'
+import { executeQuery, prepareQuery } from '../../src/workspace/queryRun'
 
 const withQuery = (): DatabaseModel => ({
   ...libraryModel,
@@ -223,5 +224,39 @@ describe('planDesign / applyDesign', () => {
     const ws = wsOf()
     const out = await apply(ws, edit(ws, 'tblMembers', (f) => f.map((x) => (x.name === 'Year' ? { ...x, validationRule: '>100', defaultValue: '7' } : x))))
     expect(out.data.tblMembers).toEqual(visibleData.tblMembers)
+  })
+})
+
+describe('C3: Yes/No values are never Null after a design change', () => {
+  it('a new Yes/No field fills existing rows with No (or its valid default)', async () => {
+    const ws = wsOf()
+    const out = await apply(ws, edit(ws, 'tblMembers', (f) => [...f, { name: 'Paid', type: 'YesNo' }]))
+    expect(out.data.tblMembers.every((r) => r.Paid === false)).toBe(true)
+    const bad = await apply(ws, edit(ws, 'tblMembers', (f) => [...f, { name: 'Paid', type: 'YesNo', defaultValue: 'maybe' }]))
+    expect(bad.data.tblMembers.every((r) => r.Paid === false)).toBe(true)
+  })
+
+  it('a new Yes/No field on existing rows matches the criteria No', async () => {
+    const ws = await apply(wsOf(), edit(wsOf(), 'tblMembers', (f) => [...f, { name: 'Paid', type: 'YesNo' }]))
+    const p = prepareQuery(ws, {
+      name: 'q',
+      sources: ['tblMembers'],
+      joins: [],
+      columns: [{ field: 'Paid', table: 'tblMembers', show: true, criteria: ['No'] }],
+      totals: false,
+    })
+    if (!p.ok) throw new Error(p.message)
+    const r = await executeQuery(ws, p.cq, {})
+    if (!r.ok) throw new Error(r.message)
+    expect(r.result.rows).toHaveLength(ws.data.tblMembers.length)
+  })
+
+  it('a type change to Yes/No turns values that will not convert (and blanks) into No, counted in the warning', async () => {
+    const ws = tableWs([{ name: 'V', type: 'ShortText' }], [{ V: 'Yes' }, { V: 'maybe' }, { V: null }, { V: 'no' }])
+    const e = edit(ws, 't', () => [{ name: 'V', type: 'YesNo' }])
+    expect((await planDesign(ws, e)).warnings).toEqual([
+      "Some data may be lost. 1 value(s) in 'V' can't be converted to Yes/No and will be deleted.",
+    ])
+    expect((await apply(ws, e)).data.t.map((r) => r.V)).toEqual([true, false, false, false])
   })
 })

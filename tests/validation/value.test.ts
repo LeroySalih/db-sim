@@ -62,6 +62,11 @@ test('yes/no conversion', () => {
   expect(validateValue(db, f, 'maybe')).toEqual({ ok: false, message: INVALID })
 })
 
+test('a blank Yes/No is No, never Null (Access stores 0 for an untouched box)', () => {
+  expect(validateValue(db, { name: 'InStock', type: 'YesNo' }, '')).toEqual({ ok: true, value: false })
+  expect(validateValue(db, { name: 'InStock', type: 'YesNo', required: true }, '  ')).toEqual({ ok: true, value: false })
+})
+
 test('number sizes round and range-check', () => {
   const byte: Field = { name: 'B', type: 'Number', fieldSize: 'Byte' }
   expect(validateValue(db, byte, '256')).toEqual({ ok: false, message: INVALID })
