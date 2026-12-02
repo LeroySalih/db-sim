@@ -20,6 +20,11 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Change a field's data type and some values can't be converted (planDesign warning): Some data may be lost. N value(s) in 'X' can't be converted to <type name> and will be deleted.
 - Change a field to or from AutoNumber while the table has records (planDesign blocker): The field 'X' can't be changed to or from AutoNumber while the table has records.
 - Design change for a table that does not exist (planDesign/applyDesign; defensive): The table 'X' does not exist.
+- Edit an AutoNumber field in a record (records/updateRecord): You can't change this field because it is an AutoNumber.
+- Primary key field left blank (records/insertRecord, updateRecord): Index or primary key cannot contain a Null value.
+- Record operation on a table that does not exist (records/insertRecord, updateRecord, deleteRecord; defensive): The table 'X' does not exist.
+- Record operation on a field that does not exist (records/validateField, updateRecord; defensive): The field 'F' does not exist in 'T'.
+- Update or delete a record number that does not exist (records/updateRecord, deleteRecord; defensive): The record N does not exist in 'T'.
 
 ## Check in real Access
 
