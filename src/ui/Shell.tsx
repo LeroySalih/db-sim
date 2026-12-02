@@ -18,7 +18,10 @@ export type ViewKey = 'table:datasheet' | 'table:design' | 'query:design' | 'que
 export const viewKey = (doc: Doc): ViewKey =>
   doc.kind === 'relationships' ? 'relationships' : (`${doc.kind}:${doc.view}` as ViewKey)
 
-/** Props every document view receives. A view is mounted only while its document is active. */
+/**
+ * Props every document view receives. Every open document's view stays mounted; inactive ones are
+ * hidden (see ./viewHost for what a hidden view must not do).
+ */
 export interface ViewProps {
   doc: Doc
 }
@@ -34,6 +37,19 @@ export interface ViewProps {
  * `useDocHandlers` from ./viewHost.
  */
 const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {}
+
+/**
+ * Registers (or replaces) the view for a key at run time and returns a function that restores
+ * the previous one. Used by tests to plug in stub views; real views go in the map above.
+ */
+export function registerView(key: ViewKey, view: ComponentType<ViewProps>): () => void {
+  const previous = views[key]
+  views[key] = view
+  return () => {
+    if (previous) views[key] = previous
+    else delete views[key]
+  }
+}
 
 /** Placeholder for views not built yet. */
 function PlaceholderView({ doc }: ViewProps) {
@@ -65,8 +81,9 @@ export interface ShellProps {
 }
 
 export function Shell(props: ShellProps) {
+  const { state } = useApp()
   return (
-    <ViewHostProvider>
+    <ViewHostProvider activeId={state.activeId}>
       <ShellLayout {...props} />
     </ViewHostProvider>
   )

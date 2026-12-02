@@ -269,6 +269,10 @@
   background: var(--bg);
 }
 
+.doc-panel[hidden] {
+  display: none;
+}
+
 .doc-placeholder {
   height: 100%;
 }

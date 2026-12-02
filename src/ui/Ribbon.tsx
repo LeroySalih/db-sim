@@ -5,7 +5,7 @@ import { useApp } from '../app/store'
 import type { DocView, MenuItem } from '../app/state'
 import { useCommands } from './commands'
 import { DesignIcon, QueryIcon, RelationshipsIcon, ViewIcon } from './icons'
-import type { RibbonGroup } from './viewHost'
+import { useViewHost, type RibbonGroup } from './viewHost'
 
 const BASE_TABS = ['File', 'Home', 'Create', 'Database Tools'] as const
 
@@ -20,6 +20,7 @@ interface Props {
 export function Ribbon({ contextual, invoke }: Props) {
   const { state, dispatch } = useApp()
   const cmd = useCommands()
+  const host = useViewHost()
   const [selected, setSelected] = useState<string>('Home')
   const viewButton = useRef<HTMLButtonElement>(null)
 
@@ -48,7 +49,12 @@ export function Ribbon({ contextual, invoke }: Props) {
     const r = viewButton.current?.getBoundingClientRect()
     const items: MenuItem[] = views.map((v) => ({
       label: VIEW_LABELS[v],
-      onSelect: () => dispatch({ type: 'setView', id: active.id, view: v }),
+      onSelect: async () => {
+        // The view may refuse (e.g. Task 9: an unsaved table design must be saved first).
+        const canSwitch = host.handlersFor(active.id).canSwitchView
+        if (canSwitch && !(await canSwitch(v))) return
+        dispatch({ type: 'setView', id: active.id, view: v })
+      },
     }))
     dispatch({ type: 'showMenu', menu: { x: r?.left ?? 0, y: r?.bottom ?? 0, items, label: 'View' } })
   }

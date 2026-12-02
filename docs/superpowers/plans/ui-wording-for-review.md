@@ -35,6 +35,7 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Delete a query that another query uses as a source (workspace/deleteQuery): The query 'X' is used by the query 'Y'. Delete that query first.
 - Rename or delete a query that does not exist (workspace/renameQuery, deleteQuery; defensive): The query 'X' does not exist.
 - Title of every message box (ui/Dialog, store errorDialog): Database Practice
+- Close a query tab with unsaved design changes (ui/commands closeDocument, Yes/No/Cancel; mirrors the exact table wording): Do you want to save changes to the design of query 'Query1'?
 
 ## Check in real Access
 

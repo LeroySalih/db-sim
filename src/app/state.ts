@@ -75,14 +75,14 @@ export const relationshipsDoc = (): Doc => ({ id: 'relationships', kind: 'relati
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** The open document for a saved object (or the Relationships window), if any. */
-export function findDoc(docs: Doc[], kind: Doc['kind'], name?: string): Doc | undefined {
+function findDoc(docs: Doc[], kind: Doc['kind'], name?: string): Doc | undefined {
   return docs.find((d) => d.kind === kind && (d.kind === 'relationships' || (name !== undefined && sameName(d.name, name))))
 }
 
 export const docLabel = (doc: Doc) => (doc.kind === 'relationships' ? 'Relationships' : doc.name)
 
 /** First free `Table1`, `Table2`… (or `Query1`…) among saved objects and open documents. */
-export function nextNewName(state: AppState, base: 'Table' | 'Query'): string {
+function nextNewName(state: AppState, base: 'Table' | 'Query'): string {
   const used = new Set<string>()
   for (const t of state.ws.model.tables) used.add(t.name.toLowerCase())
   for (const q of state.ws.model.queries) used.add(q.name.toLowerCase())

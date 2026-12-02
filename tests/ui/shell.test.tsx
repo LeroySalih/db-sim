@@ -16,7 +16,13 @@ function setup(ws = newWorkspace(starterLibrary.model, starterLibrary.data)) {
 
 const tablesList = () => screen.getByRole('list', { name: 'Tables' })
 const navItem = (name: string) => within(tablesList()).getByText(name).closest('li') as HTMLElement
-const activeBody = () => screen.getByTestId('doc-body')
+// Inactive documents stay mounted but hidden; the visible document panel is the active one.
+const activeDocPanel = () => {
+  const panel = screen.getAllByRole('tabpanel').find((p) => p.id.startsWith('doc-panel-'))
+  if (!panel) throw new Error('no visible document panel')
+  return panel
+}
+const activeBody = () => within(activeDocPanel()).getByTestId('doc-body')
 
 describe('shell', () => {
   it('navigation pane lists the three tables (sorted by name, as Access does)', () => {

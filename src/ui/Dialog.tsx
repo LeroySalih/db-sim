@@ -8,7 +8,7 @@ import { DialogKindIcon } from './icons'
  * The value Escape answers with: the Cancel button's, else the only button's (OK), else the
  * last button's (No in a Yes/No box).
  */
-export function escapeValue(spec: DialogSpec): string {
+function escapeValue(spec: DialogSpec): string {
   const cancel = spec.buttons.find((b) => b.label === 'Cancel')
   if (cancel) return cancel.value
   return spec.buttons[spec.buttons.length - 1]?.value ?? ''

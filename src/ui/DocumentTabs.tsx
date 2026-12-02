@@ -6,7 +6,7 @@ import { useCommands } from './commands'
 import { CloseIcon, DesignIcon, QueryIcon, RelationshipsIcon, TableIcon } from './icons'
 
 const tabId = (doc: Doc) => `doc-tab-${doc.id}`
-export const panelId = (doc: Doc) => `doc-panel-${doc.id}`
+const panelId = (doc: Doc) => `doc-panel-${doc.id}`
 
 function DocIcon({ doc }: { doc: Doc }) {
   if (doc.kind === 'relationships') return <RelationshipsIcon />
@@ -17,7 +17,6 @@ function DocIcon({ doc }: { doc: Doc }) {
 export function DocumentTabs({ children }: { children: (doc: Doc) => ReactNode }) {
   const { state, dispatch } = useApp()
   const cmd = useCommands()
-  const active = state.docs.find((d) => d.id === state.activeId) ?? null
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>, i: number) => {
     const n = state.docs.length
@@ -51,7 +50,7 @@ export function DocumentTabs({ children }: { children: (doc: Doc) => ReactNode }
                   role="tab"
                   id={tabId(doc)}
                   aria-selected={selected}
-                  aria-controls={selected ? panelId(doc) : undefined}
+                  aria-controls={panelId(doc)}
                   tabIndex={selected ? 0 : -1}
                   className="doc-tab-label"
                   onClick={() => dispatch({ type: 'activate', id: doc.id })}
@@ -80,11 +79,19 @@ export function DocumentTabs({ children }: { children: (doc: Doc) => ReactNode }
           })}
         </div>
       )}
-      {active && (
-        <div className="doc-panel" role="tabpanel" id={panelId(active)} aria-labelledby={tabId(active)}>
-          {children(active)}
+      {/* Every document stays mounted so its view keeps its local state; inactive ones are hidden. */}
+      {state.docs.map((doc) => (
+        <div
+          key={doc.id}
+          className="doc-panel"
+          role="tabpanel"
+          id={panelId(doc)}
+          aria-labelledby={tabId(doc)}
+          hidden={doc.id !== state.activeId}
+        >
+          {children(doc)}
         </div>
-      )}
+      ))}
     </div>
   )
 }

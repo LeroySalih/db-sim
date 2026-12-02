@@ -1,6 +1,12 @@
 // Lets the view of a document publish things the shell needs: its contextual ribbon groups
-// (Tasks 9, 11, 13) and its save handler (used by the close prompt).
+// (Tasks 9, 11, 13) and its handlers (save for the close prompt, a check before Home → View).
+//
+// Every open document's view stays mounted; inactive ones are hidden (so local state such as a
+// cell being edited survives a tab switch). Only the ACTIVE document's ribbon groups and handlers
+// are live: the shell ignores whatever an inactive view publishes. A hidden view must not take
+// focus or react to global keys (Ctrl+S, Delete…): check `useIsActiveDoc(doc.id)` before doing so.
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { DocView } from '../app/state'
 
 export interface RibbonCommand {
   id: string
@@ -25,6 +31,11 @@ export interface RibbonGroup {
 export interface DocHandlers {
   /** Saves the document's draft. Resolve true when it was saved (the tab may then close). */
   onSave?: () => Promise<boolean> | boolean
+  /**
+   * Asked before Home → View switches this document to `view`. Resolve false to stay
+   * (e.g. Task 9's "save the table first" question answered No).
+   */
+  canSwitchView?: (view: DocView) => Promise<boolean> | boolean
 }
 
 interface Entry {
@@ -36,10 +47,13 @@ interface ViewHostApi {
   publishRibbon: (docId: string, groups: RibbonGroup[]) => void
   publishHandlers: (docId: string, handlers: DocHandlers) => void
   unpublish: (docId: string) => void
+  /** The groups published by `docId`'s view, or none when it is not the active document. */
   ribbonFor: (docId: string | null) => RibbonGroup[]
+  /** The handlers published by `docId`'s view, or none when it is not the active document. */
   handlersFor: (docId: string) => DocHandlers
-  /** Runs a published command by id using the latest closure the view published. */
+  /** Runs a published command of the active document by id, using the latest closure. */
   invoke: (docId: string, groupId: string, commandId: string) => void
+  activeId: string | null
   version: number
 }
 
@@ -49,14 +63,19 @@ const ViewHostContext = createContext<ViewHostApi | null>(null)
 const signature = (groups: RibbonGroup[]) =>
   JSON.stringify(groups, (k, v: unknown) => (typeof v === 'function' || k === 'icon' ? undefined : v))
 
-export function ViewHostProvider({ children }: { children: ReactNode }) {
+export function ViewHostProvider({ activeId, children }: { activeId: string | null; children: ReactNode }) {
   const entries = useRef(new Map<string, Entry>())
+  const active = useRef(activeId)
+  useLayoutEffect(() => {
+    active.current = activeId
+  }, [activeId])
   const [version, setVersion] = useState(0)
   const entry = (docId: string) => {
     let e = entries.current.get(docId)
     if (!e) entries.current.set(docId, (e = { ribbon: [], handlers: {} }))
     return e
   }
+  const live = (docId: string | null) => (docId !== null && docId === active.current ? entries.current.get(docId) : undefined)
 
   const publishRibbon = useCallback((docId: string, groups: RibbonGroup[]) => {
     const e = entry(docId)
@@ -72,19 +91,22 @@ export function ViewHostProvider({ children }: { children: ReactNode }) {
     entries.current.delete(docId)
     if (had) setVersion((v) => v + 1)
   }, [])
-  const ribbonFor = useCallback((docId: string | null) => (docId ? (entries.current.get(docId)?.ribbon ?? []) : []), [])
-  const handlersFor = useCallback((docId: string) => entries.current.get(docId)?.handlers ?? {}, [])
+  // Read during render by the shell: compare against the prop, which is current for this render.
+  const ribbonFor = useCallback(
+    (docId: string | null) => (docId !== null && docId === activeId ? (entries.current.get(docId)?.ribbon ?? []) : []),
+    [activeId],
+  )
+  const handlersFor = useCallback((docId: string) => live(docId)?.handlers ?? {}, [])
   const invoke = useCallback((docId: string, groupId: string, commandId: string) => {
-    const cmd = entries.current
-      .get(docId)
+    const cmd = live(docId)
       ?.ribbon.find((g) => g.id === groupId)
       ?.commands.find((c) => c.id === commandId)
     if (cmd && !cmd.disabled) cmd.onClick()
   }, [])
 
   const api = useMemo(
-    () => ({ publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, invoke, version }),
-    [publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, invoke, version],
+    () => ({ publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, invoke, activeId, version }),
+    [publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, invoke, activeId, version],
   )
   return <ViewHostContext.Provider value={api}>{children}</ViewHostContext.Provider>
 }
@@ -95,9 +117,15 @@ export function useViewHost(): ViewHostApi {
   return api
 }
 
+/** True while `docId` is the active document (its view is visible). */
+export function useIsActiveDoc(docId: string): boolean {
+  return useViewHost().activeId === docId
+}
+
 /**
- * Called by a document view on every render to show its contextual ribbon groups while it is
- * the active document, e.g. `useRibbonGroups(doc.id, [{ id: 'tools', label: 'Tools', tab: 'Table Design', commands: [...] }])`.
+ * Called by a document view on every render to give its contextual ribbon groups, shown while it
+ * is the active document, e.g.
+ * `useRibbonGroups(doc.id, [{ id: 'tools', label: 'Tools', tab: 'Table Design', commands: [...] }])`.
  */
 export function useRibbonGroups(docId: string, groups: RibbonGroup[]) {
   const { publishRibbon, unpublish } = useViewHost()
@@ -107,7 +135,7 @@ export function useRibbonGroups(docId: string, groups: RibbonGroup[]) {
   useLayoutEffect(() => () => unpublish(docId), [unpublish, docId])
 }
 
-/** Called by a document view to give the shell its save handler (used by the close prompt). */
+/** Called by a document view on every render to give the shell its handlers (live while active). */
 export function useDocHandlers(docId: string, handlers: DocHandlers) {
   const { publishHandlers, unpublish } = useViewHost()
   useLayoutEffect(() => {
