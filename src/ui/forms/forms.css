@@ -1,6 +1,7 @@
 /* Form Wizard (Create → Form Wizard). */
 
-.form-wizard {
+/* .dialog (shell.css) sets min/max-width too and may load later: qualify to win whatever the order. */
+.dialog.form-wizard {
   min-width: 560px;
   max-width: 640px;
 }

@@ -167,6 +167,12 @@
   overflow: auto;
 }
 
+/* The rows have no .ps-panel around them here: keep the labels and boxes off the pane's edges. */
+.fd-sheet .ps-row {
+  grid-template-columns: minmax(96px, 120px) minmax(0, 1fr);
+  padding: 1px 8px;
+}
+
 .fd-pane-title {
   position: sticky;
   top: 0;
