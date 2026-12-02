@@ -176,3 +176,7 @@
 .edit-rel-kind {
   font-weight: 600;
 }
+.edit-rel-problem {
+  margin: 0;
+  color: var(--danger);
+}

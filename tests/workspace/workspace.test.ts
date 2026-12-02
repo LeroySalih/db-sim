@@ -85,6 +85,30 @@ describe('createTable', () => {
   })
 })
 
+describe('table box positions in the Relationships window', () => {
+  const withLayout = () => {
+    const ws = newWorkspace(starterLibraryNoRelationships.model, starterLibraryNoRelationships.data)
+    return { ...ws, layout: { relationships: { tblMembers: { x: 30, y: 40 }, tblBooks: { x: 300, y: 20 } } } }
+  }
+  it('rename moves the position to the new name and removes the old key', () => {
+    const ws = withLayout()
+    const before = JSON.stringify(ws)
+    const r = renameTable(ws, 'tblMembers', 'tblPeople')
+    if (!r.ok) throw new Error(r.message)
+    expect(r.value.layout.relationships).toEqual({ tblPeople: { x: 30, y: 40 }, tblBooks: { x: 300, y: 20 } })
+    expect(r.value.layout.relationships.tblMembers).toBeUndefined()
+    expect(JSON.stringify(ws)).toBe(before)
+  })
+  it('delete removes the position', () => {
+    const ws = withLayout()
+    const before = JSON.stringify(ws)
+    const r = deleteTable(ws, 'tblMembers')
+    if (!r.ok) throw new Error(r.message)
+    expect(r.value.layout.relationships).toEqual({ tblBooks: { x: 300, y: 20 } })
+    expect(JSON.stringify(ws)).toBe(before)
+  })
+})
+
 describe('renameTable', () => {
   it('updates relationships and queries', () => {
     const q = query({

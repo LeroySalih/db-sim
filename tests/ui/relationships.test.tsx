@@ -8,15 +8,19 @@ import App from '../../src/App'
 import { starterLibrary, starterLibraryNoRelationships } from '../../src/starter/library'
 import { useFieldDrag } from '../../src/ui/relationships/useFieldDrag'
 import { newWorkspace } from '../../src/workspace/workspace'
+import type { Workspace } from '../../src/workspace/types'
+import type { DatabaseModel, Dataset } from '../../src/model/types'
 
 type User = ReturnType<typeof userEvent.setup>
 
 const DELETE_QUESTION = 'Are you sure you want to permanently delete the selected relationship from your database?'
 const MISMATCH = 'Relationship must be on the same number of fields with the same data types.'
 
-function setup(lib = starterLibrary) {
+const fromLib = (lib: { model: DatabaseModel; data: Dataset }) => newWorkspace(lib.model, lib.data)
+
+function setup(lib: { model: DatabaseModel; data: Dataset } | Workspace = starterLibrary) {
   const user = userEvent.setup()
-  render(<App initialWorkspace={newWorkspace(lib.model, lib.data)} />)
+  render(<App initialWorkspace={'layout' in lib ? lib : fromLib(lib)} />)
   return user
 }
 
@@ -34,28 +38,98 @@ async function addTables(user: User, ...names: string[]) {
 }
 
 const lines = () => screen.queryAllByRole('button', { name: /^Relationship between / })
+const line = (one: string, many: string) => screen.getByRole('button', { name: `Relationship between ${one} and ${many}` })
+const BOOKS_LOANS = ['tblBooks.BookID', 'tblLoans.BookID'] as const
+const MEMBERS_LOANS = ['tblMembers.MemberID', 'tblLoans.MemberID'] as const
 const fieldItem = (table: string, field: string) =>
   within(screen.getByRole('list', { name: `${table} fields` })).getByText(field).closest('li') as HTMLElement
 const editDialog = () => screen.getByRole('dialog', { name: 'Edit Relationships' })
+const boxes = () => screen.queryAllByRole('group').filter((g) => g.classList.contains('rel-box')).map((g) => g.getAttribute('aria-label'))
+const box = (name: string) => screen.getByRole('group', { name })
 
 describe('relationships window', () => {
   it('an empty window opens Show Table', async () => {
-    const user = setup()
+    const user = setup(starterLibraryNoRelationships)
     await openRelationships(user)
     const dlg = await screen.findByRole('dialog', { name: 'Show Table' })
     const options = within(dlg).getAllByRole('option').map((o) => o.textContent)
     expect(options).toEqual(['tblBooks', 'tblLoans', 'tblMembers'])
+    expect(boxes()).toEqual([])
   })
 
-  it('adding tblBooks and tblLoans draws one line with 1 and ∞ when enforced', async () => {
+  it('existing relationships are shown when the window opens, without Show Table', async () => {
     const user = setup()
     await openRelationships(user)
-    await addTables(user, 'tblBooks', 'tblLoans')
+    await waitFor(() => expect(lines()).toHaveLength(2))
+    expect(screen.queryByRole('dialog', { name: 'Show Table' })).toBeNull()
+    expect([...boxes()].sort()).toEqual(['tblBooks', 'tblLoans', 'tblMembers'])
+    for (const l of [line(...BOOKS_LOANS), line(...MEMBERS_LOANS)]) {
+      expect(within(l).getByText('1')).toBeInTheDocument()
+      expect(within(l).getByText('∞')).toBeInTheDocument()
+    }
+  })
+
+  it('tables without relationships are not shown automatically', async () => {
+    const lib = { ...starterLibrary, model: { ...starterLibrary.model, relationships: starterLibrary.model.relationships.slice(0, 1) } }
+    const user = setup(lib)
+    await openRelationships(user)
     await waitFor(() => expect(lines()).toHaveLength(1))
-    const line = lines()[0]
-    expect(line).toHaveAccessibleName('Relationship between tblBooks.BookID and tblLoans.BookID')
-    expect(within(line).getByText('1')).toBeInTheDocument()
-    expect(within(line).getByText('∞')).toBeInTheDocument()
+    expect([...boxes()].sort()).toEqual(['tblBooks', 'tblLoans'])
+    expect(screen.queryByRole('dialog', { name: 'Show Table' })).toBeNull()
+  })
+
+  it('positions persist after a drag', async () => {
+    const user = setup()
+    await openRelationships(user)
+    await waitFor(() => expect(lines()).toHaveLength(2))
+    const startLeft = parseFloat(box('tblBooks').style.left)
+    const loansLeft = box('tblLoans').style.left
+    const title = within(box('tblBooks')).getByText('tblBooks', { selector: '.rel-box-title' })
+    fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(title, { pointerId: 1, clientX: 150, clientY: 400 })
+    fireEvent.pointerUp(title, { pointerId: 1, clientX: 150, clientY: 400 })
+    await waitFor(() => expect(parseFloat(box('tblBooks').style.left)).toBe(startLeft + 50))
+
+    // close and reopen the window: the moved box and the default ones stay where they were
+    await user.click(screen.getByRole('button', { name: 'Close Relationships' }))
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'tblBooks' })).toBeNull())
+    await openRelationships(user)
+    await waitFor(() => expect(parseFloat(box('tblBooks').style.left)).toBe(startLeft + 50))
+    expect(box('tblLoans').style.left).toBe(loansLeft)
+    expect(lines()).toHaveLength(2)
+    expect(screen.queryByRole('dialog', { name: 'Show Table' })).toBeNull()
+  })
+
+  it('renaming a shown table keeps its box and lines', async () => {
+    // positions already saved, as after the user has moved boxes
+    const ws = fromLib(starterLibrary)
+    const placed = { tblBooks: { x: 20, y: 20 }, tblLoans: { x: 240, y: 20 }, tblMembers: { x: 460, y: 20 } }
+    const user = setup({ ...ws, layout: { relationships: placed } })
+    await openRelationships(user)
+    await waitFor(() => expect(lines()).toHaveLength(2))
+    const navItem = within(screen.getByRole('list', { name: 'Tables' })).getByText('tblMembers').closest('li') as HTMLElement
+    await user.pointer({ keys: '[MouseRight]', target: navItem })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = within(screen.getByRole('list', { name: 'Tables' })).getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, 'tblPeople{Enter}')
+    expect(await screen.findByRole('group', { name: 'tblPeople' })).toBeInTheDocument()
+    expect(line('tblPeople.MemberID', 'tblLoans.MemberID')).toBeInTheDocument()
+    expect(lines()).toHaveLength(2)
+  })
+
+  it('adding tblBooks and tblLoans draws their line with 1 and ∞ when enforced', async () => {
+    // tblMembers already placed, so nothing is placed automatically
+    const ws = fromLib(starterLibrary)
+    const user = setup({ ...ws, layout: { relationships: { tblMembers: { x: 20, y: 20 } } } })
+    await openRelationships(user)
+    expect(lines()).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Show Table' }))
+    await addTables(user, 'tblBooks', 'tblLoans')
+    await waitFor(() => expect(lines()).toHaveLength(2))
+    const l = line(...BOOKS_LOANS)
+    expect(within(l).getByText('1')).toBeInTheDocument()
+    expect(within(l).getByText('∞')).toBeInTheDocument()
     // the key icon marks primary key fields
     expect(within(fieldItem('tblBooks', 'BookID')).getByLabelText('Primary key')).toBeInTheDocument()
     expect(within(fieldItem('tblLoans', 'BookID')).queryByLabelText('Primary key')).toBeNull()
@@ -64,12 +138,11 @@ describe('relationships window', () => {
   it('Edit Relationships dialog opens pre-filled from the existing line', async () => {
     const user = setup()
     await openRelationships(user)
-    await addTables(user, 'tblBooks', 'tblLoans')
-    await waitFor(() => expect(lines()).toHaveLength(1))
+    await waitFor(() => expect(lines()).toHaveLength(2))
 
     // Edit Relationships on the ribbon needs a selected line.
     expect(screen.getByRole('button', { name: 'Edit Relationships' })).toBeDisabled()
-    await user.click(lines()[0])
+    await user.click(line(...BOOKS_LOANS))
     expect(screen.getByRole('button', { name: 'Edit Relationships' })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: 'Edit Relationships' }))
 
@@ -85,14 +158,30 @@ describe('relationships window', () => {
     expect(screen.queryByRole('dialog', { name: 'Edit Relationships' })).toBeNull()
 
     // double-click opens it too; OK saves the change
-    await user.dblClick(lines()[0])
+    await user.dblClick(line(...BOOKS_LOANS))
     await user.click(within(editDialog()).getByRole('checkbox', { name: 'Cascade Delete Related Records' }))
     await user.click(within(editDialog()).getByRole('button', { name: 'OK' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit Relationships' })).toBeNull())
-    await user.dblClick(lines()[0])
+    await user.dblClick(line(...BOOKS_LOANS))
     await waitFor(() =>
       expect(within(editDialog()).getByRole('checkbox', { name: 'Cascade Delete Related Records' })).toBeChecked(),
     )
+  })
+
+  it('the dialog refuses the same table on both sides', async () => {
+    const user = setup(starterLibraryNoRelationships)
+    await openRelationships(user)
+    await addTables(user, 'tblBooks', 'tblLoans')
+    fieldItem('tblBooks', 'BookID').focus()
+    await user.keyboard('{Enter}')
+    const create = within(editDialog()).getByRole('button', { name: 'Create' })
+    expect(create).toBeEnabled()
+    expect(within(editDialog()).queryByText('Choose two different tables.')).toBeNull()
+    await user.selectOptions(within(editDialog()).getByRole('combobox', { name: 'Related Table/Query' }), 'tblBooks')
+    expect(create).toBeDisabled()
+    expect(within(editDialog()).getByText('Choose two different tables.')).toBeInTheDocument()
+    await user.selectOptions(within(editDialog()).getByRole('combobox', { name: 'Related Table/Query' }), 'tblLoans')
+    expect(create).toBeEnabled()
   })
 
   it('cascade checkboxes are disabled until Enforce is ticked', async () => {
@@ -149,23 +238,25 @@ describe('relationships window', () => {
   it('delete asks the exact confirmation', async () => {
     const user = setup()
     await openRelationships(user)
-    await addTables(user, 'tblBooks', 'tblLoans')
-    await waitFor(() => expect(lines()).toHaveLength(1))
-    await user.click(lines()[0])
+    await waitFor(() => expect(lines()).toHaveLength(2))
+    await user.click(line(...BOOKS_LOANS))
 
     await user.keyboard('{Delete}')
     let ask = await screen.findByRole('dialog', { name: 'Database Practice' })
     expect(ask).toHaveTextContent(DELETE_QUESTION)
     await user.click(within(ask).getByRole('button', { name: 'No' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Database Practice' })).toBeNull())
-    expect(lines()).toHaveLength(1)
+    expect(lines()).toHaveLength(2)
 
-    await user.click(lines()[0])
+    await user.click(line(...BOOKS_LOANS))
     await user.keyboard('{Delete}')
     ask = await screen.findByRole('dialog', { name: 'Database Practice' })
     expect(ask).toHaveTextContent(DELETE_QUESTION)
     await user.click(within(ask).getByRole('button', { name: 'Yes' }))
-    await waitFor(() => expect(lines()).toHaveLength(0))
+    await waitFor(() => expect(lines()).toHaveLength(1))
+    expect(line(...MEMBERS_LOANS)).toBeInTheDocument()
+    // the boxes placed automatically stay, including tblBooks which no longer has a relationship
+    expect([...boxes()].sort()).toEqual(['tblBooks', 'tblLoans', 'tblMembers'])
   })
 
   it('dragging a field onto another table opens the dialog with the key side as the one side', async () => {

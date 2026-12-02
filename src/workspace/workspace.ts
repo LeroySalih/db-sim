@@ -69,7 +69,9 @@ export function renameTable(ws: Workspace, oldName: string, newName: string): Op
   for (const [k, v] of Object.entries(ws.data)) data[re(k)] = v
   const autoCounters: Record<string, number> = {}
   for (const [k, v] of Object.entries(ws.autoCounters)) autoCounters[re(k)] = v
-  const layout = { relationships: { ...ws.layout.relationships } }
+  const relationships: Workspace['layout']['relationships'] = {}
+  for (const [k, v] of Object.entries(ws.layout.relationships)) relationships[re(k)] = { ...v }
+  const layout = { relationships }
   return {
     ok: true,
     value: {
@@ -105,6 +107,8 @@ export function deleteTable(ws: Workspace, name: string): OpResult {
   delete data[name]
   const autoCounters = { ...ws.autoCounters }
   delete autoCounters[name]
+  const boxes = { ...ws.layout.relationships }
+  delete boxes[name]
   return {
     ok: true,
     value: {
@@ -116,6 +120,7 @@ export function deleteTable(ws: Workspace, name: string): OpResult {
       },
       data,
       autoCounters,
+      layout: { ...ws.layout, relationships: boxes },
     },
   }
 }

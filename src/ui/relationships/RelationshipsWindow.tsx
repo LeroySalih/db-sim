@@ -1,10 +1,11 @@
 // The Relationships window (Task 11). Tables shown are those with a box position in
-// ws.layout.relationships; a line is drawn for every relationship whose two tables are shown.
+// ws.layout.relationships (tables in a relationship get default positions, see withDefaultLayout);
+// a line is drawn for every relationship whose two tables are shown.
 // Boxes can be dragged by their title (or moved with the arrow keys); dragging a field onto a
 // field of another box, or Enter on a field, opens Edit Relationships. A line is selected by
 // clicking it; Delete removes it (after the Access question), double-click or Enter edits it.
 // Every workspace change goes through useApp().run; nothing here mutates the workspace.
-import { useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DatabaseModel, Relationship } from '../../model/types'
 import { APP_TITLE, useApp } from '../../app/store'
 import { KeyIcon, RelationshipsIcon, TableIcon } from '../icons'
@@ -18,6 +19,7 @@ import {
   moveTableBox,
   relationshipKind,
 } from '../../workspace/relationships'
+import type { Op } from '../../app/state'
 import type { Workspace } from '../../workspace/types'
 import { EditRelationshipsDialog, type RelationshipDraft } from './EditRelationshipsDialog'
 import { BOX_WIDTH, boxRect, kindSymbols, lineBetween, type Point, type Rect } from './geometry'
@@ -55,6 +57,27 @@ function placeTables(ws: Workspace, tables: string[]): Workspace {
   return next
 }
 
+/** Tables that take part in a relationship, in the order they first appear in one. */
+function relatedTables(ws: Workspace): string[] {
+  const names: string[] = []
+  for (const r of ws.model.relationships)
+    for (const n of [r.oneTable, r.manyTable])
+      if (!names.includes(n) && ws.model.tables.some((t) => t.name === n)) names.push(n)
+  return names
+}
+
+/**
+ * The workspace as the window shows it. When none of the tables in a relationship has a box
+ * position yet (a workspace whose window was never laid out), they are placed left to right, so
+ * existing relationships are visible as soon as the window opens. Pure and deterministic: the
+ * positions are the same on every render, and the first change made in the window saves them.
+ */
+function withDefaultLayout(ws: Workspace): Workspace {
+  const related = relatedTables(ws)
+  if (related.length === 0 || related.some((n) => ws.layout.relationships[n])) return ws
+  return placeTables(ws, related)
+}
+
 /**
  * Which way round a dropped pair goes: the side whose field is a primary key or unique is the
  * "one" side; when neither (or both) is, the dragged-from side is, as in Access.
@@ -74,11 +97,13 @@ type Editing = { draft: RelationshipDraft; id?: string }
 export function RelationshipsWindow({ doc }: ViewProps) {
   const { state, run, confirm } = useApp()
   const isActive = useIsActiveDoc(doc.id)
-  const ws = state.ws
+  const ws = useMemo(() => withDefaultLayout(state.ws), [state.ws])
   const model = ws.model
   const shown = shownTables(ws)
+  // Every change made here starts from the laid-out workspace, so default positions are saved.
+  const runHere = (op: Op) => run((w) => op(withDefaultLayout(w)))
 
-  // An empty window opens Show Table when it opens (it is the active document then).
+  // A window with nothing to show opens Show Table when it opens (it is the active document then).
   const [showTable, setShowTable] = useState(() => isActive && shown.length === 0)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -95,10 +120,10 @@ export function RelationshipsWindow({ doc }: ViewProps) {
 
   // ---- actions ----
 
-  const addTables = (tables: string[]) => void run((w) => ({ ok: true, value: placeTables(w, tables) }))
+  const addTables = (tables: string[]) => void runHere((w) => ({ ok: true, value: placeTables(w, tables) }))
 
   const moveBox = (table: string, pos: Point) =>
-    run((w) => ({ ok: true, value: moveTableBox(w, table, { x: Math.max(0, Math.round(pos.x)), y: Math.max(0, Math.round(pos.y)) }) }))
+    runHere((w) => ({ ok: true, value: moveTableBox(w, table, { x: Math.max(0, Math.round(pos.x)), y: Math.max(0, Math.round(pos.y)) }) }))
 
   const editExisting = (r: Relationship) => {
     const { id, ...draft } = r
@@ -115,8 +140,8 @@ export function RelationshipsWindow({ doc }: ViewProps) {
   const submit = async (draft: RelationshipDraft): Promise<boolean> => {
     const id = editing?.id
     const r = id
-      ? await run((w) => editRelationship(w, id, draft))
-      : await run(async (w) => {
+      ? await runHere((w) => editRelationship(w, id, draft))
+      : await runHere(async (w) => {
           const added = await addRelationship(w, draft)
           if (!added.ok) return added
           // A relationship made from the dialog's lists may name a table not shown yet.
@@ -131,7 +156,7 @@ export function RelationshipsWindow({ doc }: ViewProps) {
     const id = selected.id
     const answer = await confirm({ title: APP_TITLE, message: DELETE_RELATIONSHIP_QUESTION, buttons: YES_NO, kind: 'warning' })
     if (answer !== 'yes') return
-    const r = await run((w) => deleteRelationship(w, id))
+    const r = await runHere((w) => deleteRelationship(w, id))
     if (r.ok) setSelectedId((cur) => (cur === id ? null : cur))
   }
 
@@ -170,9 +195,21 @@ export function RelationshipsWindow({ doc }: ViewProps) {
     }
   }
 
+  // A box drag in progress: removes its window listeners (also on unmount, without committing).
+  const stopBoxDrag = useRef<(() => void) | null>(null)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      stopBoxDrag.current?.()
+    }
+  }, [])
+
   const startBoxDrag = (table: string, e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0) return
     e.preventDefault()
+    stopBoxDrag.current?.()
     ;(e.currentTarget.closest('.rel-box') as HTMLElement | null)?.focus()
     const origin = ws.layout.relationships[table]
     const sx = e.clientX
@@ -182,17 +219,25 @@ export function RelationshipsWindow({ doc }: ViewProps) {
       last = { x: Math.max(0, origin.x + ev.clientX - sx), y: Math.max(0, origin.y + ev.clientY - sy) }
       setMoving({ table, pos: last })
     }
-    const stop = () => {
+    const detach = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', stop)
       window.removeEventListener('pointercancel', stop)
+      stopBoxDrag.current = null
+    }
+    const stop = () => {
+      detach()
       const end = last
-      if (end) void moveBox(table, end).then(() => setMoving(null))
-      else setMoving(null)
+      const clear = () => {
+        if (mounted.current) setMoving(null)
+      }
+      if (end) void moveBox(table, end).then(clear)
+      else clear()
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', stop)
     window.addEventListener('pointercancel', stop)
+    stopBoxDrag.current = detach
   }
 
   const onBoxKeyDown = (table: string, e: KeyboardEvent) => {

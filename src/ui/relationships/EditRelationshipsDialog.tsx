@@ -8,6 +8,8 @@ import { kindLabel } from './geometry'
 
 export type RelationshipDraft = Omit<Relationship, 'id'>
 
+export const SAME_TABLE_MESSAGE = 'Choose two different tables.'
+
 interface Props {
   model: DatabaseModel
   initial: RelationshipDraft
@@ -28,7 +30,7 @@ export function EditRelationshipsDialog({ model, initial, existing = false, onSu
 
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    ref.current?.querySelector<HTMLElement>('select:not(:disabled), input:not(:disabled), button')?.focus()
+    ref.current?.querySelector<HTMLElement>('select:not(:disabled), input:not(:disabled), button:not(:disabled)')?.focus()
     return () => {
       if (opener && opener.isConnected) opener.focus()
     }
@@ -43,9 +45,11 @@ export function EditRelationshipsDialog({ model, initial, existing = false, onSu
   }
 
   const kind = relationshipKind(model, draft)
+  // The window draws a line only between two different tables, so a table can't relate to itself.
+  const sameTable = draft.oneTable === draft.manyTable
 
   const submit = async () => {
-    if (busy) return
+    if (busy || sameTable) return
     setBusy(true)
     const ok = await onSubmit(draft)
     if (!ok) setBusy(false)
@@ -59,7 +63,7 @@ export function EditRelationshipsDialog({ model, initial, existing = false, onSu
       return
     }
     if (e.key !== 'Tab') return
-    const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('select:not(:disabled), input:not(:disabled), button') ?? [])
+    const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('select:not(:disabled), input:not(:disabled), button:not(:disabled)') ?? [])
     if (items.length === 0) return
     const i = items.indexOf(document.activeElement as HTMLElement)
     const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : i === items.length - 1 ? 0 : i + 1
@@ -127,12 +131,17 @@ export function EditRelationshipsDialog({ model, initial, existing = false, onSu
             />
             Cascade Delete Related Records
           </label>
+          {sameTable && (
+            <p className="edit-rel-problem" role="status">
+              {SAME_TABLE_MESSAGE}
+            </p>
+          )}
           <div className="edit-rel-type">
             <span>Relationship Type:</span> <span className="edit-rel-kind">{kindLabel(kind)}</span>
           </div>
         </div>
         <div className="dialog-buttons">
-          <button type="button" onClick={() => void submit()}>
+          <button type="button" onClick={() => void submit()} disabled={sameTable}>
             {existing ? 'OK' : 'Create'}
           </button>
           <button type="button" onClick={() => !busy && onCancel()}>
