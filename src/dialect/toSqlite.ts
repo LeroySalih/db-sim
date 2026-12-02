@@ -18,6 +18,13 @@ export type ValueType = DataType | 'Calculated'
 export interface Scope {
   resolve(ref: { table?: string; name: string }): { sql: string; type: ValueType } | null
 }
+export interface EmitOptions {
+  /**
+   * Allow the aggregate functions Sum, Avg, Count (with `Count(*)`), Min and Max (report and form
+   * control expressions only). Without it they are undefined functions, as in query grids.
+   */
+  aggregates?: boolean
+}
 export interface EmitResult {
   sql: string
   /** Parameter prompt texts in order of first use; `?N` in `sql` binds `params[N-1]`. */
@@ -47,6 +54,15 @@ const FUNCTIONS = new Map<string, [string, number, number]>([
   ['len', ['ACC_LEN', 1, 1]],
 ])
 
+/** Aggregate function name (lower case) → SQLite aggregate; the same SQL a Totals query uses. */
+const AGGREGATES = new Map<string, string>([
+  ['sum', 'SUM'],
+  ['avg', 'AVG'],
+  ['count', 'COUNT'],
+  ['min', 'MIN'],
+  ['max', 'MAX'],
+])
+
 const sqlString = (s: string) => `'${s.replace(/'/g, "''")}'`
 
 class Emitter {
@@ -54,11 +70,15 @@ class Emitter {
   readonly numericParams = new Set<string>()
   private readonly scope: Scope
   private readonly subject?: { sql: string; type: ValueType }
+  private readonly aggregates: boolean
+  /** The aggregate whose argument is being emitted; another aggregate inside it is not allowed. */
+  private outer: Expr | null = null
 
-  constructor(scope: Scope, subject: { sql: string; type: ValueType } | undefined, params: string[]) {
+  constructor(scope: Scope, subject: { sql: string; type: ValueType } | undefined, params: string[], options: EmitOptions) {
     this.scope = scope
     this.subject = subject
     this.params = params
+    this.aggregates = options.aggregates === true
   }
 
   /** The field type of a subject or resolvable ref, else null (no type check). */
@@ -173,6 +193,9 @@ class Emitter {
         return `-(${this.emit(e.e)} IS ${e.not ? 'NOT ' : ''}NULL)`
       case 'call':
         return this.call(e)
+      case 'star':
+        // Only reachable outside Count(*), which call() handles; the parser never produces it elsewhere.
+        throw new AccessError(`Syntax error in query expression '*'.`)
     }
   }
 
@@ -191,8 +214,12 @@ class Emitter {
         // An unresolved name is a parameter; in a criteria cell it takes the subject's type.
         return hit ? hit.type === 'DateTime' : this.subject?.type === 'DateTime'
       }
-      case 'call':
-        return ['date', 'now'].includes(e.name.toLowerCase())
+      case 'call': {
+        const lower = e.name.toLowerCase()
+        // Min/Max of a date is a date (only reachable when aggregates are allowed).
+        if (this.aggregates && (lower === 'min' || lower === 'max')) return e.args.length === 1 && this.isDate(e.args[0])
+        return ['date', 'now'].includes(lower)
+      }
       case 'bin':
         if (e.op === '+') return this.isDate(e.l) || this.rightIsDate(e.l, e.r)
         if (e.op === '-') return this.isDate(e.l) && !this.rightIsDate(e.l, e.r)
@@ -233,6 +260,8 @@ class Emitter {
       const [c, t, f] = args.map((a) => this.emit(a))
       return `(CASE WHEN ${c} THEN ${t} ELSE ${f} END)`
     }
+    const agg = this.aggregates ? AGGREGATES.get(lower) : undefined
+    if (agg !== undefined) return this.aggregate(e, agg)
     const fn = FUNCTIONS.get(lower)
     if (!fn) throw new AccessError(`Undefined function '${name}' in expression.`)
     const [udf, min, max] = fn
@@ -240,6 +269,20 @@ class Emitter {
     const sql = args.map((a) => this.emit(a))
     if (udf === 'ACC_ROUND' && sql.length === 1) sql.push('0')
     return `${udf}(${sql.join(', ')})`
+  }
+
+  /** Sum/Avg/Count/Min/Max over the rows; `Count(*)` counts rows, the others ignore Nulls (SQL semantics). */
+  private aggregate(e: Extract<Expr, { k: 'call' }>, sqlName: string): string {
+    if (this.outer) throw new AccessError(`Cannot have aggregate function in expression (${emitAccessSql(this.outer)}).`)
+    this.arity(e, 1, 1)
+    const arg = e.args[0]
+    if (arg.k === 'star') return `${sqlName}(*)`
+    this.outer = e
+    try {
+      return `${sqlName}(${this.emit(arg)})`
+    } finally {
+      this.outer = null
+    }
   }
 
   private arity(e: Extract<Expr, { k: 'call' }>, min: number, max: number): void {
@@ -252,15 +295,17 @@ class Emitter {
 /**
  * Emits SQLite SQL; `subject.sql` is inserted verbatim wherever the criteria subject appears.
  * `registry`, when given, is a shared prompt list that this call appends to, so several
- * expressions can share one `?N` numbering; `params` is then that same list.
+ * expressions can share one `?N` numbering; `params` is then that same list. `options.aggregates`
+ * allows Sum/Avg/Count/Min/Max (report and form controls only; never query grids).
  */
 export function emitSqlite(
   e: Expr,
   scope: Scope,
   subject?: { sql: string; type: ValueType },
   registry?: string[],
+  options: EmitOptions = {},
 ): EmitResult {
-  const emitter = new Emitter(scope, subject, registry ?? [])
+  const emitter = new Emitter(scope, subject, registry ?? [], options)
   const sql = emitter.emit(e)
   return { sql, params: emitter.params, numericParams: [...emitter.numericParams] }
 }

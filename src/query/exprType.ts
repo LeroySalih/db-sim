@@ -27,6 +27,7 @@ export function inferType(e: Expr, refType: (ref: { table?: string; name: string
       return 'YesNo'
     case 'null':
     case 'subject':
+    case 'star':
       return null
     case 'ref':
       return calculatedDisplay(refType(e))
@@ -64,6 +65,14 @@ export function inferType(e: Expr, refType: (ref: { table?: string; name: string
         case 'left':
         case 'right':
           return 'ShortText'
+        // Aggregates (report and form controls only): counts and sums are numbers, Min/Max keep the type.
+        case 'sum':
+        case 'avg':
+        case 'count':
+          return 'Number'
+        case 'min':
+        case 'max':
+          return e.args[0] ? t(e.args[0]) : null
         case 'iif': {
           const yes = e.args[1] ? t(e.args[1]) : null
           const no = e.args[2] ? t(e.args[2]) : null

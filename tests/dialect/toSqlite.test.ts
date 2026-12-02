@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { ParseError } from '../../src/dialect/ast'
 import { parseCriteria, parseExpression } from '../../src/dialect/parser'
 import { AccessError, emitSqlite, type Scope } from '../../src/dialect/toSqlite'
 import { AccessDb } from '../../src/engine/database'
@@ -230,5 +231,54 @@ describe('emitSqlite review fixes', () => {
     expect(() => emit('Left([Title])')).toThrow("Wrong number of arguments used with function in query expression 'Left(Title)'.")
     expect(() => emit('iif([Price]>1,2)')).toThrow("Wrong number of arguments used with function in query expression 'IIf(Price>1,2)'.")
     expect(() => emit('Date(1)')).toThrow(AccessError)
+  })
+})
+
+describe('aggregate functions (only with aggregates: true)', () => {
+  const agg = (text: string) =>
+    emitSqlite(parseExpression(text, { aggregates: true }), scopeFor('tblBooks'), undefined, undefined, { aggregates: true })
+  const total = (text: string, table = 'tblBooks') => {
+    const { sql } = emitSqlite(parseExpression(text, { aggregates: true }), scopeFor(table), undefined, undefined, { aggregates: true })
+    return db.exec(`select ${sql} from "${table}"`).rows[0][0]
+  }
+
+  test('Count(*) parses only when aggregates are allowed', () => {
+    expect(parseExpression('Count(*)', { aggregates: true })).toEqual({ k: 'call', name: 'Count', args: [{ k: 'star' }] })
+    expect(() => parseExpression('Count(*)')).toThrow(ParseError)
+    expect(() => parseExpression('Sum(*)', { aggregates: true })).toThrow(ParseError)
+  })
+
+  test('Sum, Avg, Count, Min and Max run as SQL aggregates', () => {
+    expect(total('Count(*)')).toBe(10)
+    expect(total('count([Price])')).toBe(10)
+    expect(total('Sum([Price])')).toBe(db.exec('select sum("Price") from "tblBooks"').rows[0][0])
+    expect(total('Avg([Price])')).toBe(db.exec('select avg("Price") from "tblBooks"').rows[0][0])
+    expect(total('Min([Published])')).toBe('2012-05-05')
+    expect(total('Max([Published])')).toBe('2024-04-18')
+    expect(total('Count([Email])', 'tblMembers')).toBe(9)
+    expect(total('Sum([Price]) * 2 & ""')).toBe(String((db.exec('select sum("Price") from "tblBooks"').rows[0][0] as number) * 2))
+  })
+
+  test('Max of a date is a date in date arithmetic', () => {
+    expect(total('Max([Published]) + 1')).toBe('2024-04-19')
+  })
+
+  test('nested aggregates are refused', () => {
+    expect(() => agg('Sum(Sum([Price]))')).toThrow('Cannot have aggregate function in expression (Sum(Sum(Price))).')
+    expect(() => agg('Sum(Sum([Price]))')).toThrow(AccessError)
+  })
+
+  test('wrong number of arguments to an aggregate', () => {
+    expect(() => agg('Sum([Price], 2)')).toThrow("Wrong number of arguments used with function in query expression 'Sum(Price,2)'.")
+    expect(() => agg('Count()')).toThrow(AccessError)
+  })
+
+  test('without the option they stay undefined functions (existing message)', () => {
+    for (const name of ['Sum', 'Avg', 'Count', 'Min', 'Max']) {
+      expect(() => emit(`${name}([Price])`)).toThrow(`Undefined function '${name}' in expression.`)
+    }
+    expect(() => emitSqlite(parseExpression('Count(*)', { aggregates: true }), scopeFor('tblBooks'))).toThrow(
+      "Undefined function 'Count' in expression.",
+    )
   })
 })

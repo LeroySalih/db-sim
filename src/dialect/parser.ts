@@ -12,12 +12,19 @@ const LITERALS = new Map<string, Expr>([
   ['no', { k: 'bool', v: false }],
 ])
 
+export interface ParseOptions {
+  /** Allow `Count(*)` (report and form expressions only); aggregates themselves are checked by the emitter. */
+  aggregates?: boolean
+}
+
 class Parser {
   private tokens: Token[]
   private i = 0
+  private readonly aggregates: boolean
 
-  constructor(text: string) {
+  constructor(text: string, options: ParseOptions = {}) {
     this.tokens = tokenize(text)
+    this.aggregates = options.aggregates === true
   }
 
   private get tok(): Token {
@@ -127,6 +134,15 @@ class Parser {
     return list
   }
 
+  /** A call's arguments; `Count(*)` gives a single star argument when aggregates are allowed. */
+  private callArgs(lowerName: string): Expr[] {
+    if (this.aggregates && lowerName === 'count' && this.isOp('*', this.peek(1)) && this.isOp(')', this.peek(2))) {
+      this.i += 3
+      return [{ k: 'star' }]
+    }
+    return this.parenList()
+  }
+
   private concat(): Expr {
     let l = this.add()
     while (this.eatOp('&')) l = { k: 'bin', op: '&', l, r: this.add() }
@@ -179,7 +195,7 @@ class Parser {
         this.i++
         const literal = LITERALS.get(word)
         if (literal) return { ...literal }
-        if (this.isOp('(')) return { k: 'call', name: tok.v, args: this.parenList() }
+        if (this.isOp('(')) return { k: 'call', name: tok.v, args: this.callArgs(word) }
         return this.qualified(tok.v)
       }
       case 'op':
@@ -228,9 +244,9 @@ class Parser {
   }
 }
 
-/** Parses a calculated field or validation rule expression. */
-export function parseExpression(text: string): Expr {
-  const p = new Parser(text)
+/** Parses a calculated field or validation rule expression (or, with `aggregates`, a report/form control expression). */
+export function parseExpression(text: string, options?: ParseOptions): Expr {
+  const p = new Parser(text, options)
   return p.end(p.expr())
 }
 

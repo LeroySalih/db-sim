@@ -51,6 +51,10 @@ should never reach.
 
 - A saved form's stored data is malformed (workspace/formSourceProblem; defensive): The form 'X' is damaged and can't be opened.
 - A saved report's stored data is malformed (workspace/reportSourceProblem; defensive): The report 'X' is damaged and can't be opened.
+- A form or report control expression names a field its record source does not have (exprs/evaluate; adapted from Access's own message, which says the product name): Can't find the field 'X' referred to in your expression.
+- A form or report control expression that does not parse (exprs/evaluate; adapted from Access's own message, which goes on to explain operands and operators): The expression you entered contains invalid syntax.
+- A form or report control expression fails while being worked out for any other reason (exprs/evaluate; defensive): The expression could not be worked out.
+- An aggregate inside another aggregate in a report or form control, e.g. =Sum(Sum([Price])) (dialect/toSqlite; believed to be Access's own wording, see Check in real Access): Cannot have aggregate function in expression (Sum(Sum(Price))).
 
 ### Shell
 
@@ -231,6 +235,8 @@ One line each, from the Plan 2 build notes. Lines marked "(above)" have more det
 previous section.
 
 - Navigation pane order: alphabetical within Tables and Queries (above).
+- Report/form control with an unknown field name (exprs/evaluate): the simulator gives "Can't find the field 'X' referred to in your expression." In real Access a report control usually shows #Name? or asks for the name as a parameter; check which, and the exact text of "Cannot have aggregate function in expression (…)." for =Sum(Sum([Price])).
+- Count(*) in a query grid criteria cell or calculated field (query/compile): still a syntax error in the simulator, as before forms and reports; aggregates in a report/form control are evaluated over the group or whole record source.
 - The no-primary-key question is asked only for a new table, never when saving an existing table without a key (above).
 - Join field type families: Number/AutoNumber/Currency together, Short/Long Text together; Yes/No does not join Number (above).
 - Double-click on a join line deletes it; Access opens Join Properties (above).

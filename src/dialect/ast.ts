@@ -17,6 +17,7 @@ export type Expr =
   | { k: 'in'; e: Expr; list: Expr[]; not: boolean }
   | { k: 'isnull'; e: Expr; not: boolean }
   | { k: 'call'; name: string; args: Expr[] }
+  | { k: 'star' } // the * in Count(*); parsed only when aggregates are allowed
 
 export class ParseError extends Error {
   pos: number

@@ -5,7 +5,7 @@ import { isoToUsLiteral } from '../model/dates'
 
 /** Canonical capitalisation of built-in functions, keyed by lower-case name. */
 const FUNCTION_NAMES = new Map(
-  ['Year', 'Month', 'Day', 'Date', 'Now', 'Round', 'UCase', 'LCase', 'Left', 'Right', 'Len', 'IIf'].map((n) => [n.toLowerCase(), n]),
+  ['Year', 'Month', 'Day', 'Date', 'Now', 'Round', 'UCase', 'LCase', 'Left', 'Right', 'Len', 'IIf', 'Sum', 'Avg', 'Count', 'Min', 'Max'].map((n) => [n.toLowerCase(), n]),
 )
 
 // Binding strength, loosest first.
@@ -86,6 +86,8 @@ class AccessSqlEmitter {
         return `${this.at(e.e, CONCAT)} ${e.not ? 'Not ' : ''}In (${e.list.map((x) => this.emit(x)).join(',')})`
       case 'isnull':
         return `${this.at(e.e, CONCAT)} Is ${e.not ? 'Not ' : ''}Null`
+      case 'star':
+        return '*'
       case 'call':
         return `${FUNCTION_NAMES.get(e.name.toLowerCase()) ?? e.name}(${e.args.map((a) => this.emit(a)).join(',')})`
     }

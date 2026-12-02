@@ -12,7 +12,7 @@ const MISMATCH = 'Data type mismatch in criteria expression.'
 const DECIMAL = /^-?\d+(\.\d+)?$/
 
 /** Converts one typed-in parameter answer; an empty or missing answer is Null. */
-function paramValue(text: string | undefined, type: CompiledQuery['paramTypes'][number]): string | number | null {
+export function paramValue(text: string | undefined, type: CompiledQuery['paramTypes'][number]): string | number | null {
   if (text === undefined || text.trim() === '') return null
   const t = text.trim()
   switch (type) {
@@ -40,7 +40,7 @@ function paramValue(text: string | undefined, type: CompiledQuery['paramTypes'][
 }
 
 /** Looks up a prompt's answer, matching the prompt text case-insensitively as Access does. */
-function answerFor(prompt: string, values: Record<string, string>): string | undefined {
+export function answerFor(prompt: string, values: Record<string, string>): string | undefined {
   if (prompt in values) return values[prompt]
   const key = Object.keys(values).find((k) => k.toLowerCase() === prompt.toLowerCase())
   return key === undefined ? undefined : values[key]
