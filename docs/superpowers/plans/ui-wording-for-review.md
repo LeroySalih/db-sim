@@ -36,6 +36,10 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Rename or delete a query that does not exist (workspace/renameQuery, deleteQuery; defensive): The query 'X' does not exist.
 - Title of every message box (ui/Dialog, store errorDialog): Database Practice
 - Close a query tab with unsaved design changes (ui/commands closeDocument, Yes/No/Cancel; mirrors the exact table wording): Do you want to save changes to the design of query 'Query1'?
+- Datasheet column header menu button, accessible name (ui/datasheet/Datasheet; the button shows ▾): Sort options for <field>
+- Datasheet sort menu, accessible name (ui/datasheet/Datasheet): Sort <field>
+- Datasheet record selector right-click menu item (ui/datasheet/Datasheet; Access's own label): Delete Record
+- Datasheet record selector right-click menu, accessible name (ui/datasheet/Datasheet): Record
 
 ## Check in real Access
 
@@ -45,3 +49,6 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Deleting a table that is in a relationship (NavPane): the simulator shows the refusal straight away without asking "Do you want to permanently delete…?" first; check Access's order.
 - Navigation pane order (NavPane): objects are listed alphabetically (case-insensitive) within Tables and Queries; check this matches Access's default "Sort by Name".
 - Escape in a Yes/No message box (Dialog): answers No (Cancel when there is one, OK when it is the only button); check Access.
+- Datasheet record navigator on the new-record row (ui/datasheet/Datasheet): shows "Record: 11 of 10" on the blank new row of a 10-record table, and "Record: 11 of 11" once typing has started; check Access's numbers.
+- Datasheet sort labels (ui/datasheet/Datasheet): every column offers "Sort A to Z" / "Sort Z to A"; Access says "Sort Smallest to Largest" for numbers and "Sort Oldest to Newest" for dates. Check whether to match.
+- Datasheet new-record row (ui/datasheet/Datasheet): the AutoNumber cell shows "(AutoNumber)" (per the plan) and default values are not shown; Access shows "(New)" and the field defaults. Check.

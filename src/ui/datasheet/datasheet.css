@@ -1,0 +1,158 @@
+/* Datasheet view: a fixed-width grid with a record-selector column and a record navigator. */
+.datasheet {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.ds-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.ds-grid {
+  table-layout: fixed;
+  border-collapse: collapse;
+  width: max-content;
+  font-size: var(--font-size);
+}
+
+.ds-grid th,
+.ds-grid td {
+  border: var(--border-width) solid var(--border);
+  height: 22px;
+  padding: 0 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+
+.ds-corner,
+.ds-header {
+  background: var(--bg-header);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.ds-header {
+  text-align: left;
+  font-weight: normal;
+}
+
+.ds-header-name {
+  vertical-align: middle;
+}
+
+.ds-sort {
+  margin-left: 4px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.ds-header-menu {
+  float: right;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0 2px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.ds-header-menu:hover {
+  background: var(--bg-hover);
+}
+
+.ds-selector {
+  background: var(--bg-header);
+  text-align: center;
+  font-weight: normal;
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.ds-row.alt td {
+  background: var(--bg-grid-alt);
+}
+
+.ds-row.selected td,
+.ds-row.selected .ds-selector,
+.ds-cell.active {
+  background: var(--bg-selected);
+}
+
+.ds-cell {
+  cursor: cell;
+}
+
+.ds-cell:focus {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.ds-Number,
+.ds-Currency,
+.ds-AutoNumber,
+.ds-DateTime {
+  text-align: right;
+}
+
+.ds-YesNo {
+  text-align: center;
+}
+
+.ds-cell.editing {
+  padding: 0;
+  background: var(--bg);
+}
+
+.ds-editor {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0 4px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  text-align: inherit;
+}
+
+.ds-editor:focus {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.ds-check {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  vertical-align: middle;
+  position: relative;
+}
+
+.ds-check[aria-checked='true']::after {
+  content: '✓';
+  position: absolute;
+  inset: -3px 0 0 1px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--text);
+}
+
+.ds-navigator {
+  flex: none;
+  padding: 2px 8px;
+  border-top: var(--border-width) solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+}

@@ -4,6 +4,7 @@ import { APP_TITLE, useApp, type AppApi } from '../app/store'
 import type { Doc } from '../app/state'
 import { MenuHost } from './ContextMenu'
 import { DialogHost } from './Dialog'
+import { Datasheet } from './datasheet/Datasheet'
 import { DocumentTabs } from './DocumentTabs'
 import { NavPane } from './NavPane'
 import { Ribbon } from './Ribbon'
@@ -36,7 +37,9 @@ export interface ViewProps {
  * Views publish contextual ribbon groups and a save handler with `useRibbonGroups` /
  * `useDocHandlers` from ./viewHost.
  */
-const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {}
+const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {
+  'table:datasheet': Datasheet,
+}
 
 /**
  * Registers (or replaces) the view for a key at run time and returns a function that restores
