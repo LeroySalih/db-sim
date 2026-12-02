@@ -111,3 +111,22 @@ describe('formatColumn', () => {
     expect(formatColumn('x', 'hi', null)).toBe('hi')
   })
 })
+
+describe('formatColumn with a type and no field', () => {
+  test('DateTime shows dd/mm/yyyy, with the time if present', () => {
+    expect(formatColumn('x', '2015-03-26', null, 'DateTime')).toBe('26/03/2015')
+    expect(formatColumn('x', '2015-03-26 14:05:09', null, 'DateTime')).toBe('26/03/2015 14:05:09')
+  })
+  test('YesNo shows Yes/No for stored -1/0 and booleans', () => {
+    expect(formatColumn('x', -1, null, 'YesNo')).toBe('Yes')
+    expect(formatColumn('x', 0, null, 'YesNo')).toBe('No')
+    expect(formatColumn('x', true, null, 'YesNo')).toBe('Yes')
+  })
+  test('other types and null are unchanged; a field still wins', () => {
+    expect(formatColumn('x', 3.5000000001, null, 'Number')).toBe('3.5')
+    expect(formatColumn('x', 'hi', null, 'ShortText')).toBe('hi')
+    expect(formatColumn('x', null, null, 'DateTime')).toBe('')
+    expect(formatColumn('x', 'not a date', null, 'DateTime')).toBe('not a date')
+    expect(formatColumn('Price', 1234.5, f('Currency'), 'Number')).toBe('£1,234.50')
+  })
+})

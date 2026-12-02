@@ -1,6 +1,6 @@
 // Pure UK display formatting for the datasheet and query results.
 // Everything is formatted by hand (no Intl) so Node and all browsers agree.
-import type { CellValue, Field } from '../model/types'
+import type { CellValue, DataType, Field } from '../model/types'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
   'August', 'September', 'October', 'November', 'December']
@@ -122,10 +122,15 @@ export function editText(field: Field, value: CellValue): string {
   return String(value)
 }
 
-/** Query-result display: uses the source field when the column maps to one. */
-export function formatColumn(_columnName: string, value: CellValue, field: Field | null): string {
+/**
+ * Query-result display: uses the source field when the column maps to one; otherwise the
+ * column's computed `type` (dates as dd/mm/yyyy, Yes/No), else the plain value.
+ */
+export function formatColumn(_columnName: string, value: CellValue, field: Field | null, type?: DataType | null): string {
   if (value === null || value === undefined) return ''
   if (field) return formatValue(field, value)
+  if (type === 'DateTime' && typeof value === 'string') return formatDate(undefined, value)
+  if (type === 'YesNo' && (typeof value === 'number' || typeof value === 'boolean')) return value ? 'Yes' : 'No'
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (typeof value === 'number') return general(value)
   return String(value)

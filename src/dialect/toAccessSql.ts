@@ -36,9 +36,11 @@ function precedence(e: Expr): number {
 
 class AccessSqlEmitter {
   private readonly subjectText?: string
+  private readonly isParameter?: (ref: { table?: string; name: string }) => boolean
 
-  constructor(subjectText?: string) {
+  constructor(subjectText?: string, isParameter?: (ref: { table?: string; name: string }) => boolean) {
     this.subjectText = subjectText
+    this.isParameter = isParameter
   }
 
   /** Emits `e`, parenthesised if it binds looser than `min`. */
@@ -60,6 +62,8 @@ class AccessSqlEmitter {
       case 'null':
         return 'Null'
       case 'ref':
+        // Access always writes a parameter prompt in brackets, however plain its name.
+        if (this.isParameter?.(e)) return `[${e.table ? `${e.table}.${e.name}` : e.name}]`
         return e.table ? `${name(e.table)}.${name(e.name)}` : name(e.name)
       case 'subject':
         if (this.subjectText === undefined) throw new Error('Criteria subject used but no subject text was given')
@@ -88,7 +92,15 @@ class AccessSqlEmitter {
   }
 }
 
-/** Access SQL view text; `subjectText` is inserted verbatim for the criteria subject. */
-export function emitAccessSql(e: Expr, subjectText?: string): string {
-  return new AccessSqlEmitter(subjectText).emit(e)
+/**
+ * Access SQL view text; `subjectText` is inserted verbatim for the criteria subject.
+ * `isParameter` says which refs are parameter prompts (printed `[Prompt]`); other refs keep
+ * Access's usual style (brackets only when the name is not a plain identifier).
+ */
+export function emitAccessSql(
+  e: Expr,
+  subjectText?: string,
+  isParameter?: (ref: { table?: string; name: string }) => boolean,
+): string {
+  return new AccessSqlEmitter(subjectText, isParameter).emit(e)
 }

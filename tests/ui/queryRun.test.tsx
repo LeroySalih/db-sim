@@ -291,4 +291,21 @@ describe('running a query', () => {
     await waitFor(() => expect(within(dataRows(grid)[1]).getAllByRole('gridcell')[1]).toHaveFocus())
     expect(screen.getByText('Record: 2 of 10')).toBeInTheDocument()
   })
+
+  it('calculated columns format dates as dd/mm/yyyy and Yes/No', async () => {
+    const user = setup([
+      saved('qryLatest', [{ table: 'tblBooks', field: 'Published', total: 'Max', show: true, criteria: [] }], { totals: true }),
+      saved('qryPricey', [col('BookID', { sort: 'asc', criteria: ['<=2'] }), { field: 'Pricey: [Price]>5', show: true, criteria: [] }]),
+    ])
+    const list = within(screen.getByRole('list', { name: 'Queries' }))
+    await user.dblClick(list.getByText('qryLatest'))
+    const latest = await results('qryLatest')
+    const cells = rowTexts(latest)[0]
+    expect(cells).toHaveLength(1)
+    expect(cells[0]).toMatch(/^\d{2}\/\d{2}\/\d{4}$/)
+    await user.dblClick(list.getByText('qryPricey'))
+    const pricey = await results('qryPricey')
+    for (const r of rowTexts(pricey)) expect(['Yes', 'No']).toContain(r[1])
+    expect(rowTexts(pricey).length).toBeGreaterThan(0)
+  })
 })

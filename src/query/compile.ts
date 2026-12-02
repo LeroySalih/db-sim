@@ -6,6 +6,7 @@ import { ParseError, type Expr } from '../dialect/ast'
 import { autocorrectCriteria } from '../dialect/autocorrect'
 import { parseCriteria, parseExpression } from '../dialect/parser'
 import { emitAccessSql } from '../dialect/toAccessSql'
+import { calculatedDisplay, inferType } from './exprType'
 import { AccessError, emitSqlite, type Scope, type ValueType } from '../dialect/toSqlite'
 import type { DatabaseModel, DataType, Field, GridColumn, QueryDef, TotalKind } from '../model/types'
 
@@ -19,6 +20,12 @@ export interface CompiledQuery {
   paramTypes: (DataType | 'Calculated' | null)[]
   /** The model field each result column shows directly (typed via fromStorage), else null. */
   columnFields: (Field | null)[]
+  /**
+   * Display type of each column (aligned with `columnNames`): the field's type for a plain field,
+   * the inferred type for a calculated or aggregated one (numbers are 'Number', never Currency);
+   * null when unknown. Used to format columns that have no model field.
+   */
+  columnTypes: (DataType | null)[]
 }
 
 /** A column a source exposes: a table field, or a saved query's result column. */
@@ -26,6 +33,8 @@ interface SourceColumn {
   name: string
   type: ValueType
   field: Field | null
+  /** Display type (see CompiledQuery.columnTypes). */
+  display: DataType | null
 }
 interface Source {
   name: string
@@ -58,6 +67,8 @@ interface Item {
   sql: string
   access: string
   type: ValueType
+  /** Display type of the unaggregated column. */
+  display: DataType | null
 }
 
 const AGGREGATES: Partial<Record<TotalKind, string>> = { Sum: 'Sum', Avg: 'Avg', Count: 'Count', Min: 'Min', Max: 'Max' }
@@ -80,7 +91,7 @@ function parse<T>(text: string, fn: (t: string) => T): T {
 
 function sourceOf(name: string, ctx: Context): Source {
   const table = ctx.model.tables.find((t) => lower(t.name) === lower(name))
-  if (table) return { name: table.name, columns: table.fields.map((f) => ({ name: f.name, type: f.type, field: f })) }
+  if (table) return { name: table.name, columns: table.fields.map((f) => ({ name: f.name, type: f.type, field: f, display: f.type })) }
   const saved = ctx.model.queries.find((x) => lower(x.name) === lower(name))
   if (!saved) throw new AccessError(`Cannot find the input table or query '${name}'.`)
   const key = lower(saved.name)
@@ -131,6 +142,7 @@ function fromClause(sources: Source[], joins: QueryDef['joins']): { sql: string;
 function build(q: QueryDef, ctx: Context): Built {
   const sources = q.sources.map((s) => sourceOf(s, ctx))
   const aliases = new Map<string, string>()
+  const aliasTypes = new Map<string, DataType | null>()
 
   const lookup = (ref: { table?: string; name: string }) => {
     const pool = ref.table ? sources.filter((s) => lower(s.name) === lower(ref.table as string)) : sources
@@ -153,6 +165,12 @@ function build(q: QueryDef, ctx: Context): Built {
       return alias === undefined ? null : { sql: `(${alias})`, type: 'Calculated' }
     },
   }
+  const isParameter = (ref: { table?: string; name: string }) => scope.resolve(ref) === null
+  const refType = (ref: { table?: string; name: string }): DataType | null => {
+    const hit = lookup(ref)
+    if (hit) return hit.column.display
+    return ref.table ? null : (aliasTypes.get(lower(ref.name)) ?? null)
+  }
   /** Emits through the shared registry, recording the type of any new parameters. */
   const emit = (e: Expr, subject?: { sql: string; type: ValueType }, paramType: ValueType | null = 'Calculated') => {
     const before = ctx.registry.length
@@ -173,7 +191,7 @@ function build(q: QueryDef, ctx: Context): Built {
       const star = sources.find((s) => tableName !== undefined && lower(s.name) === lower(tableName.replace(/^\[(.*)\]$/, '$1')))
       if (!star) throw new AccessError(`Cannot find the input table or query '${tableName ?? text}'.`)
       if (total) throw new AccessError(`Cannot group on fields selected with '*'.`)
-      return { col, star, sql: '', access: `${an(star.name)}.*`, type: 'Calculated' }
+      return { col, star, sql: '', access: `${an(star.name)}.*`, type: 'Calculated', display: null }
     }
 
     const direct = lookup({ table: col.table, name: text.replace(/^\[(.*)\]$/, '$1') })
@@ -191,19 +209,33 @@ function build(q: QueryDef, ctx: Context): Built {
         sql: `${qi(hit.source.name)}.${qi(hit.column.name)}`,
         access: `${an(hit.source.name)}.${an(hit.column.name)}`,
         type: hit.column.type,
+        display: hit.column.display,
       }
     }
     const sql = emit(expr as Expr)
     const name = alias ?? `Expr${++exprCount}`
-    if (total !== 'Where') aliases.set(lower(name), sql)
-    return { col, total, alias: name, sql, access: emitAccessSql(expr as Expr), type: 'Calculated' }
+    const access = emitAccessSql(expr as Expr, undefined, isParameter)
+    const display = calculatedDisplay(inferType(expr as Expr, refType))
+    if (total !== 'Where') {
+      aliases.set(lower(name), sql)
+      aliasTypes.set(lower(name), display)
+    }
+    return { col, total, alias: name, sql, access, type: 'Calculated', display }
   })
 
   /** The selected/compared expression: the aggregate in a totals query, else the column itself. */
   const value = (it: Item) => {
     const agg = it.total && AGGREGATES[it.total]
-    if (!agg) return { sql: it.sql, access: it.access, type: it.type, aggregate: false }
-    return { sql: `${agg.toUpperCase()}(${it.sql})`, access: `${agg}(${it.access})`, type: 'Calculated' as ValueType, aggregate: true }
+    if (!agg) return { sql: it.sql, access: it.access, type: it.type, display: it.display, aggregate: false }
+    // Min/Max keep a date a date (and text text); Count/Sum/Avg are numbers; money shows as a plain number.
+    const display = it.total === 'Min' || it.total === 'Max' ? calculatedDisplay(it.display) : 'Number'
+    return {
+      sql: `${agg.toUpperCase()}(${it.sql})`,
+      access: `${agg}(${it.access})`,
+      type: 'Calculated' as ValueType,
+      display: display as DataType | null,
+      aggregate: true,
+    }
   }
 
   // ---- SELECT list ----
@@ -233,7 +265,7 @@ function build(q: QueryDef, ctx: Context): Built {
     }
     // Expressions always carry a name (alias or ExprN); aggregated fields default to SumOfField etc.
     const name = it.alias ?? `${it.total}Of${it.ref?.column.name}`
-    outs.push({ name, sql: v.sql, column: { name, type: 'Calculated', field: null } })
+    outs.push({ name, sql: v.sql, column: { name, type: 'Calculated', field: null, display: v.display } })
     accessSelect[accessSelect.length - 1] = `${v.access} AS ${an(name)}`
   }
   if (outs.length === 0) throw new AccessError('Query must have at least one destination field.')
@@ -255,7 +287,7 @@ function build(q: QueryDef, ctx: Context): Built {
       const corrected = autocorrectCriteria(cell, fieldType)
       const ast = parse(corrected, parseCriteria)
       const target = q.totals && it.total !== 'Where' ? havingRows : whereRows
-      ;(target[row] ??= []).push({ sql: emit(ast, subject, v.type), access: `(${emitAccessSql(ast, `(${v.access})`)})` })
+      ;(target[row] ??= []).push({ sql: emit(ast, subject, v.type), access: `(${emitAccessSql(ast, `(${v.access})`, isParameter)})` })
     })
   }
   const combine = (rows: { sql: string; access: string }[][]) => {
@@ -295,7 +327,7 @@ function build(q: QueryDef, ctx: Context): Built {
   return {
     sql: sql.join('\n'),
     accessSql: `${access.join('\n')};`,
-    columns: outs.map((o) => ({ name: o.name, type: o.column.type, field: o.column.field })),
+    columns: outs.map((o) => ({ name: o.name, type: o.column.type, field: o.column.field, display: o.column.display })),
   }
 }
 
@@ -311,5 +343,6 @@ export function compileQuery(q: QueryDef, model: DatabaseModel): CompiledQuery {
     columnNames: built.columns.map((c) => c.name),
     paramTypes: ctx.paramTypes,
     columnFields: built.columns.map((c) => c.field),
+    columnTypes: built.columns.map((c) => c.display),
   }
 }

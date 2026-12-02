@@ -77,6 +77,7 @@ export function QueryResults({ doc }: ViewProps) {
   const rows = shown?.result.rows ?? []
   const columns = shown?.result.columns ?? []
   const fields = shown?.cq.columnFields ?? []
+  const types = shown?.cq.columnTypes ?? []
   const count = rows.length
   const row = Math.min(pos.row, Math.max(0, count - 1))
   const col = Math.min(pos.col, Math.max(0, columns.length - 1))
@@ -198,7 +199,7 @@ export function QueryResults({ doc }: ViewProps) {
                           {field?.type === 'YesNo' && typeof v === 'boolean' ? (
                             <span role="checkbox" aria-checked={v} aria-readonly="true" aria-label={columns[c]} className="ds-check" />
                           ) : (
-                            formatColumn(columns[c], v, field)
+                            formatColumn(columns[c], v, field, types[c])
                           )}
                         </td>
                       )
