@@ -1,0 +1,232 @@
+/// <reference lib="dom" />
+// The "Show me" walkthrough in a real browser: one walkthrough followed end to end for each of three
+// built-in tasks (each ends with Check passing, so the steps are known to be right), and the cases where
+// the target is not on screen, Back, Esc and reduced motion.
+import { expect, test, type Page } from '@playwright/test'
+import { TOTAL_TASKS } from './taskCount.ts'
+
+const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Task sidebar' })
+const ribbon = (page: Page) => page.getByRole('region', { name: 'Ribbon', exact: true })
+const navPane = (page: Page) => page.getByRole('navigation', { name: 'Navigation Pane' })
+const card = (page: Page) => page.getByRole('region', { name: 'Walkthrough' })
+const tblLoansItem = (page: Page) => navPane(page).getByRole('listitem').filter({ hasText: /^tblLoans$/ })
+const ring = (page: Page) => page.getByTestId('tour-ring')
+const taskList = (page: Page) => sidebar(page).getByRole('list', { name: 'Tasks' }).or(sidebar(page).getByRole('group', { name: 'Tasks', exact: true }))
+
+async function openTask(page: Page, n: number) {
+  await page.goto('/')
+  await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
+  if (n !== 1) {
+    await taskList(page).getByRole('button', { name: new RegExp(`^Task ${n}: `) }).click()
+    await expect(sidebar(page).getByText(`Task ${n} of ${TOTAL_TASKS}`)).toBeVisible()
+  }
+}
+
+async function startTour(page: Page) {
+  await sidebar(page).getByRole('button', { name: 'Show me', exact: true }).click()
+  await expect(card(page)).toBeVisible()
+}
+
+/** The card says this (step number and a bit of the instruction). */
+async function expectStep(page: Page, n: number, total: number, text: string | RegExp) {
+  await expect(card(page)).toContainText(`Step ${n} of ${total}`)
+  await expect(card(page)).toContainText(text)
+}
+
+/** The ring is around the element (within a few pixels). */
+async function expectRingAround(page: Page, locator: ReturnType<Page['locator']>) {
+  await expect(ring(page)).toBeVisible()
+  await expect(async () => {
+    const r = await ring(page).boundingBox()
+    const t = await locator.first().boundingBox()
+    expect(r && t).toBeTruthy()
+    expect(Math.abs(r!.x - (t!.x - 4))).toBeLessThan(6)
+    expect(Math.abs(r!.y - (t!.y - 4))).toBeLessThan(6)
+    expect(Math.abs(r!.width - (t!.width + 8))).toBeLessThan(8)
+  }).toPass()
+}
+
+async function finishWithCheck(page: Page) {
+  await sidebar(page).getByRole('button', { name: 'Check', exact: true }).click()
+  await expect(card(page)).toContainText('That is the walkthrough')
+  await card(page).getByRole('button', { name: 'Done' }).click()
+  await expect(card(page)).toHaveCount(0)
+  await expect(sidebar(page).getByText('All checks passed')).toBeVisible()
+}
+
+test('Show me: primary key walkthrough, followed to the end, passes Check', async ({ page }) => {
+  await openTask(page, 2)
+  await startTour(page)
+  await expectStep(page, 1, 7, 'Right-click')
+  await expectRingAround(page, tblLoansItem(page))
+
+  await navPane(page).getByText('tblLoans', { exact: true }).click({ button: 'right' })
+  await expectStep(page, 2, 7, 'Design View')
+  await expectRingAround(page, page.getByRole('menuitem', { name: 'Design View' }))
+
+  await page.getByRole('menuitem', { name: 'Design View' }).click()
+  await expectStep(page, 3, 7, 'grey box')
+  await expectRingAround(page, page.getByRole('grid', { name: 'Fields of tblLoans' }).getByRole('rowheader').first())
+
+  await page.getByRole('grid', { name: 'Fields of tblLoans' }).getByRole('rowheader').first().click()
+  await expectStep(page, 4, 7, 'Primary Key')
+  await expectRingAround(page, ribbon(page).getByRole('button', { name: 'Primary Key', exact: true }))
+
+  await ribbon(page).getByRole('button', { name: 'Primary Key', exact: true }).click()
+  await expectStep(page, 5, 7, 'File')
+  await ribbon(page).getByRole('tab', { name: 'File', exact: true }).click()
+  await expectStep(page, 6, 7, 'Save')
+  await ribbon(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await expectStep(page, 7, 7, 'Check')
+  await finishWithCheck(page)
+})
+
+test('Show me: create-a-table walkthrough, followed to the end, passes Check', async ({ page }) => {
+  await openTask(page, 7)
+  await startTour(page)
+  const total = await card(page).getByText(/^Step 1 of \d+$/).innerText().then((t) => Number(t.split(' ').pop()))
+
+  await expectStep(page, 1, total, 'Create')
+  await ribbon(page).getByRole('tab', { name: 'Create', exact: true }).click()
+  await expectStep(page, 2, total, 'Table Design')
+  await ribbon(page).getByRole('button', { name: 'Table Design', exact: true }).click()
+
+  await expectStep(page, 3, total, 'Field Name')
+  await expect(card(page).locator('kbd')).toHaveText('AuthorID')
+  const grid = page.getByRole('grid', { name: /^Fields of / }).filter({ visible: true })
+  await grid.getByRole('textbox', { name: 'Field Name' }).first().fill('AuthorID')
+  await page.keyboard.press('Tab')
+  await expectStep(page, 4, total, 'AutoNumber')
+  await grid.getByRole('combobox', { name: 'Data Type' }).first().selectOption({ label: 'AutoNumber' })
+  await expectStep(page, 5, total, 'grey box')
+  await grid.getByRole('rowheader').first().click()
+  await expectStep(page, 6, total, 'Primary Key')
+  await ribbon(page).getByRole('button', { name: 'Primary Key', exact: true }).click()
+  await expectStep(page, 7, total, 'other three fields')
+
+  // The pupil adds the other fields; the walkthrough waits for Next.
+  const names = ['AuthorName', 'Country', 'Born']
+  const types = ['Short Text', 'Short Text', 'Date/Time']
+  for (let i = 0; i < 3; i++) {
+    await grid.getByRole('textbox', { name: 'Field Name' }).nth(i + 1).fill(names[i])
+    await page.keyboard.press('Tab')
+    await grid.getByRole('combobox', { name: 'Data Type' }).nth(i + 1).selectOption({ label: types[i] })
+  }
+  for (const [row, size] of [[1, '50'], [2, '30']] as const) {
+    await grid.getByRole('rowheader').nth(row).click()
+    const box = page.getByRole('region', { name: 'Field Properties' }).filter({ visible: true }).getByLabel('Field Size', { exact: true })
+    await box.fill(size)
+    await page.keyboard.press('Enter')
+  }
+  await card(page).getByRole('button', { name: 'Next' }).click()
+
+  await expectStep(page, 8, total, 'File')
+  await ribbon(page).getByRole('tab', { name: 'File', exact: true }).click()
+  await expectStep(page, 9, total, 'Save')
+  await ribbon(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await expectStep(page, 10, total, 'Table Name')
+  await page.getByRole('dialog', { name: 'Save As' }).getByRole('textbox', { name: 'Table Name' }).fill('tblAuthors')
+  await expectStep(page, 11, total, 'OK')
+  await page.getByRole('dialog', { name: 'Save As' }).getByRole('button', { name: 'OK' }).click()
+  await expectStep(page, 12, total, 'Check')
+  await finishWithCheck(page)
+})
+
+test('Show me: query walkthrough, followed to the end, passes Check', async ({ page }) => {
+  await openTask(page, 10)
+  await startTour(page)
+  const total = await card(page).getByText(/^Step 1 of \d+$/).innerText().then((t) => Number(t.split(' ').pop()))
+  await ribbon(page).getByRole('tab', { name: 'Create', exact: true }).click()
+  await expectStep(page, 2, total, 'Query Design')
+  await ribbon(page).getByRole('button', { name: 'Query Design', exact: true }).click()
+
+  const dlg = page.getByRole('dialog', { name: 'Show Table' })
+  await expectStep(page, 3, total, 'tblBooks')
+  await dlg.getByRole('listbox', { name: 'Tables' }).selectOption('tblBooks')
+  await expectStep(page, 4, total, 'Add')
+  await dlg.getByRole('button', { name: 'Add' }).click()
+  await expectStep(page, 5, total, 'Close')
+  await dlg.getByRole('button', { name: 'Close' }).click()
+
+  const grid = page.getByRole('grid', { name: 'Query design grid' })
+  for (const [i, name] of ['Title', 'Author', 'Price', 'Genre'].entries()) {
+    await expectStep(page, 6 + i, total, `column ${i + 1}`)
+    await grid.getByRole('combobox', { name: 'Field' }).nth(i).fill(name)
+    await page.keyboard.press('Tab')
+  }
+  await expectStep(page, 10, total, 'Criteria')
+  await grid.getByRole('textbox', { name: 'Criteria' }).nth(3).fill('"Sci-Fi"')
+  await page.keyboard.press('Enter')
+  await expectStep(page, 11, total, 'untick')
+  await grid.getByRole('checkbox', { name: 'Show' }).nth(3).uncheck()
+
+  await expectStep(page, 12, total, 'File')
+  await ribbon(page).getByRole('tab', { name: 'File', exact: true }).click()
+  await ribbon(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await expectStep(page, 14, total, 'Query Name')
+  await page.getByRole('dialog', { name: 'Save As' }).getByRole('textbox', { name: 'Query Name' }).fill('qrySciFiBooks')
+  await page.getByRole('dialog', { name: 'Save As' }).getByRole('button', { name: 'OK' }).click()
+  await expectStep(page, 16, total, 'Check')
+  await finishWithCheck(page)
+})
+
+test('Show me: when the target is not on screen it says so, then carries on when it appears', async ({ page }) => {
+  await openTask(page, 2)
+  // Hide tblLoans: collapse the Tables group.
+  await navPane(page).getByRole('button', { name: 'Tables' }).click()
+  await expect(navPane(page).getByText('tblLoans', { exact: true })).toHaveCount(0)
+  await startTour(page)
+  await expect(card(page)).toContainText('Open the Tables group')
+  await expect(ring(page)).toHaveCount(0)
+  // Close still works from here; open the group again and the walkthrough points at tblLoans.
+  await navPane(page).getByRole('button', { name: 'Tables' }).click()
+  await expect(card(page)).not.toContainText('Open the Tables group')
+  await expectRingAround(page, tblLoansItem(page))
+})
+
+test('Show me: a target in another document tab is not pointed at until that tab is shown', async ({ page }) => {
+  await openTask(page, 2)
+  await startTour(page)
+  await navPane(page).getByText('tblLoans', { exact: true }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Design View' }).click()
+  await expectStep(page, 3, 7, 'grey box')
+  // Open another table: the design of tblLoans is hidden (but still mounted).
+  await navPane(page).getByText('tblBooks', { exact: true }).dblclick()
+  await expect(card(page)).toContainText('design of tblLoans is not open')
+  await expect(ring(page)).toHaveCount(0)
+  await page.getByRole('tab', { name: 'tblLoans', exact: true }).click()
+  await expectRingAround(page, page.getByRole('grid', { name: 'Fields of tblLoans' }).getByRole('rowheader').first())
+})
+
+test('Show me: Back and Skip step work, Esc closes, focus returns to the button', async ({ page }) => {
+  await openTask(page, 2)
+  await startTour(page)
+  await expect(card(page).getByRole('button', { name: 'Back' })).toBeDisabled()
+  await card(page).getByRole('button', { name: 'Skip step' }).click()
+  await expectStep(page, 2, 7, 'Design View')
+  await card(page).getByRole('button', { name: 'Back' }).click()
+  await expectStep(page, 1, 7, 'Right-click')
+  // The page stays usable underneath: the Hint button still works.
+  await sidebar(page).getByRole('button', { name: 'Hint', exact: true }).click()
+  await expect(sidebar(page).getByText('Hint 1 of')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(card(page)).toHaveCount(0)
+  await expect(sidebar(page).getByRole('button', { name: 'Show me', exact: true })).toBeFocused()
+})
+
+test('Show me: reduced motion gives a still ring', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openTask(page, 2)
+  await startTour(page)
+  await expect(page.locator('.tour-layer')).toHaveAttribute('data-reduced-motion', 'true')
+  const animation = await ring(page).evaluate((el) => getComputedStyle(el, '::after').animationName)
+  expect(animation).toBe('none')
+})
+
+test('Show me: the ring pulses when motion is allowed', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await openTask(page, 2)
+  await startTour(page)
+  const animation = await ring(page).evaluate((el) => getComputedStyle(el, '::after').animationName)
+  expect(animation).toBe('tour-pulse')
+})

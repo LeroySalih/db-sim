@@ -1,5 +1,6 @@
 import type { DatabaseModel, Dataset } from '../model/types'
 import type { Check } from '../checks/types'
+import type { TourStep } from '../tour/types'
 
 export interface TaskDef {
   id: string
@@ -15,6 +16,8 @@ export interface TaskDef {
   reference?: string
   /** Present on tasks compiled from a lesson (src/content/compile.ts); the sidebar shows the body and criteria. */
   lesson?: LessonInfo
+  /** Walkthrough steps for "Show me" (src/tour); a built-in task's are in ./tours.ts. */
+  tour?: TourStep[]
 }
 
 /** What the sidebar needs about a lesson: its unit, its (sanitised) body and the success criteria checklist. */

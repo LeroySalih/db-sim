@@ -1,0 +1,123 @@
+/* The walkthrough overlay. It sits above the whole window but never takes mouse clicks: the
+   darkening, the ring and the hole are for looking at, so the pupil can always click anything. */
+.tour-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  pointer-events: none;
+}
+.tour-hole {
+  position: fixed;
+  border-radius: 6px;
+  /* The screen outside the hole is dimmed by this one huge shadow. */
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55);
+}
+.tour-ring {
+  position: fixed;
+  box-sizing: border-box;
+  border: 3px solid #d92d20;
+  border-radius: 7px;
+  /* A white edge inside the red one keeps the ring visible on a dark or a red control. */
+  box-shadow: inset 0 0 0 1px #fff, 0 0 0 1px #fff;
+}
+.tour-ring::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 3px solid #d92d20;
+  border-radius: 8px;
+  opacity: 0;
+}
+/* Only a pupil who has not asked for reduced motion gets the expanding ring. */
+.tour-layer.tour-animate .tour-ring::after {
+  animation: tour-pulse 1.4s ease-out infinite;
+}
+@keyframes tour-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+.tour-card {
+  position: fixed;
+  z-index: 10001;
+  box-sizing: border-box;
+  width: 340px;
+  max-width: calc(100vw - 16px);
+  padding: 12px 14px;
+  background: #fff;
+  color: #1b1b1b;
+  border: 2px solid #d92d20;
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  font: 14px/1.4 system-ui, sans-serif;
+  pointer-events: auto;
+}
+.tour-card:focus-visible {
+  outline: 3px solid #1a56db;
+  outline-offset: 2px;
+}
+.tour-progress {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: #555;
+}
+.tour-text {
+  margin: 0 0 8px;
+}
+.tour-typed-line {
+  margin: 0 0 8px;
+}
+.tour-typed {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 2px 8px;
+  background: #fef3f2;
+  border: 1px solid #d92d20;
+  border-radius: 4px;
+  font: 600 14px ui-monospace, Menlo, Consolas, monospace;
+  user-select: all;
+}
+.tour-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.tour-actions .tour-spacer {
+  flex: 1;
+}
+.tour-btn {
+  padding: 4px 10px;
+  font: inherit;
+  background: #f3f3f3;
+  color: inherit;
+  border: 1px solid #767676;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tour-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.tour-btn-primary {
+  background: #1a56db;
+  border-color: #1a56db;
+  color: #fff;
+}
+.tour-btn:focus-visible {
+  outline: 3px solid #1a56db;
+  outline-offset: 2px;
+}
+.tour-btn-primary:focus-visible {
+  outline-color: #000;
+}
+.tour-esc {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #555;
+}

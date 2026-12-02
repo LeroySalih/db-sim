@@ -11,6 +11,9 @@ import { progressOf } from '../../tasks/session'
 import type { LessonInfo } from '../../tasks/types'
 import { useViewHost } from '../viewHost'
 import { CheckResults } from './CheckResults'
+import { tourFor } from '../../tasks/tours'
+import { Tour } from '../../tour'
+import { TOUR_SHOW_ME, TOUR_SHOW_ME_TITLE } from '../../tour/messages'
 import { LessonPanel, lessonRenderProblems } from './LessonPanel'
 import { TaskList } from './TaskList'
 import { ANOTHER_TAB, SAVE_FAILED, SAVE_FIRST, STORAGE_UNAVAILABLE, useTasks, type TasksApi } from './TaskProvider'
@@ -191,6 +194,8 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
   const t = useTasks()
   const { dispatch, state: appState } = useApp()
   const [collapsed, setCollapsed] = useState(readCollapsed)
+  // The walkthrough lives here: a task switch or reset remounts the sidebar and so closes it.
+  const [touring, setTouring] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
@@ -228,6 +233,7 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
   }, [])
 
   const { session, current, taskSet } = t
+  const tourSteps = tourFor(current)
   const state = session.tasks[current.id]
   const progress = progressOf(session, taskSet)
   const index = taskSet.tasks.findIndex((x) => x.id === current.id) + 1
@@ -257,6 +263,7 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
     return (
       <div className="ts ts-collapsed" ref={rootRef}>
         <WorkspaceBridge mountKey={mountKey} />
+        {touring && tourSteps && <Tour steps={tourSteps} onClose={() => setTouring(false)} />}
         {/* The messages are still announced; the rail shows a "!" so the pupil knows to open it. */}
         <div className="ts-sr-only">
           <Banners t={t} />
@@ -288,6 +295,7 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
   return (
     <div className="ts" ref={rootRef}>
       <WorkspaceBridge mountKey={mountKey} />
+      {touring && tourSteps && <Tour steps={tourSteps} onClose={() => setTouring(false)} />}
       <div className="ts-head">
         <div>
           <div className="ts-count">{`Task ${index} of ${taskSet.tasks.length}`}</div>
@@ -356,6 +364,11 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
         <button type="button" className="ts-btn" onClick={t.hint} disabled={hintsShown >= current.hints.length}>
           Hint
         </button>
+        {tourSteps && (
+          <button type="button" className="ts-btn" title={TOUR_SHOW_ME_TITLE} onClick={() => setTouring(true)}>
+            {TOUR_SHOW_ME}
+          </button>
+        )}
         <button type="button" className="ts-btn" onClick={() => withFocusAfterRemount('check', t.resetTask)}>
           Reset task
         </button>
