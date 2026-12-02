@@ -37,7 +37,16 @@ export const errorDialog = (message: string): DialogSpec => ({
   kind: 'error',
 })
 
-export function AppProvider({ initialWorkspace, children }: { initialWorkspace: Workspace; children: ReactNode }) {
+export function AppProvider({
+  initialWorkspace,
+  workspaceSaved = false,
+  children,
+}: {
+  initialWorkspace: Workspace
+  /** Workspace edits are saved elsewhere (Plan 3 autosave): only unsaved designs need the leave warning. */
+  workspaceSaved?: boolean
+  children: ReactNode
+}) {
   const [state, rawDispatch] = useReducer(reducer, initialWorkspace, initialState)
   const wsRef = useRef(state.ws)
   // The reducer is pure, so applying each action here too keeps an always-current copy.
@@ -87,8 +96,9 @@ export function AppProvider({ initialWorkspace, children }: { initialWorkspace: 
     [dispatch, confirm],
   )
 
-  // Until work is saved anywhere (Plan 3), leaving or reloading the page would lose it: warn.
-  const unsaved = state.ws !== initialWorkspace || state.docs.some(hasUnsavedDesign)
+  // Leaving or reloading the page would lose work that is not saved anywhere: warn. Unsaved designs
+  // always count; workspace edits only when nothing saves them (Plan 3's autosave does).
+  const unsaved = (!workspaceSaved && state.ws !== initialWorkspace) || state.docs.some(hasUnsavedDesign)
   useEffect(() => {
     if (!unsaved) return
     const warn = (e: BeforeUnloadEvent) => {

@@ -128,7 +128,8 @@
 
 .shell-main {
   display: grid;
-  grid-template-columns: 220px 1fr 260px;
+  /* The task sidebar sizes itself (Plan 3: open, or collapsed to a thin rail). */
+  grid-template-columns: 220px minmax(0, 1fr) auto;
   min-height: 0;
 }
 
@@ -289,6 +290,11 @@
   background: var(--bg-nav);
   border-left: var(--border-width) solid var(--border);
   overflow: auto;
+  min-height: 0;
+}
+
+.task-sidebar:empty {
+  display: none;
 }
 
 /* ---- context menu ---- */
