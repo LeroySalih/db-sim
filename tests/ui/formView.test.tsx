@@ -254,6 +254,20 @@ describe('Form View', () => {
     await at('', 13, 12)
   })
 
+  it('Tab past the last control goes to the FIRST control of the next record (found in a real browser)', async () => {
+    const f = booksForm({ detail: { height: 100, controls: [text('c1', 'Title', 'Title', 8), text('c2', 'Author', 'Author', 36), text('c4', 'Price', 'Price', 64)] } })
+    const user = await openForm(wsWith([f]))
+    await at('The Silent Harbour', 1, 10)
+    await user.click(box('Price'))
+    await user.keyboard('{Tab}')
+    await at('Stars Over Leeds', 2, 10)
+    await waitFor(() => expect(box('Title')).toHaveFocus())
+    expect(box('Price')).toHaveValue('£8.50') // not opened for editing
+    await user.keyboard('{Shift>}{Tab}{/Shift}')
+    await at('The Silent Harbour', 1, 10)
+    await waitFor(() => expect(box('Price')).toHaveFocus())
+  })
+
   it('a form opened in Form View takes the focus (its first control)', async () => {
     await openForm(wsWith([booksForm()]))
     await at('The Silent Harbour', 1, 10)

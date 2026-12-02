@@ -314,8 +314,13 @@ export function FormView({ doc }: ViewProps) {
     return true
   }
 
-  /** Moves to the record `to(current index)` gives, validating the control and saving the record. */
-  async function goToIndex(to: (i: number, rows: Row[]) => number): Promise<boolean> {
+  /**
+   * Moves to the record `to(current index)` gives, validating the control and saving the record.
+   * `focus` is the control to be current there; it is set in the same update as the record, so the
+   * focus never lands for a moment on the old control of the new record (in a real browser that
+   * focused, and opened for editing, the last control of the next record after Tab).
+   */
+  async function goToIndex(to: (i: number, rows: Row[]) => number, focus?: string | null): Promise<boolean> {
     if (!(await commitCell())) return false
     let rows = rowsNow()
     const target = keyAt(clampIndex(to(indexOf(ui.current, rows, ctxNow()), rows), rows, ctxNow()), rows)
@@ -327,7 +332,7 @@ export function FormView({ doc }: ViewProps) {
     }
     rows = rowsNow()
     const i = clampIndex(to(indexOf(ui.current, rows, ctxNow()), rows), rows, ctxNow())
-    set({ cur: keyAt(i, rows), pos: i, editor: null })
+    set({ cur: keyAt(i, rows), pos: i, editor: null, ...(focus !== undefined ? { focus } : {}) })
     focusSoon()
     return true
   }
@@ -441,7 +446,7 @@ export function FormView({ doc }: ViewProps) {
       const at = list.findIndex((c) => c.id === id)
       if (k.key === 'PageDown' || k.key === 'PageUp') {
         const d = k.key === 'PageDown' ? 1 : -1
-        if (await goToIndex((i) => i + d)) set({ focus: id })
+        await goToIndex((i) => i + d, id)
         return
       }
       const back = k.shift
@@ -451,7 +456,7 @@ export function FormView({ doc }: ViewProps) {
       }
       // Past the last control: the next record (Access's "All Records" cycle).
       const target = back ? list[list.length - 1] : list[0]
-      if (await goToIndex((i) => i + (back ? -1 : 1))) set({ focus: target?.id ?? null })
+      await goToIndex((i) => i + (back ? -1 : 1), target?.id ?? null)
       return
     }
     if (k.key === ' ' && ctl?.kind === 'checkbox') return toggle(key, id)
