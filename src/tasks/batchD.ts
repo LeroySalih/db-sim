@@ -151,7 +151,7 @@ const t18: TaskDef = {
     + 'Totals are found by their Control Source (=Sum(Price), =sum([price]) all count), never by their name. '
     + 'Totals: the pupil\'s report is built on the visible data and on hidden data and the printed Sci-Fi and Biography sums and the book count are compared with SQL by value (£ and decimal places do not matter). '
     + 'The hidden genres sci-fi/SCI-FI/Sci-Fi form one group, as in Access; the hidden Biography group has a book with no price. The hidden data has two books fewer (38) than the visible data (40), so a count typed in as 40 fails. '
-    + 'The Report Wizard\'s Count(*) rows count every book; =Count([Title]) also passes, =Count([Price]) would fail on the hidden data (a missing price is not counted). Extra totals (the Wizard also adds a Sum in the Report Footer) are allowed.',
+    + 'The Report Wizard\'s Count(*) rows count every book; =Count([Title]) also passes, =Count([Price]) fails on the hidden data (a missing price is not counted) with feedback saying so and suggesting =Count(*), not the typed-in-total message. Extra totals (the Wizard also adds a Sum in the Report Footer) are allowed.',
 }
 
 const t19: TaskDef = {

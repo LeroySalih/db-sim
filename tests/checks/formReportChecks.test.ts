@@ -371,6 +371,39 @@ describe('report result checks', () => {
       expect(ids(r)).toEqual(['typed-total'])
     }
   })
+  it('a real =Count([Price]) right on the visible data only says why, with no typed-total misconception', async () => {
+    // Every visible book has a price; a hidden book has none, so Count([Price]) is one short there.
+    expect(await referenceValue('SELECT COUNT(Price) FROM tblBooks', false)).toBe(await referenceValue('SELECT COUNT(*) FROM tblBooks', false))
+    expect(await referenceValue('SELECT COUNT(Price) FROM tblBooks', true)).toBeLessThan(await referenceValue('SELECT COUNT(*) FROM tblBooks', true))
+    const rep = booksReport()
+    findSource(rep, 'reportFooter', /Count/).source = '=count([Price])'
+    const r = await run1(totalsCheck([SUM_TOTALS[2]] as unknown as NonNullable<ReportCheck['result']>['totals']), state({ reports: [rep] }))
+    expect([r.status, r.message]).toEqual([
+      'fail',
+      '=Count([Price]) counts only the records that have a Price, so it gives the wrong number when a Price is missing. To count every record, use =Count(*).',
+    ])
+    expect(ids(r)).toEqual([])
+  })
+  it('any other real total right on the visible data only gets the generic message, with no misconception', async () => {
+    // References that equal the pupil's real total on the visible data only: a constant for the Sum,
+    // and COUNT(Price) against the pupil's =Count(*) (a hidden book has no price).
+    const sum = await referenceValue(SCI_FI, false)
+    const cases = [
+      {
+        total: { band: { groupFooter: 0 }, fn: 'Sum', field: 'Price', groupKey: 'Sci-Fi', referenceSql: `SELECT ${sum}` },
+        message: 'The Group Footer for Genre works out a total, but it gives the wrong answer on other data. Check its Control Source: it should show the Sum of Price.',
+      },
+      {
+        total: { band: 'reportFooter', fn: 'Count', referenceSql: 'SELECT COUNT(Price) FROM tblBooks' },
+        message: 'The Report Footer works out a total, but it gives the wrong answer on other data. Check its Control Source: it should show a Count of the records.',
+      },
+    ]
+    for (const { total, message } of cases) {
+      const r = await run1(totalsCheck([total] as unknown as NonNullable<ReportCheck['result']>['totals']), state({ reports: [booksReport()] }))
+      expect([r.status, r.message]).toEqual(['fail', message])
+      expect(ids(r)).toEqual([])
+    }
+  })
   it('a wrong visible total names the group and both values', async () => {
     const off = "SELECT SUM(Price) + 1 FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE"
     const want = (await referenceValue(SCI_FI, false)) + 1

@@ -60,6 +60,7 @@ describe.each(Object.keys(fixtures))('%s fixtures', (id) => {
       expect(r, `check ${w.checkId} exists`).toBeDefined()
       expect([r!.status, r!.message]).toEqual(['fail', w.fragment])
       if (w.misconception) expect(r!.misconceptions.map((m) => m.id)).toContain(w.misconception)
+      if (w.noMisconceptions) expect(r!.misconceptions).toEqual([])
     })
   }
   it('start snapshot does not already pass the task', async () => {

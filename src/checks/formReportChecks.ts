@@ -35,6 +35,12 @@ export const NO_FORM = (source: string) => `There is no form based on ${source} 
 export const NO_REPORT = (source: string) => `There is no report based on ${source} yet. Create one with the Report Wizard.`
 export const REPORT_WORKS_ONLY_ON_VISIBLE =
   "Your report's totals are right for this data, but not for other data. Check each total is worked out by Access, for example =Sum([Price]), and not typed in."
+/** A real =Count([X]) that is right on the visible data only: X is missing in some hidden records. */
+export const COUNT_OF_FIELD_MISSES_NULLS = (field: string) =>
+  `=Count([${field}]) counts only the records that have a ${field}, so it gives the wrong number when a ${field} is missing. To count every record, use =Count(*).`
+/** Any other real total (worked out by Access) that is right on the visible data only. */
+export const TOTAL_WRONG_ON_OTHER_DATA = (band: string, wanted: string) =>
+  `The ${band} works out a total, but it gives the wrong answer on other data. Check its Control Source: it should show ${wanted}.`
 
 export const MISCONCEPTIONS = {
   typedTotal: {
@@ -478,7 +484,14 @@ async function checkResult(c: ReportCheck, pupil: DatabaseModel, def: ReportDef)
         return got !== null && Math.abs(got - want) <= TOLERANCE
       }
       if (texts.some(right)) continue
-      if (!visible) return fail(REPORT_WORKS_ONLY_ON_VISIBLE, p.typed ? [MISCONCEPTIONS.typedTotal] : [])
+      if (!visible) {
+        if (p.typed) return fail(REPORT_WORKS_ONLY_ON_VISIBLE, [MISCONCEPTIONS.typedTotal])
+        // A real total (not typed in) that is wrong only on the hidden data: say what it does.
+        const mine = (bandOf(def, p.t.band)?.controls ?? []).filter((x) => p.ids.includes(x.id)).map(totalOf)
+        const countOf = p.t.fn === 'Count' ? mine.find((x) => x?.fn === 'Count' && x.field !== undefined) : undefined
+        if (countOf?.field !== undefined) return fail(COUNT_OF_FIELD_MISSES_NULLS(countOf.field))
+        return fail(TOTAL_WRONG_ON_OTHER_DATA(bandName(c, def, p.t.band), wantedTotal(p.t.fn, p.t.field)))
+      }
       if (p.typed) return missingTotal(c, def, p.t)
       const text = texts[0]
       if (text === '#Error') {

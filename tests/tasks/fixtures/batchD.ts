@@ -9,7 +9,8 @@ import { generateReport, type GenerateReportOptions } from '../../../src/reports
 import type { Workspace } from '../../../src/workspace/types'
 import type { Build, State } from './batchA'
 
-export interface WrongD { name: string; build: Build; checkId: string; fragment: string; misconception?: string }
+/** `misconception`: one id the failure must carry; `noMisconceptions`: the failure must carry none. */
+export interface WrongD { name: string; build: Build; checkId: string; fragment: string; misconception?: string; noMisconceptions?: true }
 export interface FormReportFixture { correct: Build; equivalent?: { name: string; build: Build }[]; wrong: WrongD[] }
 
 const copy = (ws: Workspace): State => structuredClone({ model: ws.model, data: ws.data })
@@ -250,6 +251,17 @@ export const fixtures: Record<string, FormReportFixture> = {
         checkId: 't18-totals',
         fragment: "Your report's totals are right for this data, but not for other data. Check each total is worked out by Access, for example =Sum([Price]), and not typed in.",
         misconception: 'typed-total',
+      },
+      {
+        name: 'the Report Footer counts =Count([Price]): right on the visible data, but a hidden book has no price',
+        build: (ws) => {
+          const r = genreReport(ws)
+          r.reportFooter.controls.find((c) => /Count/.test(c.source ?? ''))!.source = '=Count([Price])'
+          return withReports(ws, r)
+        },
+        checkId: 't18-totals',
+        fragment: '=Count([Price]) counts only the records that have a Price, so it gives the wrong number when a Price is missing. To count every record, use =Count(*).',
+        noMisconceptions: true,
       },
     ],
   },
