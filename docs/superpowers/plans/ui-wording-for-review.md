@@ -144,6 +144,15 @@ Wording to confirm against UK Access:
 - No destination field (query/compile, when a query has no field to output, for example every column has Show unticked): the simulator says "Query must have at least one destination field."; check the exact text UK Access shows.
 - Drag-to-join type mismatch (ui/query/QueryDesign): the simulator says "You can't join fields of different data types."; check Access's wording when fields of different types are joined.
 - Enter Parameter Value prompts (ui/query/ParameterDialog): the order in which Access asks the prompts (order of first appearance in the grid, left to right then top to bottom, or the order in the SQL), and that it asks one prompt per box.
+- Task criteria (src/tasks/batchC): `Like S*` without quotation marks is a syntax error in the simulator; Access autocorrects it to Like "S*". Task 13's hint therefore tells pupils to use quotation marks.
+- Task 10: a bare `Sci-Fi` in the criteria row is quoted by the simulator; Access probably turns it into [Sci]-[Fi] (parameter prompts). Task 10's hints tell pupils to type "Sci-Fi" with the quotation marks.
+- `Count(*)` with Total set to Expression gives a syntax error in the simulator; check Access.
+- `On` and `Off` as Yes/No criteria come back "unsure" in the simulator; check Access.
+- Task 5: input mask `??0000` is accepted only because the simulator's mask matcher treats it as `LL0000`; Access treats ? (optional letter) and L (required letter) differently.
+- Task 14: `>"18"` (number in quotes) against a calculated field returns no rows in the simulator and reports the quoted-number misconception; check what Access does.
+- Task 6: the genres must be in the stated order and spelt exactly (the check compares the list in order); confirm this is what the teacher wants.
+- Task 8: the validation rule on Year never rejects what a correct pupil types, so the pupil never sees the rule at work. Teacher decision: add a start row with an invalid Year for the pupil to correct?
+- Task 4: validation text must match exactly (case-sensitive, no full stop); the instruction says so.
 
 Behaviour noted while building, with the simulator's choice:
 
