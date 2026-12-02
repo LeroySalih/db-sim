@@ -17,12 +17,12 @@ export const WRITER_LOCK_NAME = 'database-practice-writer'
 /** How long the BroadcastChannel fallback waits for another tab to say it is the writer. */
 const CHANNEL_WAIT_MS = 200
 
-function requestWithLocks(locks: LockManager): WriterLock {
+function requestWithLocks(locks: LockManager, name: string): WriterLock {
   let released = false
   let letGo: () => void = () => {}
   const acquired = new Promise<boolean>((resolve) => {
     locks
-      .request(WRITER_LOCK_NAME, { ifAvailable: true }, (lock) => {
+      .request(name, { ifAvailable: true }, (lock) => {
         if (!lock) {
           resolve(false)
           return undefined
@@ -42,8 +42,8 @@ function requestWithLocks(locks: LockManager): WriterLock {
   }
 }
 
-function requestWithChannel(): WriterLock {
-  const channel = new BroadcastChannel(WRITER_LOCK_NAME)
+function requestWithChannel(name: string): WriterLock {
+  const channel = new BroadcastChannel(name)
   let holder = false
   let closed = false
   let taken = false
@@ -69,41 +69,60 @@ function requestWithChannel(): WriterLock {
   }
 }
 
-function request(): WriterLock {
+function request(name: string): WriterLock {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
-  if (locks && typeof locks.request === 'function') return requestWithLocks(locks)
-  if (typeof BroadcastChannel !== 'undefined') return requestWithChannel()
+  if (locks && typeof locks.request === 'function') return requestWithLocks(locks, name)
+  if (typeof BroadcastChannel !== 'undefined') return requestWithChannel(name)
   return { acquired: Promise.resolve(true), release: () => {} }
 }
 
 // Shared within the tab: a remount (React StrictMode runs effects twice in development) reuses the
 // lock instead of giving it up and asking again, which another tab could win in between.
-let shared: (WriterLock & { users: number; timer: ReturnType<typeof setTimeout> | null }) | null = null
+type Shared = WriterLock & { users: number; timer: ReturnType<typeof setTimeout> | null }
+const sharedLocks = new Map<string, Shared>()
 
-/** The real lock: navigator.locks, or a BroadcastChannel handshake where locks are missing. */
-export const browserWriterLock: AcquireWriterLock = () => {
-  if (!shared) shared = { ...request(), users: 0, timer: null }
-  const s = shared
-  s.users++
-  if (s.timer !== null) {
-    clearTimeout(s.timer)
-    s.timer = null
+function acquireNamed(name: string): WriterLock {
+  let s = sharedLocks.get(name)
+  if (!s) {
+    s = { ...request(name), users: 0, timer: null }
+    sharedLocks.set(name, s)
+  }
+  const mine = s
+  mine.users++
+  if (mine.timer !== null) {
+    clearTimeout(mine.timer)
+    mine.timer = null
   }
   let done = false
   return {
-    acquired: s.acquired,
+    acquired: mine.acquired,
     release: () => {
       if (done) return
       done = true
-      s.users--
-      if (s.users > 0) return
-      s.timer = setTimeout(() => {
-        s.timer = null
-        if (s.users === 0 && shared === s) {
-          shared = null
-          s.release()
+      mine.users--
+      if (mine.users > 0) return
+      mine.timer = setTimeout(() => {
+        mine.timer = null
+        if (mine.users === 0 && sharedLocks.get(name) === mine) {
+          sharedLocks.delete(name)
+          mine.release()
         }
       }, 0)
     },
   }
+}
+
+/** The real lock: navigator.locks, or a BroadcastChannel handshake where locks are missing. */
+export const browserWriterLock: AcquireWriterLock = () => acquireNamed(WRITER_LOCK_NAME)
+
+const perUser = new Map<string, AcquireWriterLock>()
+/** The writer lock of one signed-in DINO user (a separate database, so a separate lock); the same function each time. */
+export function writerLockFor(sub: string): AcquireWriterLock {
+  let f = perUser.get(sub)
+  if (!f) {
+    const name = `${WRITER_LOCK_NAME}-u-${sub}`
+    f = () => acquireNamed(name)
+    perUser.set(sub, f)
+  }
+  return f
 }

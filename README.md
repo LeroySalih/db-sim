@@ -83,6 +83,10 @@ sidebar (the Plan 2 end-to-end tests use these):
 
 Production builds ignore `?start=` and always open the tasks.
 
+## Signing in with DINO (optional)
+
+Pupils can sign in with DINO; work is then kept per user in the browser. Off unless the site is built with `VITE_DINO_ORIGIN`. Client registration values, build settings and the deploy command are in [docs/DINO-SIGN-IN.md](docs/DINO-SIGN-IN.md).
+
 ## How the tasks are built
 
 - `src/tasks/library.ts`: the library scenario: the table design, the **visible** data the

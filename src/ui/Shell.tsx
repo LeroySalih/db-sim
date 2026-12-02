@@ -1,4 +1,5 @@
 // The application window: title bar, ribbon, navigation pane, tabbed documents, task sidebar.
+import { AccountControl } from '../auth/AccountControl'
 import { useEffect, useLayoutEffect, useRef, type ComponentType, type ReactNode } from 'react'
 import { APP_TITLE, useApp, type AppApi } from '../app/store'
 import type { Doc } from '../app/state'
@@ -182,7 +183,8 @@ function ShellLayout({ sidebar }: ShellProps) {
   return (
     <div className="shell">
       <header className="title-bar" inert={modalOpen}>
-        {APP_TITLE}
+        <span>{APP_TITLE}</span>
+        <AccountControl />
       </header>
       <Ribbon contextual={[...staticGroups, ...published]} invoke={invoke} inert={modalOpen} />
       <div className="shell-main" inert={modalOpen}>

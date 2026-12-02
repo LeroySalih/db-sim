@@ -54,4 +54,8 @@ export interface AttemptEvent {
   failedCheckIds: string[]
   unsureCheckIds: string[]
   misconceptionIds: string[]
+  /** DINO user id (`sub`) when the pupil was signed in; never a name or email. */
+  userId?: string
+  /** The pupil's DINO class ids when signed in. */
+  groupIds?: string[]
 }

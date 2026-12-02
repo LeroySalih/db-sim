@@ -1,12 +1,18 @@
 # Builds Database Practice (the Access-style revision site) and serves it with nginx
 # (port 8080 inside the container).
-# Deploy: git pull && docker compose up -d --build.
+# Deploy: git pull && docker compose up -d --build   (--build matters: the DINO settings are baked in at build time).
 # The server already runs a Cloudflare tunnel (container "cloudflared") on the external
 # "dino-app" network, so this stack joins that network and the tunnel reaches it as
 # http://db-sim-web:8080. No second cloudflared is needed.
 services:
   web:
-    build: .
+    build:
+      context: .
+      args:
+        # Read from a .env file next to this one (see .env.example). Build-time: use --build after a change.
+        VITE_DINO_ORIGIN: ${VITE_DINO_ORIGIN:-}
+        VITE_DINO_CLIENT_ID: ${VITE_DINO_CLIENT_ID:-db-sim}
+        VITE_DINO_AUDIENCE: ${VITE_DINO_AUDIENCE:-db-sim}
     image: db-sim:latest
     container_name: db-sim-web
     restart: unless-stopped

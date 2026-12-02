@@ -10,7 +10,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { APP_TITLE } from '../../app/store'
 import { hasUnsavedDesign, type AppState, type DialogSpec } from '../../app/state'
-import { buildExport, createMemoryStore, MAX_IMPORT_CHARS, openStore, parseImport, REASON_TOO_LARGE, type AcquireWriterLock, type Store } from '../../storage'
+import { IMPORT_OTHER_USER_QUESTION } from '../../auth/messages'
+import { buildExport, createMemoryStore, MAX_IMPORT_CHARS, openStore, parseImport, REASON_TOO_LARGE, userDbName, type AcquireWriterLock, type Store } from '../../storage'
 import { runTaskChecks, type TaskRun } from '../../tasks/run'
 import {
   mergeOrphans,
@@ -144,14 +145,26 @@ function hasProgress(s: TaskSession): boolean {
 
 const currentOf = (taskSet: TaskSet, s: TaskSession): TaskDef => taskSet.tasks.find((t) => t.id === s.currentTaskId) ?? taskSet.tasks[0]
 
+/** The signed-in DINO user whose work this provider holds (absent: the signed-out workspace). */
+export interface TaskIdentity {
+  sub: string
+  groupIds: string[]
+}
+
 export function TaskProvider({
   taskSet,
   store: given,
   writerLock,
+  identity,
   children,
 }: {
   taskSet: TaskSet
   store?: Store
+  /**
+   * Signed in with DINO: work is kept in this user's own database, and attempts and exports carry their
+   * id and class ids. The caller remounts the provider (`key`) when the user changes.
+   */
+  identity?: TaskIdentity
   /** Single-writer lock across tabs (main passes `browserWriterLock`); without it this tab always saves. */
   writerLock?: AcquireWriterLock
   children: ReactNode
@@ -165,7 +178,7 @@ export function TaskProvider({
       const writer = lock ? await lock.acquired : true
       let store: Store
       try {
-        store = given ?? (await openStore())
+        store = given ?? (await openStore(identity ? userDbName(identity.sub) : undefined))
       } catch {
         store = createMemoryStore(false)
       }
@@ -188,7 +201,7 @@ export function TaskProvider({
       cancelled = true
       lock?.release()
     }
-  }, [given, taskSet, writerLock])
+  }, [given, taskSet, writerLock, identity?.sub])
 
   if (!loaded) {
     return (
@@ -198,7 +211,7 @@ export function TaskProvider({
     )
   }
   return (
-    <LoadedTasks taskSet={taskSet} store={loaded.store} initial={loaded.session} anotherTab={loaded.anotherTab}>
+    <LoadedTasks taskSet={taskSet} store={loaded.store} initial={loaded.session} anotherTab={loaded.anotherTab} identity={identity}>
       {children}
     </LoadedTasks>
   )
@@ -209,12 +222,14 @@ function LoadedTasks({
   store,
   initial,
   anotherTab,
+  identity,
   children,
 }: {
   taskSet: TaskSet
   store: Store
   initial: TaskSession
   anotherTab: boolean
+  identity?: TaskIdentity
   children: ReactNode
 }) {
   // The session lives in a ref (always current for async code); `version` re-renders when something
@@ -445,7 +460,9 @@ function LoadedTasks({
           syncFromApp()
           setCheckView({ kind: 'checking', taskId: task.id })
           const run = await runTaskChecks(task, st.ws, new Date(), taskSet.id, taskSet.version)
-          setSession(recordAttempt(sessionRef.current, task.id, run, nowIso()))
+          // Signed in: the attempt carries who made it (their DINO id) and their classes, for a later phase.
+          const stamped = identity ? { ...run, event: { ...run.event, userId: identity.sub, ...(identity.groupIds.length ? { groupIds: identity.groupIds } : {}) } } : run
+          setSession(recordAttempt(sessionRef.current, task.id, stamped, nowIso()))
           markDirty(task.id)
           void persistNow()
           setCheckView({ kind: 'run', taskId: task.id, run })
@@ -456,7 +473,7 @@ function LoadedTasks({
           throw e
         }
       }),
-    [commitApp, exclusive, markDirty, persistNow, setSession, syncFromApp, taskSet],
+    [commitApp, exclusive, identity, markDirty, persistNow, setSession, syncFromApp, taskSet],
   )
 
   const hint = useCallback(() => {
@@ -552,9 +569,9 @@ function LoadedTasks({
         const app = appRef.current
         if (app && !(await commitApp(app))) return
         syncFromApp()
-        downloadExport(buildExport(toSavedProgress(sessionRef.current, taskSet)))
+        downloadExport(buildExport(toSavedProgress(sessionRef.current, taskSet), identity))
       }),
-    [commitApp, exclusive, syncFromApp, taskSet],
+    [commitApp, exclusive, identity, syncFromApp, taskSet],
   )
 
   const importProgress = useCallback(
@@ -577,13 +594,15 @@ function LoadedTasks({
           return false
         }
         syncFromApp()
+        // A file another DINO account exported is never swapped in silently, even over empty work.
+        if (identity && parsed.fromUser && parsed.fromUser !== identity.sub && !(await ask(IMPORT_OTHER_USER_QUESTION))) return false
         if (hasProgress(sessionRef.current) && !(await ask(IMPORT_QUESTION))) return false
         // Progress of lessons hidden right now is kept (the pupil cannot see it to choose to replace it).
         await replaceSession(mergeOrphans(newSession(taskSet, parsed.progress), sessionRef.current))
         setNotice({ kind: 'info', text: IMPORT_DONE })
         return true
       }),
-    [ask, exclusive, replaceSession, syncFromApp, taskSet],
+    [ask, exclusive, identity, replaceSession, syncFromApp, taskSet],
   )
 
   const api = useMemo<TasksApi>(

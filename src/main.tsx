@@ -1,9 +1,11 @@
-import { StrictMode } from 'react'
+import { StrictMode, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { chooseStart, opensTasks } from './app/start'
-import { browserWriterLock } from './storage'
+import { DinoProvider, useDinoSession } from './auth/react'
+import { SIGNING_IN } from './auth/messages'
+import { browserWriterLock, writerLockFor } from './storage'
 import { taskSet } from './tasks'
 import { TaskApp } from './ui/tasks/TaskApp'
 import { TaskProvider } from './ui/tasks/TaskProvider'
@@ -19,9 +21,26 @@ function Root() {
     const start = chooseStart(window.location.search, import.meta.env.DEV)
     return <App initialWorkspace={newWorkspace(start.model, start.data)} />
   }
+  return <Tasks />
+}
+
+function Tasks() {
+  const dino = useDinoSession()
+  const sub = dino.status === 'signedIn' ? dino.user!.sub : null
+  // Memoised: the provider's effect depends on the identity object and the lock function.
+  const identity = useMemo(() => (sub ? { sub, groupIds: dino.groupIds } : undefined), [sub, dino.groupIds])
+  if (dino.status === 'loading') {
+    return (
+      <div className="ts-loading" role="status">
+        {SIGNING_IN}
+      </div>
+    )
+  }
   return (
     // One tab saves at a time: a second tab works but tells the pupil its changes won't be saved.
-    <TaskProvider taskSet={taskSet} writerLock={browserWriterLock}>
+    // Each DINO user has their own saved work (and writer lock); signed out is the original workspace.
+    // `key`: signing in or out swaps the whole workspace for the other user's.
+    <TaskProvider key={sub ?? 'anonymous'} taskSet={taskSet} writerLock={sub ? writerLockFor(sub) : browserWriterLock} identity={identity}>
       <TaskApp />
     </TaskProvider>
   )
@@ -29,6 +48,8 @@ function Root() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Root />
+    <DinoProvider>
+      <Root />
+    </DinoProvider>
   </StrictMode>,
 )

@@ -8,9 +8,10 @@ export const APP_ID = 'database-practice'
 export const MAX_IMPORT_CHARS = 25 * 1024 * 1024
 export const REASON_TOO_LARGE = "That file is too large to be a progress file, so it can't be used."
 
-export function buildExport(progress: SavedProgress): string {
+/** `user` (the signed-in DINO user id and class ids) goes in the file when there is one; no names or emails. */
+export function buildExport(progress: SavedProgress, user?: { sub: string; groupIds: string[] }): string {
   return JSON.stringify(
-    { app: APP_ID, exportedAt: new Date().toISOString(), ...progress, schemaVersion: SCHEMA_VERSION },
+    { app: APP_ID, exportedAt: new Date().toISOString(), ...(user ? { user: { sub: user.sub, groupIds: user.groupIds } } : {}), ...progress, schemaVersion: SCHEMA_VERSION },
     null,
     2,
   )
@@ -34,5 +35,8 @@ export function parseImport(text: string, taskSet: TaskSet): ProgressResult {
   if (typeof o.schemaVersion === 'number' && o.schemaVersion > SCHEMA_VERSION) return { ok: false, reason: REASON_NEWER }
   if (o.schemaVersion !== SCHEMA_VERSION) return { ok: false, reason: REASON_SHAPE }
   if (typeof o.taskSetId === 'string' && o.taskSetId !== taskSet.id) return { ok: false, reason: REASON_SET }
-  return validateProgress(raw, taskSet)
+  const result = validateProgress(raw, taskSet)
+  const u = o.user
+  const fromUser = typeof u === 'object' && u !== null && typeof (u as { sub?: unknown }).sub === 'string' ? (u as { sub: string }).sub : undefined
+  return result.ok && fromUser ? { ...result, fromUser } : result
 }

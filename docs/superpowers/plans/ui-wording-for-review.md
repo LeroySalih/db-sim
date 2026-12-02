@@ -778,3 +778,19 @@ One line each; "(above)" means the earlier line has more detail.
 - Read-only forms on queries: every control of a form whose Record Source is a saved query is read-only, and its combo boxes are read-only (their list does not open; they can still be reached with Tab); New and Delete are disabled (above).
 - Print stylesheet: printing a report relies on CSS :has() (current Chrome and Edge, Safari 15.4+, Firefox 121+). An older browser prints the whole window instead of only the pages. Each preview page is one A4 sheet with no margins added by the simulator; the browser's own print margins should be set to None (the @page rule asks for 0).
 - Report Wizard window: it is taller than a 1280×720 screen, so it scrolls with its title and its Cancel/Finish buttons kept in view; Access's wizard is a fixed-size paged window.
+
+### Signing in with DINO (src/auth/messages.ts) — for the teacher to review
+
+Sign-in is optional and only appears when the site is built with DINO settings. UK English; no names or emails are shown.
+
+- Button: "Sign in with DINO"; "Sign out"; "My classes" (teachers and admins only).
+- Title bar, signed out: "Not signed in: your work is saved in this browser only." Tooltip on the button: "Work you did before signing in stays in the signed-out workspace. To bring it with you: sign out, choose More → Export progress, sign in again, then choose More → Import progress."
+- Title bar, signed in: "Signed in · 10A" (the pupil's class ids, or "Signed in · no class"; teachers see "Signed in · teacher" / "Signed in · admin").
+- While the page finishes signing in: "Signing you in…"
+- Classes panel: "Your classes"; each line "10A · ICT · Year 10 — 24 pupils" (or "1 pupil"); "Loading your classes…"; "You have no classes in DINO yet."; "We couldn't load your classes. Try again later."
+- Refused or cancelled: "DINO says you can't sign in to this site with that account. If you think that is wrong, ask your teacher."
+- Redirect problems: "Sign-in couldn't start properly. Please try again." / "Sign-in didn't work. Please try again." / "Sign-in didn't work because the page was opened in an unexpected way. Please try again."
+- Token not trusted: "DINO's answer could not be trusted, so you are not signed in. Please try again. (reason)" — the reason is a short word such as "audience" or "expired".
+- Session over: "Your DINO sign-in has ended. Please sign in again."
+- DINO down: "We couldn't reach DINO, so you are working signed out for now. Your work is saved on this computer. Reload the page to try signing in again."
+- Import of another account's file (a second question before the usual replace question): "This file was exported by a different DINO account. Import it into this account anyway? Your current work will be replaced."

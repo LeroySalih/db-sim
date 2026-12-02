@@ -95,7 +95,7 @@ export function boundOrphanTasks(tasks: Iterable<[string, SavedTask]>): Record<s
 /** At most this many self-check ticks are kept per saved task (a lesson has at most 12 criteria). */
 export const MAX_SELF_CHECKS = 50
 
-export type ProgressResult = { ok: true; progress: SavedProgress } | { ok: false; reason: string }
+export type ProgressResult = { ok: true; progress: SavedProgress; /** DINO user id the file was exported by, when it says. */ fromUser?: string } | { ok: false; reason: string }
 
 export const REASON_SHAPE = "That file is damaged or incomplete, so it can't be used."
 export const REASON_NEWER = 'That progress was saved by a newer version of this app. Update the app, then try again.'
@@ -151,10 +151,17 @@ export function cleanEvent(e: unknown): AttemptEvent | null {
   const strArr = (x: unknown): x is string[] => Array.isArray(x) && x.every(isStr)
   if (!isStr(e.taskSetId) || !isNum(e.taskSetVersion) || !isStr(e.taskId) || !isStr(e.timestamp)) return null
   if (typeof e.passed !== 'boolean' || !strArr(e.failedCheckIds) || !strArr(e.unsureCheckIds) || !strArr(e.misconceptionIds)) return null
-  return {
+  const out: AttemptEvent = {
     taskSetId: e.taskSetId, taskSetVersion: e.taskSetVersion, taskId: e.taskId, timestamp: e.timestamp, passed: e.passed,
     failedCheckIds: e.failedCheckIds, unsureCheckIds: e.unsureCheckIds, misconceptionIds: e.misconceptionIds,
   }
+  // Optional (DINO sign-in): who made the attempt and in which classes. Short strings only.
+  if (isStr(e.userId) && e.userId.length > 0 && e.userId.length <= 128) out.userId = e.userId
+  if (Array.isArray(e.groupIds)) {
+    const ids = e.groupIds.filter((g): g is string => isStr(g) && g.length > 0 && g.length <= 128).slice(0, 50)
+    if (ids.length) out.groupIds = ids
+  }
+  return out
 }
 
 /** Never throws. Drops what is unusable; rejects only when the whole thing is wrong. */
