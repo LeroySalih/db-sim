@@ -18,6 +18,8 @@ let saves: string[] = []
 let switches: string[] = []
 let saveOk = true
 let allowSwitch = true
+let commits: string[] = []
+let allowCommit = true
 
 function StubView({ doc }: ViewProps) {
   const { run } = useApp()
@@ -39,6 +41,10 @@ function StubView({ doc }: ViewProps) {
     canSwitchView: (v) => {
       switches.push(v)
       return allowSwitch
+    },
+    commit: async () => {
+      commits.push(name)
+      return allowCommit
     },
   })
   return (
@@ -69,6 +75,8 @@ beforeEach(() => {
   switches = []
   saveOk = true
   allowSwitch = true
+  commits = []
+  allowCommit = true
   restore = [registerView('table:datasheet', StubView), registerView('table:design', StubDesignView)]
 })
 afterEach(() => restore.forEach((r) => r()))
@@ -193,5 +201,33 @@ describe('view registry and hooks', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Succeed' }))
     expect(await within(screen.getByRole('list', { name: 'Tables' })).findByText('tblStub')).toBeInTheDocument()
+  })
+
+  it('every change of active document first awaits the active document’s commit', async () => {
+    const user = setup()
+    await user.dblClick(navItem('tblBooks'))
+    await user.dblClick(navItem('tblMembers')) // leaves tblBooks
+    expect(commits).toEqual(['tblBooks'])
+    await user.click(screen.getByRole('tab', { name: 'tblBooks' })) // leaves tblMembers
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: 'Table Design' })) // leaves tblBooks
+    expect(commits).toEqual(['tblBooks', 'tblMembers', 'tblBooks'])
+  })
+
+  it('a commit that fails keeps the pupil on the document', async () => {
+    const user = setup()
+    await user.dblClick(navItem('tblBooks'))
+    await user.dblClick(navItem('tblMembers'))
+    allowCommit = false
+    await user.click(screen.getByRole('tab', { name: 'tblBooks' }))
+    expect(screen.getByRole('tab', { name: 'tblMembers' })).toHaveAttribute('aria-selected', 'true')
+    await user.dblClick(navItem('tblLoans'))
+    expect(screen.queryByRole('tab', { name: 'tblLoans' })).toBeNull()
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: 'Table Design' }))
+    expect(screen.queryByRole('tab', { name: 'Table1' })).toBeNull()
+    allowCommit = true
+    await user.click(screen.getByRole('tab', { name: 'tblBooks' }))
+    expect(screen.getByRole('tab', { name: 'tblBooks' })).toHaveAttribute('aria-selected', 'true')
   })
 })

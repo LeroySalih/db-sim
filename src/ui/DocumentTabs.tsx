@@ -15,7 +15,7 @@ function DocIcon({ doc }: { doc: Doc }) {
 }
 
 export function DocumentTabs({ children }: { children: (doc: Doc) => ReactNode }) {
-  const { state, dispatch } = useApp()
+  const { state } = useApp()
   const cmd = useCommands()
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>, i: number) => {
@@ -32,8 +32,10 @@ export function DocumentTabs({ children }: { children: (doc: Doc) => ReactNode }
     }
     if (next < 0) return
     e.preventDefault()
-    dispatch({ type: 'activate', id: state.docs[next].id })
-    document.getElementById(tabId(state.docs[next]))?.focus()
+    const target = state.docs[next]
+    void cmd.activate(target.id).then((ok) => {
+      if (ok) document.getElementById(tabId(target))?.focus()
+    })
   }
 
   return (
@@ -53,7 +55,7 @@ export function DocumentTabs({ children }: { children: (doc: Doc) => ReactNode }
                   aria-controls={panelId(doc)}
                   tabIndex={selected ? 0 : -1}
                   className="doc-tab-label"
-                  onClick={() => dispatch({ type: 'activate', id: doc.id })}
+                  onClick={() => void cmd.activate(doc.id)}
                   onMouseDown={(e) => {
                     if (e.button === 1) {
                       e.preventDefault()

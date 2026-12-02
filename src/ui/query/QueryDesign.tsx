@@ -343,7 +343,8 @@ export function QueryDesign({ doc }: ViewProps) {
     dispatch({ type: 'showMenu', menu: { x: r?.left ?? 0, y: r?.bottom ?? 0, items, label: 'View' } })
   }
 
-  useDocHandlers(doc.id, { onSave: save, canSwitchView })
+  // Leaving the document (another tab, closing it) first puts the cell being typed into the draft.
+  useDocHandlers(doc.id, { onSave: save, canSwitchView, commit: flushPending })
 
   useRibbonGroups(doc.id, [
     {

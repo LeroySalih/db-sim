@@ -459,7 +459,10 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
     if (await canSwitchView('datasheet')) dispatch({ type: 'setView', id: doc.id, view: 'datasheet' })
   }
 
-  useDocHandlers(doc.id, { onSave: save, canSwitchView })
+  /** Leaving the document (another tab, closing it): the property or name being typed goes into the draft. */
+  const commit = async () => (await flushPending()) && (await commitName())
+
+  useDocHandlers(doc.id, { onSave: save, canSwitchView, commit })
 
   const targets = targetsOf(ui).filter(named)
   useRibbonGroups(doc.id, [

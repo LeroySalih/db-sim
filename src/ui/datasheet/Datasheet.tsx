@@ -16,6 +16,9 @@ import { useDocHandlers, useIsActiveDoc } from '../viewHost'
 import { columnWidth } from './columnWidth'
 import './datasheet.css'
 
+// Drafted wording (see docs/superpowers/plans/ui-wording-for-review.md).
+export const RECORD_GONE_MESSAGE = 'The record was changed or deleted after you started editing it.'
+
 export const DELETE_RECORDS_MESSAGE =
   "You are about to delete 1 record(s). If you click Yes, you won't be able to undo this Delete operation. Are you sure you want to delete these records?"
 
@@ -26,6 +29,8 @@ type SortSpec = { field: string; dir: 'asc' | 'desc' } | null
 
 interface Dirty {
   rec: number | 'new'
+  /** The stored row being edited (found again by reference, never by its index, when saving). */
+  row?: Row
   /** Validated text per field, with the value it converts to (for display). */
   values: Record<string, { text: string; value: CellValue }>
 }
@@ -33,17 +38,18 @@ interface Dirty {
 interface Ui {
   rec: Rec
   col: number
-  editor: { text: string } | null
+  /** `row`: the stored row the editor was opened on (see Dirty.row). */
+  editor: { text: string; row?: Row } | null
   dirty: Dirty | null
   /** The whole record is selected (record selector clicked). */
   selected: boolean
   sort: SortSpec
 }
 
-type Row = Record<string, CellValue>
-
 /** Room in a column heading for the sort button. */
 const HEADER_BUTTON = 18
+
+type Row = Record<string, CellValue>
 
 // ---- pure helpers ---------------------------------------------------------------------------
 
@@ -131,6 +137,9 @@ export function Datasheet({ doc }: ViewProps) {
   const tableOf = (ws: Workspace): Table | undefined => ws.model.tables.find((t) => t.name === nameRef.current)
   const fieldsNow = () => tableOf(wsRef.current)?.fields ?? []
   const rowsNow = (): Row[] => wsRef.current.data[nameRef.current] ?? []
+  /** The stored row an edit of `rec` starts from (its pending edit's row if there is one). */
+  const rowOf = (s: Ui, rec: Rec): Row | undefined =>
+    typeof rec === 'number' ? (dirtyFor(s, rec)?.row ?? rowsNow()[rec]) : undefined
 
   // ---- local queue ----
   const pending = useRef(0)
@@ -191,8 +200,9 @@ export function Datasheet({ doc }: ViewProps) {
     }
     const cur = ui.current
     const rec = cur.rec as number | 'new'
-    const values = { ...(dirtyFor(ui.current, rec)?.values ?? {}), [f.name]: { text: s.editor.text, value: r.value } }
-    set({ editor: null, dirty: { rec, values } })
+    const prev = dirtyFor(ui.current, rec)
+    const values = { ...(prev?.values ?? {}), [f.name]: { text: s.editor.text, value: r.value } }
+    set({ editor: null, dirty: { rec, row: prev?.row ?? s.editor.row, values } })
     // The editor goes away now: keep focus in the grid (not on the page) while the record saves.
     focusSoon()
     return true
@@ -204,13 +214,29 @@ export function Datasheet({ doc }: ViewProps) {
     if (!d) return true
     const texts = Object.fromEntries(Object.entries(d.values).map(([k, v]) => [k, v.text]))
     let failField: string | undefined
+    let gone = false
+    let at: number | null = null
     const table = nameRef.current
     const r = await run(async (ws) => {
-      const res = d.rec === 'new' ? await insertRecord(ws, table, texts) : await updateRecord(ws, table, d.rec, texts)
+      if (d.rec !== 'new') {
+        // The record is found by reference: records may have moved or gone since editing began.
+        at = indexOfRow(ws.data[table] ?? [], d)
+        if (at < 0) {
+          gone = true
+          return { ok: false, message: RECORD_GONE_MESSAGE }
+        }
+      }
+      const res = at === null ? await insertRecord(ws, table, texts) : await updateRecord(ws, table, at, texts)
       if (!res.ok) failField = (res as { field?: string }).field
       return res as OpResult
     })
     if (!r.ok) {
+      if (gone) {
+        // Nothing can be saved: drop the edit so the pupil isn't stuck on it.
+        set({ dirty: null, editor: null, selected: false, rec: 'new' })
+        focusSoon()
+        return false
+      }
       const i = failField === undefined ? -1 : fieldsNow().findIndex((f) => f.name === failField)
       set(i >= 0 ? { col: i, selected: false } : { selected: false })
       focusSoon()
@@ -218,7 +244,7 @@ export function Datasheet({ doc }: ViewProps) {
     }
     wsRef.current = r.value
     const inserted = d.rec === 'new' ? (r.value.data[table] ?? []).length - 1 : null
-    set({ dirty: null, rec: inserted ?? ui.current.rec })
+    set({ dirty: null, rec: inserted ?? at ?? ui.current.rec })
     return true
   }
 
@@ -249,7 +275,7 @@ export function Datasheet({ doc }: ViewProps) {
     const s = ui.current
     const f = fieldsNow()[s.col]
     if (!f || f.type === 'AutoNumber' || f.type === 'YesNo' || s.rec === 'blank') return
-    set({ editor: { text: text ?? textOf(s, s.rec, f, rowsNow()) }, selected: false })
+    set({ editor: { text: text ?? textOf(s, s.rec, f, rowsNow()), row: rowOf(s, s.rec) }, selected: false })
     focusSoon()
   }
 
@@ -259,8 +285,9 @@ export function Datasheet({ doc }: ViewProps) {
     if (!f || f.type !== 'YesNo' || s.rec === 'blank') return
     const next = valueOf(s, s.rec, f, rowsNow()) !== true
     const rec = s.rec
-    const values = { ...(dirtyFor(ui.current, rec)?.values ?? {}), [f.name]: { text: next ? 'Yes' : 'No', value: next } }
-    set({ dirty: { rec, values } })
+    const prev = dirtyFor(ui.current, rec)
+    const values = { ...(prev?.values ?? {}), [f.name]: { text: next ? 'Yes' : 'No', value: next } }
+    set({ dirty: { rec, row: prev?.row ?? rowOf(s, rec), values } })
     if (rec !== 'new') await commitRecord() // Yes/No saves at once
   }
 
@@ -318,8 +345,8 @@ export function Datasheet({ doc }: ViewProps) {
         return
       }
       // Typed while an earlier key was still being handled.
-      if (k.char) set({ editor: { text: s.editor.text + k.key } })
-      else if (k.key === 'Backspace') set({ editor: { text: s.editor.text.slice(0, -1) } })
+      if (k.char) set({ editor: { ...s.editor, text: s.editor.text + k.key } })
+      else if (k.key === 'Backspace') set({ editor: { ...s.editor, text: s.editor.text.slice(0, -1) } })
       return
     }
     // Shift+Space selects the whole record (as in Access); Delete or the menu key then act on it.
@@ -382,6 +409,12 @@ export function Datasheet({ doc }: ViewProps) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
     if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+      // Ctrl+S saves the record (after anything already queued), as in Access.
+      e.preventDefault()
+      if (isActive) void commit()
+      return
+    }
     const busy = pending.current > 0
     const s = ui.current
     const k: Key = { key: e.key, shift: e.shiftKey, alt: e.altKey, char: printable(e) }
@@ -488,30 +521,47 @@ export function Datasheet({ doc }: ViewProps) {
     })
   }
 
-  // Leaving Datasheet view (Home → View) first saves the record, and stays if it can't.
+  /** Saves the cell and record being typed, after anything already queued. False: it stays in edit. */
+  const commit = () =>
+    new Promise<boolean>((resolve) => {
+      enqueue(async () => resolve((await commitCell()) && (await commitRecord())))
+    })
+  /** Set when the pupil closes the tab anyway: the unmount must not try to save again. */
+  const discarded = useRef(false)
+
+  // Leaving the datasheet (another tab, Home → View, closing it), Ctrl+S and File → Save all save
+  // the record; leaving is refused if it can't be saved.
   useDocHandlers(doc.id, {
-    canSwitchView: () =>
-      new Promise<boolean>((resolve) => {
-        enqueue(async () => resolve((await commitCell()) && (await commitRecord())))
-      }),
+    onSave: commit,
+    commit,
+    canSwitchView: commit,
+    discard: () => {
+      discarded.current = true
+      set({ dirty: null, editor: null })
+    },
   })
 
-  // Closing the tab saves a record being typed (as Access does). A failure is reported by the op queue.
+  // Unmounting with a record being typed saves it (closing the tab normally commits first, so this
+  // is a fallback). A failure is reported by the op queue.
   useEffect(
     () => () => {
       const s = ui.current
       const table = tableOf(wsRef.current)
-      if (!table || s.rec === 'blank') return
+      if (discarded.current || !table || s.rec === 'blank') return
       const texts: Record<string, string> = Object.fromEntries(Object.entries(s.dirty?.values ?? {}).map(([k, v]) => [k, v.text]))
       const f = table.fields[s.col]
       const rows = wsRef.current.data[table.name] ?? []
       if (s.editor && f && s.editor.text !== textOf(s, s.rec, f, rows)) texts[f.name] = s.editor.text
       if (!Object.keys(texts).length) return
       const rec = s.dirty?.rec ?? s.rec
+      const row = s.dirty?.row ?? s.editor?.row
       const name = table.name
       void runRef.current(async (ws) => {
         if (!ws.model.tables.some((t) => t.name === name)) return { ok: true, value: ws }
-        return (rec === 'new' ? await insertRecord(ws, name, texts) : await updateRecord(ws, name, rec, texts)) as OpResult
+        if (rec === 'new') return (await insertRecord(ws, name, texts)) as OpResult
+        const at = indexOfRow(ws.data[name] ?? [], { rec, row })
+        if (at < 0) return { ok: false, message: RECORD_GONE_MESSAGE }
+        return (await updateRecord(ws, name, at, texts)) as OpResult
       })
     },
     [],
@@ -632,7 +682,7 @@ export function Datasheet({ doc }: ViewProps) {
                             onChange={(text) => {
                               // Only the current cell's editor may change the text being typed.
                               const now = ui.current
-                              if (now.editor && editorPos(now.rec, now.col) === editorPos(r, c)) set({ editor: { text } })
+                              if (now.editor && editorPos(now.rec, now.col) === editorPos(r, c)) set({ editor: { ...now.editor, text } })
                             }}
                           />
                         ) : f.type === 'YesNo' && r !== 'blank' ? (
@@ -657,6 +707,12 @@ export function Datasheet({ doc }: ViewProps) {
       <div className="ds-navigator">{`Record: ${position} of ${count}`}</div>
     </div>
   )
+}
+
+/** Where the edited row is now: by reference (its stored index only for an edit without one). */
+function indexOfRow(rows: Row[], d: { rec: number | 'new'; row?: Row }): number {
+  if (d.row) return rows.indexOf(d.row)
+  return typeof d.rec === 'number' && rows[d.rec] ? d.rec : -1
 }
 
 const HANDLED = new Set(['Tab', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'F2', 'Delete', 'Escape', 'ContextMenu', 'F10'])

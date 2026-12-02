@@ -1,19 +1,25 @@
 // @vitest-environment jsdom
 // Datasheet view (Task 8): display, Access-style cell editing, validation, record save, sort, delete.
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../../src/App'
-import { useApp } from '../../src/app/store'
+import { useApp, type AppApi } from '../../src/app/store'
 import type { DatabaseModel, Dataset, Field } from '../../src/model/types'
-import { starterLibrary } from '../../src/starter/library'
+import { starterLibrary, starterLibraryNoRelationships } from '../../src/starter/library'
 import { registerView } from '../../src/ui/Shell'
 import { DUPLICATE_KEY_MESSAGE } from '../../src/workspace/design'
+import { deleteRecord } from '../../src/workspace/records'
+import type { OpResult } from '../../src/workspace/types'
 import { newWorkspace } from '../../src/workspace/workspace'
 
 // A probe in the Relationships slot shows the stored data, so tests can check what was saved.
+// It also keeps the app API so a test can change the workspace behind the datasheet's back.
+let appApi: AppApi
 function Probe() {
-  const { state } = useApp()
+  const api = useApp()
+  appApi = api
+  const { state } = api
   return <pre data-testid="probe">{JSON.stringify(state.ws.data)}</pre>
 }
 let restore: () => void = () => {}
@@ -360,5 +366,114 @@ describe('datasheet', () => {
     await user.click(screen.getByRole('button', { name: 'Close tblMembers' }))
     await screen.findByText(/"FirstName":"Zoe"/)
     await waitFor(() => expect(stored('tblMembers')).toHaveLength(11))
+  })
+
+  describe('C2: a record being typed is saved when the pupil leaves the datasheet', () => {
+    const REQUIRED = "You must enter a value in the 'Surname' field."
+    const CLOSE_ANYWAY = "This record can't be saved. Close anyway and lose your changes?"
+    const tab = (name: string) => screen.getByRole('tab', { name })
+
+    it('switching tab saves the record being typed', async () => {
+      const user = await open('tblMembers')
+      await user.click(cell(10, 'FirstName'))
+      await user.keyboard('Zoe')
+      await user.click(tab('Relationships'))
+      await waitFor(() => expect(stored('tblMembers')).toHaveLength(11))
+      expect(stored('tblMembers')[10]).toMatchObject({ FirstName: 'Zoe' })
+      expect(tab('Relationships')).toHaveAttribute('aria-selected', 'true')
+    })
+
+    it('a query opened from the navigation pane sees the record being typed', async () => {
+      const qry = {
+        name: 'qryMembers',
+        sources: ['tblMembers'],
+        joins: [],
+        columns: [{ field: 'tblMembers.*', table: 'tblMembers', show: true, criteria: [''] }],
+        totals: false,
+      }
+      const user = await open('tblMembers', { ...starterLibrary.model, queries: [qry] })
+      await user.click(cell(10, 'FirstName'))
+      await user.keyboard('Zoe')
+      const item = within(screen.getByRole('list', { name: 'Queries' })).getByText('qryMembers').closest('li') as HTMLElement
+      await user.dblClick(item)
+      const results = await screen.findByRole('grid', { name: 'qryMembers' })
+      expect(await within(results).findByText('Zoe')).toBeInTheDocument()
+    })
+
+    it('a record that breaks a rule blocks the tab switch', async () => {
+      const user = await open('tblMembers', withField('tblMembers', 'Surname', { required: true }))
+      await user.click(cell(10, 'FirstName'))
+      await user.keyboard('Zoe')
+      await user.click(tab('Relationships'))
+      expect(await dialog()).toHaveTextContent(REQUIRED)
+      await ok(user)
+      expect(tab('tblMembers')).toHaveAttribute('aria-selected', 'true')
+      expect(stored('tblMembers')).toHaveLength(10)
+      expect(cell(10, 'FirstName')).toHaveTextContent('Zoe')
+    })
+
+    it('Ctrl+S saves the record being typed', async () => {
+      const user = await open('tblMembers')
+      await user.click(cell(10, 'FirstName'))
+      await user.keyboard('Zoe{Control>}s{/Control}')
+      await waitFor(() => expect(stored('tblMembers')).toHaveLength(11))
+      expect(stored('tblMembers')[10]).toMatchObject({ FirstName: 'Zoe' })
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('closing with a record that breaks a rule asks; No keeps the tab, Yes closes and drops it', async () => {
+      const user = await open('tblMembers', withField('tblMembers', 'Surname', { required: true }))
+      await user.click(cell(10, 'FirstName'))
+      await user.keyboard('Zoe')
+      await user.click(screen.getByRole('button', { name: 'Close tblMembers' }))
+      expect(await dialog()).toHaveTextContent(REQUIRED)
+      await ok(user)
+      await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(CLOSE_ANYWAY))
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'No' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(tab('tblMembers')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Close tblMembers' }))
+      expect(await dialog()).toHaveTextContent(REQUIRED)
+      await ok(user)
+      await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(CLOSE_ANYWAY))
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes' }))
+      await waitFor(() => expect(screen.queryByRole('tab', { name: 'tblMembers' })).toBeNull())
+      await new Promise((r) => setTimeout(r, 50))
+      expect(screen.queryByRole('dialog')).toBeNull() // no message after the tab has gone
+      expect(stored('tblMembers')).toHaveLength(10)
+    })
+
+    it('when records go elsewhere (e.g. a cascade delete) the edit lands on its own record', async () => {
+      const { model, data } = starterLibraryNoRelationships
+      const user = await open('tblMembers', model, data)
+      await user.click(cell(2, 'Surname'))
+      await user.keyboard('Newname{Tab}')
+      await within(cell(2, 'Surname')).findByText('Newname')
+      await act(async () => {
+        await appApi.run((ws) => deleteRecord(ws, 'tblMembers', 0) as Promise<OpResult>)
+      })
+      await waitFor(() => expect(stored('tblMembers')).toHaveLength(9))
+      await user.keyboard('{ArrowDown}')
+      await waitFor(() => expect(stored('tblMembers').find((m) => m.MemberID === 3)).toMatchObject({ Surname: 'Newname' }))
+      expect(stored('tblMembers').filter((m) => m.Surname === 'Newname')).toHaveLength(1)
+    })
+
+    it('when the record itself has gone, the edit is refused and lands nowhere', async () => {
+      const { model, data } = starterLibraryNoRelationships
+      const user = await open('tblMembers', model, data)
+      const before = stored('tblMembers')
+      await user.click(cell(2, 'Surname'))
+      await user.keyboard('Newname{Tab}')
+      await within(cell(2, 'Surname')).findByText('Newname')
+      await act(async () => {
+        await appApi.run((ws) => deleteRecord(ws, 'tblMembers', 2) as Promise<OpResult>)
+      })
+      await waitFor(() => expect(stored('tblMembers')).toHaveLength(9))
+      await user.keyboard('{ArrowDown}')
+      expect(await dialog()).toHaveTextContent('The record was changed or deleted after you started editing it.')
+      await ok(user)
+      expect(stored('tblMembers')).toEqual(before.filter((_, i) => i !== 2))
+    })
   })
 })

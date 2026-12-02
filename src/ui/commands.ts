@@ -7,6 +7,7 @@ import {
   queryDoc,
   relationshipsDoc,
   tableDoc,
+  type Doc,
   type DocView,
   type ObjectKind,
 } from '../app/state'
@@ -32,16 +33,34 @@ export function deleteQuestion(kind: ObjectKind, name: string, dependentQueries:
   return `${q} The queries ${quoteList(dependentQueries)} use this table and will also be deleted.`
 }
 
+/** Drafted wording: closing a tab whose record breaks a rule (Access's own text names the product). */
+export const CLOSE_ANYWAY_QUESTION = "This record can't be saved. Close anyway and lose your changes?"
+
 export function useCommands() {
   const { state, getState, dispatch, run, confirm } = useApp()
   const host = useViewHost()
   const runner = useQueryRunner()
 
+  /**
+   * Every change of active document goes through here: the active document first commits what is
+   * being typed (a datasheet saves its record). Resolves false, staying put, when it can't (the
+   * message has already been shown).
+   */
+  const leaveActive = () => host.commitActive()
+
   /** Makes `id` the active document. Resolves false when it stays where it is. */
   const activate = async (id: string): Promise<boolean> => {
     if (getState().activeId === id) return true
+    if (!(await leaveActive())) return false
+    if (!getState().docs.some((d) => d.id === id)) return false
     dispatch({ type: 'activate', id })
     return true
+  }
+
+  /** Opens a new document in its own tab (after the active one has committed). */
+  const openNew = async (make: () => Doc) => {
+    if (!(await leaveActive())) return
+    dispatch({ type: 'openDoc', doc: make() })
   }
 
   /**
@@ -72,6 +91,7 @@ export function useCommands() {
       dispatch({ type: 'setView', id: existing.id, view: want })
       return
     }
+    if (!(await leaveActive())) return
     if (kind === 'table') {
       dispatch({ type: 'openDoc', doc: tableDoc(name, want === 'design' ? 'design' : 'datasheet') })
       return
@@ -89,16 +109,31 @@ export function useCommands() {
     dispatch({ type: 'openDoc', doc })
   }
 
-  const newTable = () => dispatch({ type: 'openDoc', doc: newTableDoc(state) })
-  const newQuery = () => dispatch({ type: 'openDoc', doc: newQueryDoc(state) })
-  const openRelationships = () => dispatch({ type: 'openDoc', doc: relationshipsDoc() })
+  const newTable = () => openNew(() => newTableDoc(getState()))
+  const newQuery = () => openNew(() => newQueryDoc(getState()))
+  const openRelationships = async () => {
+    const open = getState().docs.find((d) => d.kind === 'relationships')
+    if (open) await activate(open.id)
+    else await openNew(relationshipsDoc)
+  }
 
-  /** Closes a tab; a document with unsaved changes asks first (Yes saves through the view). */
+  /**
+   * Closes a tab. What is being typed is committed first; a record that can't be saved asks
+   * whether to close anyway. A document with unsaved changes asks first (Yes saves through the view).
+   */
   const closeDocument = async (id: string) => {
-    const doc = state.docs.find((d) => d.id === id)
+    if (!getState().docs.some((d) => d.id === id)) return
+    const handlers = host.handlersOf(id)
+    if (handlers.commit && !(await handlers.commit())) {
+      if (getState().activeId !== id) dispatch({ type: 'activate', id })
+      const anyway = await confirm({ title: APP_TITLE, message: CLOSE_ANYWAY_QUESTION, buttons: YES_NO, kind: 'warning' })
+      if (anyway !== 'yes') return
+      host.handlersOf(id).discard?.()
+    }
+    const doc = getState().docs.find((d) => d.id === id)
     if (!doc) return
     if (doc.kind !== 'relationships' && doc.draft) {
-      dispatch({ type: 'activate', id })
+      if (getState().activeId !== id) dispatch({ type: 'activate', id })
       const answer = await confirm({
         title: APP_TITLE,
         message: `Do you want to save changes to the design of ${doc.kind} '${doc.name}'?`,
@@ -153,5 +188,5 @@ export function useCommands() {
     for (const q of before) if (!remaining.has(q)) dispatch({ type: 'dropDocs', kind: 'query', name: q })
   }
 
-  return { openObject, newTable, newQuery, openRelationships, closeDocument, renameObject, deleteObject }
+  return { activate, openObject, newTable, newQuery, openRelationships, closeDocument, renameObject, deleteObject }
 }

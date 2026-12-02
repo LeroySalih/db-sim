@@ -5,6 +5,8 @@
 // cell being edited survives a tab switch). Only the ACTIVE document's ribbon groups and handlers
 // are live: the shell ignores whatever an inactive view publishes. A hidden view must not take
 // focus or react to global keys (Ctrl+S, Delete…): check `useIsActiveDoc(doc.id)` before doing so.
+// Before the active document changes (tab click or keys, opening or creating an object, closing a
+// tab) the shell awaits its `commit` handler, and stays when it resolves false.
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { DocView } from '../app/state'
 
@@ -36,6 +38,14 @@ export interface DocHandlers {
    * (e.g. Task 9's "save the table first" question answered No).
    */
   canSwitchView?: (view: DocView) => Promise<boolean> | boolean
+  /**
+   * Commits what is being typed before the pupil leaves the document (another tab, the navigation
+   * pane, closing it, Plan 3's Check/autosave): a datasheet saves its record, a design view flushes
+   * the cell being typed into its draft. Resolve false to stay (the message has been shown).
+   */
+  commit?: () => Promise<boolean> | boolean
+  /** Drops anything `commit` could not save (the pupil chose to close anyway). */
+  discard?: () => void
 }
 
 interface Entry {
@@ -57,6 +67,11 @@ interface ViewHostApi {
    * view of an open document, or closing a tab). Views and ribbon commands use `handlersFor`.
    */
   handlersOf: (docId: string) => DocHandlers
+  /**
+   * Commits the active document (its `commit` handler). Resolves false when it could not, and the
+   * pupil must stay on it. Every change of active document goes through this (see ./commands).
+   */
+  commitActive: () => Promise<boolean>
   /** Runs a published command of the active document by id, using the latest closure. */
   invoke: (docId: string, groupId: string, commandId: string) => void
   activeId: string | null
@@ -104,6 +119,10 @@ export function ViewHostProvider({ activeId, children }: { activeId: string | nu
   )
   const handlersFor = useCallback((docId: string) => live(docId)?.handlers ?? {}, [])
   const handlersOf = useCallback((docId: string) => entries.current.get(docId)?.handlers ?? {}, [])
+  const commitActive = useCallback(async () => {
+    const commit = live(active.current)?.handlers.commit
+    return commit ? await commit() : true
+  }, [])
   const invoke = useCallback((docId: string, groupId: string, commandId: string) => {
     const cmd = live(docId)
       ?.ribbon.find((g) => g.id === groupId)
@@ -112,8 +131,8 @@ export function ViewHostProvider({ activeId, children }: { activeId: string | nu
   }, [])
 
   const api = useMemo(
-    () => ({ publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, handlersOf, invoke, activeId, version }),
-    [publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, handlersOf, invoke, activeId, version],
+    () => ({ publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, handlersOf, commitActive, invoke, activeId, version }),
+    [publishRibbon, publishHandlers, unpublish, ribbonFor, handlersFor, handlersOf, commitActive, invoke, activeId, version],
   )
   return <ViewHostContext.Provider value={api}>{children}</ViewHostContext.Provider>
 }
