@@ -22,7 +22,7 @@ let commits: string[] = []
 let allowCommit = true
 
 function StubView({ doc }: ViewProps) {
-  const { run } = useApp()
+  const { run, dispatch } = useApp()
   const [text, setText] = useState('')
   const name = doc.kind === 'relationships' ? 'Relationships' : doc.name
   useRibbonGroups(doc.id, [
@@ -49,7 +49,18 @@ function StubView({ doc }: ViewProps) {
   })
   return (
     <div>
-      <input aria-label={`Stub input ${name}`} value={text} onChange={(e) => setText(e.target.value)} />
+      <input
+        aria-label={`Stub input ${name}`}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          // A new table's draft really changes, so closing it asks (an untouched one closes silently).
+          if (doc.kind === 'table' && doc.draft) {
+            const draft = { ...doc.draft, fields: [{ name: e.target.value, type: 'ShortText' as const }] }
+            dispatch({ type: 'setDraft', id: doc.id, draft })
+          }
+        }}
+      />
       <button type="button" onClick={() => void run(() => ({ ok: false, message: 'Stub failure.' }))}>
         Fail
       </button>
@@ -139,6 +150,7 @@ describe('view registry and hooks', () => {
     const user = setup()
     await user.click(screen.getByRole('tab', { name: 'Create' }))
     await user.click(screen.getByRole('button', { name: 'Table Design' }))
+    await user.type(screen.getByRole('textbox', { name: 'Stub input Table1' }), 'A')
     await user.click(screen.getByRole('button', { name: 'Close Table1' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes' }))
     await waitFor(() => {
@@ -152,6 +164,7 @@ describe('view registry and hooks', () => {
     const user = setup()
     await user.click(screen.getByRole('tab', { name: 'Create' }))
     await user.click(screen.getByRole('button', { name: 'Table Design' }))
+    await user.type(screen.getByRole('textbox', { name: 'Stub input Table1' }), 'A')
     await user.click(screen.getByRole('button', { name: 'Close Table1' }))
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Yes' }))
     await waitFor(() => expect(saves).toEqual(['Table1']))
@@ -162,6 +175,7 @@ describe('view registry and hooks', () => {
     const user = setup()
     await user.click(screen.getByRole('tab', { name: 'Create' }))
     await user.click(screen.getByRole('button', { name: 'Table Design' }))
+    await user.type(screen.getByRole('textbox', { name: 'Stub input Table1' }), 'A')
     await user.dblClick(navItem('tblBooks'))
     await user.click(screen.getByRole('button', { name: 'Close Table1' }))
     expect(screen.getByRole('tab', { name: 'Table1' })).toHaveAttribute('aria-selected', 'true')

@@ -108,16 +108,18 @@ export function QueryDesign({ doc }: ViewProps) {
   const name = doc.kind === 'query' ? doc.name : ''
   const docDraft = doc.kind === 'query' ? doc.draft : undefined
   const model = state.ws.model
-  const saved = savedQuery(model, name)
+  // A new query's name is only a placeholder: a saved query of that name is another query.
+  const isNewDoc = doc.kind === 'query' && doc.isNew === true
+  const saved = isNewDoc ? undefined : savedQuery(model, name)
 
   // `q` is what renders; `qRef` is the same query for code that runs after an await.
   const [q, setQ] = useState<QueryDef>(() => docDraft ?? saved ?? emptyQuery(name))
   const qRef = useRef(q)
   const dirty = useRef(docDraft !== undefined)
   const saving = useRef(false)
-  const latest = useRef({ ws: state.ws, name })
+  const latest = useRef({ ws: state.ws, name, isNewDoc })
   useLayoutEffect(() => {
-    latest.current = { ws: state.ws, name }
+    latest.current = { ws: state.ws, name, isNewDoc }
   })
 
   const [editing, setEditingState] = useState<Editing | null>(null)
@@ -291,7 +293,7 @@ export function QueryDesign({ doc }: ViewProps) {
     try {
       if (!flushPending()) return false
       const current = latest.current.name
-      const isNew = !savedQuery(latest.current.ws.model, current)
+      const isNew = latest.current.isNewDoc || !savedQuery(latest.current.ws.model, current)
       if (!dirty.current && !isNew) return true
       if (isNew) {
         const chosen = await askName()
@@ -473,6 +475,8 @@ export function QueryDesign({ doc }: ViewProps) {
 
   const onRootKeyDown = (e: KeyboardEvent) => {
     if (!isActive) return
+    // Keys inside the view's own dialogs (Show Table, Join Properties, Save As) are theirs.
+    if ((e.target as Element).closest('[role="dialog"]')) return
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault()
       void save()

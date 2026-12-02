@@ -59,11 +59,12 @@ export function renameTable(ws: Workspace, oldName: string, newName: string): Op
   const msg = checkObjectName(ws, newName, oldName)
   if (msg) return { ok: false, message: msg }
   const re = (n: string) => (n === oldName ? newName : n)
+  const reStar = (field: string) => (field === `${oldName}.*` ? `${newName}.*` : field) // the grid shows the name
   const queries: QueryDef[] = ws.model.queries.map((q) => ({
     ...q,
     sources: q.sources.map(re),
     joins: q.joins.map((j) => ({ ...j, leftTable: re(j.leftTable), rightTable: re(j.rightTable) })),
-    columns: q.columns.map((c) => (c.table === undefined ? c : { ...c, table: re(c.table) })),
+    columns: q.columns.map((c) => (c.table === undefined ? c : { ...c, table: re(c.table), field: reStar(c.field) })),
   }))
   const data: Dataset = {}
   for (const [k, v] of Object.entries(ws.data)) data[re(k)] = v
@@ -132,12 +133,13 @@ export function renameQuery(ws: Workspace, oldName: string, newName: string): Op
   const msg = checkObjectName(ws, newName, oldName)
   if (msg) return { ok: false, message: msg }
   const re = (n: string) => (n === oldName ? newName : n)
+  const reStar = (field: string) => (field === `${oldName}.*` ? `${newName}.*` : field) // the grid shows the name
   const queries: QueryDef[] = ws.model.queries.map((q) => ({
     ...q,
     name: re(q.name),
     sources: q.sources.map(re),
     joins: q.joins.map((j) => ({ ...j, leftTable: re(j.leftTable), rightTable: re(j.rightTable) })),
-    columns: q.columns.map((c) => (c.table === undefined ? c : { ...c, table: re(c.table) })),
+    columns: q.columns.map((c) => (c.table === undefined ? c : { ...c, table: re(c.table), field: reStar(c.field) })),
   }))
   return { ok: true, value: { ...ws, model: { ...ws.model, queries } } }
 }

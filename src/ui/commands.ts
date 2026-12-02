@@ -2,6 +2,7 @@
 import { useApp, APP_TITLE, errorDialog } from '../app/store'
 import {
   findOpenDoc,
+  hasUnsavedDesign,
   newQueryDoc,
   newTableDoc,
   queryDoc,
@@ -154,7 +155,7 @@ export function useCommands() {
     }
     const doc = getState().docs.find((d) => d.id === id)
     if (!doc) return
-    if (doc.kind !== 'relationships' && doc.draft) {
+    if (doc.kind !== 'relationships' && hasUnsavedDesign(doc)) {
       if (getState().activeId !== id) dispatch({ type: 'activate', id })
       const answer = await confirm({
         title: APP_TITLE,

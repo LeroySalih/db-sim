@@ -165,7 +165,8 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
   const name = doc.kind === 'relationships' ? '' : doc.name
   const draft = doc.kind === 'table' ? doc.draft : undefined
   const draftRenames = doc.kind === 'table' ? doc.renames : undefined
-  const savedTable = state.ws.model.tables.find((t) => t.name === name)
+  // A new table's name is only a placeholder: a saved table of that name is another table.
+  const savedTable = doc.kind === 'table' && doc.isNew ? undefined : state.ws.model.tables.find((t) => t.name === name)
 
   // `ui` is what renders; `uiRef` is the same state for code that runs after an await.
   const [ui, setUi] = useState<Ui>(() => ({
@@ -500,6 +501,8 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
 
   const onRootKeyDown = (e: KeyboardEvent) => {
     if (!isActive) return
+    // Keys inside the view's own dialog (Save As) are its own.
+    if ((e.target as Element).closest('[role="dialog"]')) return
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault()
       void save()

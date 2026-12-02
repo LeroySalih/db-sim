@@ -126,7 +126,7 @@ function ShellLayout({ sidebar }: ShellProps) {
   const saveActive = useRef<(() => void) | null>(null)
   useLayoutEffect(() => {
     saveActive.current = () => {
-      if (active && active.kind !== 'relationships' && !app.state.dialog) void host.handlersFor(active.id).onSave?.()
+      if (active && active.kind !== 'relationships' && !app.state.dialog && !app.state.menu) void host.handlersFor(active.id).onSave?.()
     }
   })
   useEffect(() => {
@@ -134,7 +134,8 @@ function ShellLayout({ sidebar }: ShellProps) {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return
       if (e.defaultPrevented) return
       e.preventDefault()
-      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return
+      // Not while a dialog or menu has the keys (its own Ctrl+S, if any, is its business).
+      if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="menu"]')) return
       saveActive.current?.()
     }
     document.addEventListener('keydown', onKey)

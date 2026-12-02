@@ -116,20 +116,50 @@ describe('shell', () => {
     expect(screen.getAllByRole('tab', { name: /^tbl/ })).toHaveLength(2)
   })
 
-  it('closing a new unsaved table asks the exact question; Cancel keeps it, No closes it', async () => {
+  it('closing an untouched new table closes it without asking (M4)', async () => {
     const user = setup()
     await user.click(screen.getByRole('tab', { name: 'Create' }))
     await user.click(screen.getByRole('button', { name: 'Table Design' }))
     await user.click(screen.getByRole('button', { name: 'Close Table1' }))
-    let dialog = screen.getByRole('dialog')
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Table1' })).toBeNull())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: 'Query Design' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Show Table' })).getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByRole('button', { name: 'Close Query1' }))
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Query1' })).toBeNull())
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('closing a changed new table asks the exact question; Cancel keeps it, No closes it', async () => {
+    const user = setup()
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: 'Table Design' }))
+    await user.type(screen.getAllByRole('textbox', { name: 'Field Name' })[0], 'Title')
+    await user.tab()
+    await user.click(screen.getByRole('button', { name: 'Close Table1' }))
+    let dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveTextContent("Do you want to save changes to the design of table 'Table1'?")
     expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Yes', 'No', 'Cancel'])
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(screen.getByRole('tab', { name: 'Table1' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Close Table1' }))
-    dialog = screen.getByRole('dialog')
+    dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: 'No' }))
     await waitFor(() => expect(screen.queryByRole('tab', { name: 'Table1' })).toBeNull())
+  })
+
+  it('Ctrl+S does nothing while a menu is open (M3)', async () => {
+    const user = setup()
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: 'Table Design' }))
+    await user.type(screen.getAllByRole('textbox', { name: 'Field Name' })[0], 'Title')
+    await user.tab()
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblBooks') })
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    await user.keyboard('{Control>}s{/Control}')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('rename to an existing name shows the duplicate message and keeps the old name', async () => {

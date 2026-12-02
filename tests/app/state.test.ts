@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createOpQueue, initialState, newTableDoc, reducer, relationshipsDoc, tableDoc, type AppState } from '../../src/app/state'
+import { createOpQueue, hasUnsavedDesign, initialState, newQueryDoc, newTableDoc, reducer, relationshipsDoc, tableDoc, type AppState } from '../../src/app/state'
 import { newWorkspace } from '../../src/workspace/workspace'
 import { starterLibrary } from '../../src/starter/library'
 import type { OpResult, Workspace } from '../../src/workspace/types'
@@ -134,3 +134,44 @@ describe('op queue', () => {
     expect(ok.ok).toBe(true)
   })
 })
+
+describe('new, unsaved documents (M4, M5)', () => {
+  it('a saved object sharing a new draft’s placeholder name gets its own tab, and rename/drop leave the draft alone', () => {
+    let s = initialState(ws0())
+    const draft = newTableDoc(s) // Table1, not saved
+    s = reducer(s, { type: 'openDoc', doc: draft })
+    // Another table is saved as "Table1" (the draft's placeholder name is not taken in the model).
+    s = reducer(s, { type: 'setWorkspace', ws: { ...s.ws, model: { ...s.ws.model, tables: [...s.ws.model.tables, { name: 'Table1', fields: [], primaryKey: [] }] } } })
+    s = reducer(s, { type: 'openDoc', doc: tableDoc('Table1', 'datasheet') })
+    expect(s.docs).toHaveLength(2)
+    expect(s.activeId).toBe(s.docs[1].id)
+    s = reducer(s, { type: 'renameDoc', kind: 'table', oldName: 'Table1', newName: 'tblNew' })
+    expect(s.docs.map((d) => (d.kind === 'relationships' ? '' : d.name))).toEqual(['Table1', 'tblNew'])
+    s = reducer(s, { type: 'dropDocs', kind: 'table', name: 'tblNew' })
+    expect(s.docs.map((d) => d.id)).toEqual([draft.id])
+  })
+
+  it('a new document saved for the first time is an ordinary document', () => {
+    let s = initialState(ws0())
+    const draft = newTableDoc(s)
+    s = reducer(s, { type: 'openDoc', doc: draft })
+    s = reducer(s, { type: 'setDraft', id: draft.id, draft: undefined, name: 'tblSaved' })
+    expect(s.docs[0]).not.toHaveProperty('isNew')
+    s = reducer(s, { type: 'openDoc', doc: tableDoc('tblSaved', 'datasheet') })
+    expect(s.docs).toHaveLength(1)
+  })
+
+  it('an untouched new table or query has no unsaved design; any real change does', () => {
+    const s = initialState(ws0())
+    const t = newTableDoc(s)
+    const q = newQueryDoc(s)
+    expect(hasUnsavedDesign(t)).toBe(false)
+    expect(hasUnsavedDesign(q)).toBe(false)
+    if (t.kind !== 'table' || q.kind !== 'query') throw new Error('kinds')
+    expect(hasUnsavedDesign({ ...t, draft: { ...t.draft!, fields: [{ name: 'A', type: 'ShortText' }] } })).toBe(true)
+    expect(hasUnsavedDesign({ ...q, draft: { ...q.draft!, sources: ['tblBooks'] } })).toBe(true)
+    expect(hasUnsavedDesign(tableDoc('tblBooks', 'design'))).toBe(false)
+    expect(hasUnsavedDesign({ ...tableDoc('tblBooks', 'design'), draft: { name: 'tblBooks', fields: [], primaryKey: [] } } as never)).toBe(true)
+  })
+})
+

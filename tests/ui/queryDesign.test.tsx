@@ -460,4 +460,18 @@ describe('query design', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(screen.queryByRole('dialog', { name: 'Save As', hidden: true })).toBeNull()
   })
+
+  it('Ctrl+S inside Show Table does not start a save (M3)', async () => {
+    const user = setup()
+    await newQuery(user)
+    await addSources(user, 'Tables', 'tblBooks')
+    await user.click(ribbonButton('Show Table'))
+    const dlg = await showTable()
+    await user.click(within(dlg).getByRole('tab', { name: 'Tables' }))
+    await user.keyboard('{Control>}s{/Control}')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(screen.queryByRole('dialog', { name: 'Save As' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Show Table' })).toBeInTheDocument()
+  })
 })
+

@@ -25,7 +25,7 @@ export function useQueryDraftSave(doc: Doc): { save: () => Promise<boolean>; dia
     if (!d.draft) return true
     saving.current = true
     try {
-      const isNew = !latest.current.ws.model.queries.some((x) => same(x.name, d.name))
+      const isNew = d.isNew === true || !latest.current.ws.model.queries.some((x) => same(x.name, d.name))
       if (!isNew) {
         const r = await run((ws) => saveQuery(ws, { ...d.draft!, name: d.name }, d.name))
         if (!r.ok) return false

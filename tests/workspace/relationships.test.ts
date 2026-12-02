@@ -146,3 +146,15 @@ describe('moveTableBox', () => {
     expect(ws.layout.relationships['tblBooks']).toBeUndefined()
   })
 })
+
+describe('relationship ids (M1)', () => {
+  it('a new relationship never reuses an existing id (e.g. one kept through a table rename)', async () => {
+    const ws = bare()
+    const stale: Relationship = { ...booksLoans, id: 'tblBooks.BookID-tblLoans.BookID', oneTable: 'tblMembers', oneField: 'MemberID', manyField: 'MemberID' }
+    const withStale = { ...ws, model: { ...ws.model, relationships: [stale] } }
+    const r = mustOk(await addRelationship(withStale, booksLoans)).value
+    const ids = r.ws.model.relationships.map((x) => x.id)
+    expect(new Set(ids).size).toBe(2)
+  })
+})
+

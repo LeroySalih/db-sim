@@ -62,9 +62,13 @@ export async function addRelationship(
 ): Promise<OpResult<{ ws: Workspace; kind: Kind }>> {
   if (ws.model.relationships.some((r) => samePair(r, rel)))
     return { ok: false, message: 'A relationship between these fields already exists.' }
+  // Ids are built from names, which renames change, so a new id must not repeat an existing one.
+  const base = `${rel.oneTable}.${rel.oneField}-${rel.manyTable}.${rel.manyField}`
+  let id = base
+  for (let n = 2; ws.model.relationships.some((r) => r.id === id); n++) id = `${base}-${n}`
   const full: Relationship = {
     ...rel,
-    id: `${rel.oneTable}.${rel.oneField}-${rel.manyTable}.${rel.manyField}`,
+    id,
     cascadeUpdate: rel.enforceIntegrity && rel.cascadeUpdate,
     cascadeDelete: rel.enforceIntegrity && rel.cascadeDelete,
   }

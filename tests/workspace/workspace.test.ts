@@ -272,3 +272,23 @@ describe('deleteQuery', () => {
     expect(deleteQuery(ws, 'nope')).toEqual({ ok: false, message: "The query 'nope' does not exist." })
   })
 })
+
+describe('star columns follow a rename (M2)', () => {
+  it('renameTable rewrites Old.* to New.*', () => {
+    const ws = newWorkspace(noRels(), visibleData)
+    const q = query({ columns: [{ field: 'tblBooks.*', table: 'tblBooks', show: true, criteria: [''] }] })
+    const r = renameTable({ ...ws, model: { ...ws.model, queries: [q] } }, 'tblBooks', 'tblTitles')
+    if (!r.ok) throw new Error(r.message)
+    expect(r.value.model.queries[0].columns[0]).toMatchObject({ field: 'tblTitles.*', table: 'tblTitles' })
+  })
+
+  it('renameQuery rewrites Old.* in the queries that use it', () => {
+    const ws = newWorkspace(noRels(), visibleData)
+    const base = query({ name: 'qryBase' })
+    const top = query({ name: 'qryTop', sources: ['qryBase'], columns: [{ field: 'qryBase.*', table: 'qryBase', show: true, criteria: [''] }] })
+    const r = renameQuery({ ...ws, model: { ...ws.model, queries: [base, top] } }, 'qryBase', 'qryTitles')
+    if (!r.ok) throw new Error(r.message)
+    expect(r.value.model.queries[1].columns[0]).toMatchObject({ field: 'qryTitles.*', table: 'qryTitles' })
+  })
+})
+

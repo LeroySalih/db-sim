@@ -14,8 +14,18 @@ export type Doc =
       draft?: Table
       /** With a draft of a saved table: old field name → new name, so renames survive a remount. */
       renames?: Record<string, string>
+      /** A new table not saved yet (its name is only a placeholder). Cleared by its first save. */
+      isNew?: true
     }
-  | { id: string; kind: 'query'; name: string; view: DocView; draft?: QueryDef }
+  | {
+      id: string
+      kind: 'query'
+      name: string
+      view: DocView
+      draft?: QueryDef
+      /** A new query not saved yet (its name is only a placeholder). Cleared by its first save. */
+      isNew?: true
+    }
   | { id: string; kind: 'relationships' }
 
 export type ObjectKind = 'table' | 'query'
@@ -82,13 +92,16 @@ export const relationshipsDoc = (): Doc => ({ id: 'relationships', kind: 'relati
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-/** The open document for a saved object (or the Relationships window), if any. */
+/**
+ * The open document for a saved object (or the Relationships window), if any. A new document not
+ * saved yet is never it, even when a saved object has the same name as its placeholder.
+ */
 export function findOpenDoc(state: AppState, kind: ObjectKind, name: string): Exclude<Doc, { kind: 'relationships' }> | undefined {
   return findDoc(state.docs, kind, name) as Exclude<Doc, { kind: 'relationships' }> | undefined
 }
 
 function findDoc(docs: Doc[], kind: Doc['kind'], name?: string): Doc | undefined {
-  return docs.find((d) => d.kind === kind && (d.kind === 'relationships' || (name !== undefined && sameName(d.name, name))))
+  return docs.find((d) => d.kind === kind && (d.kind === 'relationships' || (!d.isNew && name !== undefined && sameName(d.name, name))))
 }
 
 export const docLabel = (doc: Doc) => (doc.kind === 'relationships' ? 'Relationships' : doc.name)
@@ -106,7 +119,7 @@ function nextNewName(state: AppState, base: 'Table' | 'Query'): string {
 
 export function newTableDoc(state: AppState): Doc {
   const name = nextNewName(state, 'Table')
-  return { id: nextId('table'), kind: 'table', name, view: 'design', draft: { name, fields: [], primaryKey: [] } }
+  return { id: nextId('table'), kind: 'table', name, view: 'design', draft: { name, fields: [], primaryKey: [] }, isNew: true }
 }
 
 export function newQueryDoc(state: AppState): Doc {
@@ -117,7 +130,20 @@ export function newQueryDoc(state: AppState): Doc {
     name,
     view: 'design',
     draft: { name, sources: [], joins: [], columns: [], totals: false },
+    isNew: true,
   }
+}
+
+/**
+ * Whether closing `doc` should ask to save its design: it has a draft, unless it is a new document
+ * whose draft is still the empty one it opened with (Access closes that without asking).
+ */
+export function hasUnsavedDesign(doc: Doc): boolean {
+  if (doc.kind === 'relationships' || doc.draft === undefined) return false
+  if (!doc.isNew) return true
+  if (doc.kind === 'table') return doc.draft.fields.length > 0 || doc.draft.primaryKey.length > 0
+  const q = doc.draft
+  return q.sources.length > 0 || q.joins.length > 0 || q.columns.length > 0 || q.totals
 }
 
 export function initialState(ws: Workspace): AppState {
@@ -182,6 +208,7 @@ export function reducer(state: AppState, action: Action): AppState {
         docs: state.docs.map((d): Doc => {
           if (d.id !== action.id || d.kind === 'relationships') return d
           const next = { ...d, draft: action.draft, ...(action.name !== undefined ? { name: action.name } : {}) } as Doc
+          if (action.name !== undefined && next.kind !== 'relationships') delete next.isNew // first save
           if (next.kind === 'table') {
             if (action.draft !== undefined && action.renames && Object.keys(action.renames).length > 0) next.renames = action.renames
             else delete next.renames
