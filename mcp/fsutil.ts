@@ -1,6 +1,8 @@
 // Node-only helpers for the file-backed content store: stable JSON, atomic writes, temp-file cleanup,
 // per-key locks, path containment, image sniffing and safe asset names. Never imported by the app.
 import * as fsp from 'node:fs/promises'
+import { readFileSync, unlinkSync } from 'node:fs'
+import * as os from 'node:os'
 import * as path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type { Exercise, Lesson, SuccessCriterion, Unit } from '../src/content/types'
@@ -176,6 +178,131 @@ export class KeyedLock {
       head.grant()
     }
     if (!st.writer && st.readers === 0 && st.queue.length === 0) this.states.delete(key)
+  }
+}
+
+// ----- the cross-process lock -----
+
+/** The lock file every authoring server on one repository takes around each write (git-ignored). */
+export const LOCK_FILE = '.authoring.lock'
+
+export const FILE_LOCK_DEFAULTS = {
+  /** How long a write waits for another server's lock before giving up. */
+  timeoutMs: 5_000,
+  /** A lock older than this is a leftover (a write holds it for milliseconds). */
+  staleMs: 60_000,
+} as const
+
+/** Thrown when another process holds the lock for longer than `timeoutMs`. */
+export class LockBusy extends Error {
+  constructor() { super('lock busy') }
+}
+
+const codeOf = (e: unknown) => (e && typeof e === 'object' && 'code' in e && typeof e.code === 'string' ? e.code : '')
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+/** Lock files held by this process (path -> token), removed on exit if a write is cut short. */
+const heldLocks = new Map<string, string>()
+let exitHookInstalled = false
+function installExitHook(): void {
+  if (exitHookInstalled) return
+  exitHookInstalled = true
+  process.once('exit', () => {
+    for (const [file, token] of heldLocks) {
+      try { if (readFileSync(file, 'utf8').includes(token)) unlinkSync(file) } catch { /* gone already */ }
+    }
+  })
+}
+
+/** True when the process `pid` on this machine is gone (only ESRCH counts: EPERM means it exists). */
+function pidIsGone(pid: number): boolean {
+  try { process.kill(pid, 0); return false } catch (e) { return codeOf(e) === 'ESRCH' }
+}
+
+/**
+ * One writer at a time across processes: Claude Desktop and Claude Code may each run a server on the
+ * same repository. Calls in this process queue in order; each then creates `file` exclusively
+ * (open 'wx') holding {pid, host, time, token}, retrying with a short backoff for up to `timeoutMs`
+ * (then LockBusy). A lock whose process is gone (same host, ESRCH) or older than `staleMs` is moved
+ * aside and removed. The lock is always removed in `finally`, and on process exit if still held.
+ */
+export class FileLock {
+  private tail: Promise<unknown> = Promise.resolve()
+  private readonly timeoutMs: number
+  private readonly staleMs: number
+  private readonly fileOf: () => Promise<string>
+
+  constructor(fileOf: () => Promise<string>, opts: { timeoutMs?: number; staleMs?: number } = {}) {
+    this.fileOf = fileOf
+    this.timeoutMs = opts.timeoutMs ?? FILE_LOCK_DEFAULTS.timeoutMs
+    this.staleMs = opts.staleMs ?? FILE_LOCK_DEFAULTS.staleMs
+  }
+
+  run<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(() => this.locked(fn))
+    this.tail = next.catch(() => {})
+    return next
+  }
+
+  private async locked<T>(fn: () => Promise<T>): Promise<T> {
+    const file = await this.fileOf()
+    const token = await this.acquire(file)
+    try {
+      return await fn()
+    } finally {
+      await this.release(file, token)
+    }
+  }
+
+  private async acquire(file: string): Promise<string> {
+    const token = randomBytes(12).toString('hex')
+    const body = JSON.stringify({ pid: process.pid, host: os.hostname(), time: new Date().toISOString(), token }) + '\n'
+    const deadline = Date.now() + this.timeoutMs
+    installExitHook()
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const fh = await fsp.open(file, 'wx', 0o644)
+        heldLocks.set(file, token)
+        try { await fh.writeFile(body) } finally { await fh.close() }
+        return token
+      } catch (e) {
+        if (heldLocks.get(file) === token) { heldLocks.delete(file); await fsp.rm(file, { force: true }).catch(() => {}) }
+        if (codeOf(e) !== 'EEXIST') throw e
+      }
+      if (await this.removeIfStale(file)) continue
+      if (Date.now() >= deadline) throw new LockBusy()
+      await sleep(Math.min(2 * 2 ** attempt, 50) + Math.random() * 10)
+    }
+  }
+
+  /** Removes a leftover lock; true when the lock is gone (so retry at once). */
+  private async removeIfStale(file: string): Promise<boolean> {
+    let st
+    try { st = await fsp.lstat(file) } catch (e) { if (codeOf(e) === 'ENOENT') return true; throw e }
+    let raw = ''
+    if (st.isFile()) raw = await fsp.readFile(file, 'utf8').catch(() => '')
+    let stale = Date.now() - st.mtimeMs > this.staleMs
+    if (!stale) {
+      try {
+        const info = JSON.parse(raw) as { pid?: unknown; host?: unknown }
+        if (info.host === os.hostname() && typeof info.pid === 'number' && Number.isInteger(info.pid) && info.pid > 0) stale = pidIsGone(info.pid)
+      } catch { /* being written, or not ours: only its age counts */ }
+    }
+    if (!stale) return false
+    // Move it aside (atomic), then make sure it was the lock judged stale before removing it.
+    const aside = `${file}.stale-${randomBytes(6).toString('hex')}`
+    try { await fsp.rename(file, aside) } catch { return true }
+    const moved = st.isFile() ? await fsp.readFile(aside, 'utf8').catch(() => '') : raw
+    if (moved !== raw) await fsp.link(aside, file).catch(() => {}) // a new lock was moved by mistake: put it back
+    await fsp.rm(aside, { force: true }).catch(() => {})
+    return true
+  }
+
+  private async release(file: string, token: string): Promise<void> {
+    heldLocks.delete(file)
+    try {
+      if ((await fsp.readFile(file, 'utf8')).includes(token)) await fsp.unlink(file)
+    } catch { /* already gone */ }
   }
 }
 

@@ -20,6 +20,10 @@ const UMSG = {
   orderDuplicate: (field: string, ids: string[]) => `${field} lists ${ids.map(i => `"${i}"`).join(', ')} more than once: list every id exactly once.`,
   wouldDelete: (title: string, count: number) =>
     `Nothing was deleted. Deleting unit "${title}" would also delete its ${count} lesson${count === 1 ? '' : 's'} (listed in "wouldDelete"). To delete them, call delete_unit again with confirm: true.`,
+  otherFiles: (id: string, count: number) =>
+    `It would also delete ${count} other file${count === 1 ? '' : 's'} or folder${count === 1 ? '' : 's'} in the unit's folder (listed in "wouldDelete.otherFiles"): move anything you want to keep out of content/units/${id} first.`,
+  retired: (count: number) => count === 0 ? 'The unit id is retired: a new unit never gets it (the deleted ids are listed in content/.deleted-ids.json; commit that file too).'
+    : `Pupils who worked on ${count === 1 ? 'this lesson' : 'these lessons'} keep their saved progress in their browsers, but it is hidden now. The unit and lesson ids are retired: a new unit or lesson never gets them (the deleted ids are listed in content/.deleted-ids.json; commit that file too).`,
   noPublishedLessons: 'This unit has no published lessons yet, so pupils will see nothing in it until you publish one (publish_lesson).',
   alreadyPublished: 'The unit was already published; nothing changed.',
   alreadyDraft: 'The unit was already a draft; nothing changed.',
@@ -130,7 +134,8 @@ export const unitTools: ToolDef[] = [
         const onDisk = (await ctx.store.idsOnDisk()).units
         const base = slugify(title, new Set())
         if (onDisk.includes(base) && !units.some(u => u.id === base)) throw new Refusal([{ path: 'title', message: MSG.unreadable(`content/units/${base}`) }])
-        const id = slugify(title, new Set([...units.map(u => u.id), ...onDisk]))
+        // Never the id of a deleted unit; the store checks again under its lock.
+        const id = slugify(title, new Set([...units.map(u => u.id), ...onDisk, ...(await ctx.store.retiredIds()).units]))
         const order = units.reduce((m, u) => Math.max(m, u.order), 0) + 1
         const unit: Unit = { id, title, ...(args.summary !== undefined ? { summary: args.summary as string } : {}), order, status: 'draft', revision: 0 }
         const saved = await ctx.store.putUnit(unit, { expectedRevision: 0 })
@@ -202,7 +207,7 @@ export const unitTools: ToolDef[] = [
   {
     name: 'delete_unit',
     title: 'Delete a unit',
-    description: 'Deletes a unit AND all its lessons. Without confirm: true it deletes nothing and returns what would be deleted (the lesson titles and count): show that to the teacher before confirming. Pictures are kept.',
+    description: 'Deletes a unit AND all its lessons (and anything else in its folder). Without confirm: true it deletes nothing and returns what would be deleted (the lesson titles and count, unreadable files and any other files in the folder): show that to the teacher before confirming. Pictures are kept. Deleted unit and lesson ids are never reused.',
     input: {
       unitId: unitIdArg,
       confirm: z.boolean().optional().describe('true to really delete. Leave it out first to see what would be deleted.'),
@@ -210,10 +215,13 @@ export const unitTools: ToolDef[] = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     async run(args, ctx) {
       const { unit, lessons } = await loadUnit(ctx, args.unitId)
+      // Lesson files that exist but cannot be read are deleted too, so they are listed and counted; so is
+      // everything else in the unit's folder (stray files, subfolders), which is never removed unlisted.
+      const readable = new Set(lessons.map(l => `${unit.id}/lessons/${l.id}.json`))
+      const unreadable = (await unreadableFiles(ctx, unit.id)).filter(u => !readable.has(u.file))
+      const known = new Set(['unit.json', 'lessons/', ...[...readable, ...unreadable.map(u => u.file)].map(f => f.slice(unit.id.length + 1))])
+      const otherFiles = ((await ctx.store.unitFiles(unit.id)) ?? []).filter(f => !known.has(f))
       if (args.confirm !== true) {
-        // Lesson files that exist but cannot be read are deleted too, so they are listed and counted.
-        const readable = new Set(lessons.map(l => `${unit.id}/lessons/${l.id}.json`))
-        const unreadable = (await unreadableFiles(ctx, unit.id)).filter(u => !readable.has(u.file))
         const unreadableLessons = unreadable.filter(u => /^[^/]+\/lessons\/[a-z0-9][a-z0-9-]{0,63}\.json$/.test(u.file))
         const count = lessons.length + unreadableLessons.length
         return done({
@@ -222,14 +230,19 @@ export const unitTools: ToolDef[] = [
             unit: { id: unit.id, title: unit.title, status: unit.status },
             lessons: lessons.map(l => ({ id: l.id, title: l.title, status: l.status })),
             unreadable: unreadable.map(u => ({ file: u.file.slice(unit.id.length + 1), reason: u.reason })),
+            otherFiles,
             lessonCount: count,
           },
-          message: UMSG.wouldDelete(unit.title, count),
+          message: UMSG.wouldDelete(unit.title, count) + (otherFiles.length ? ' ' + UMSG.otherFiles(unit.id, otherFiles.length) : ''),
         })
       }
       const r = await ctx.store.deleteUnit(unit.id)
       if (!r.ok) throw new Refusal(storeErrors(r.errors, 'unitId', 'get_unit'))
-      return done({ deleted: true, unitId: unit.id, title: unit.title, deletedLessons: r.value.deletedLessons })
+      return done({
+        deleted: true, unitId: unit.id, title: unit.title, deletedLessons: r.value.deletedLessons,
+        ...(otherFiles.length ? { deletedOtherFiles: otherFiles } : {}),
+        notes: [UMSG.retired(r.value.deletedLessons.length)],
+      })
     },
   },
   {

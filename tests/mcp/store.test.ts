@@ -524,7 +524,7 @@ describe('assets', { timeout: 60_000 }, () => {
   it('refuses a new picture beyond 200, but identical bytes still resolve', async () => {
     await Promise.all(Array.from({ length: 200 }, (_, i) => store.putAsset(PNG(String(i)), `p${i}.png`, 'image/png')))
     expect(await store.listAssets()).toHaveLength(200)
-    expect(errs(await store.putAsset(PNG('new'), 'n.png', 'image/png'))).toEqual([{ path: 'bytes', message: 'There are already 200 pictures, the most allowed. Remove pictures that are no longer used first.' }])
+    expect(errs(await store.putAsset(PNG('new'), 'n.png', 'image/png'))).toEqual([{ path: 'bytes', message: 'There are already 200 pictures, the most allowed. Delete unused files from public/lesson-assets in your repository first (pictures no lesson uses), then try again.' }])
     ok(await store.putAsset(PNG('7'), 'again.png', 'image/png'))
     expect(await store.listAssets()).toHaveLength(200)
   })

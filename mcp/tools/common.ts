@@ -81,6 +81,7 @@ export const MSG = {
     `This lesson is published, so its exercise can only be changed to one that still passes validation, and this change gives ${count} problem${count === 1 ? '' : 's'} (listed in "report"). Nothing was saved. Fix the problems, or call unpublish_lesson first.`,
   emptyBody: 'Add the lesson text first.',
   publishedEmpty: 'A published lesson needs text: write the lesson text, or call unpublish_lesson first.',
+  publishedPicture: (problem: string) => `${problem} This lesson is published, so its pictures must exist: nothing was saved. Fix the picture (use the html that add_image returned), or call unpublish_lesson first.`,
   duplicateUnitTitle: (title: string, id: string) => `There is already a unit called "${title}" (id "${id}"): use that unit, or choose a different title.`,
   duplicateLessonTitle: (title: string, id: string) => `This unit already has a lesson called "${title}" (id "${id}"): use that lesson, or choose a different title.`,
   requestTooLarge: (chars: number, max: number) => `The request is too large (${n(chars)} characters; the limit is ${n(max)}). Send pictures with add_image one at a time and keep model answers small.`,
@@ -230,6 +231,11 @@ export async function checkLessonFits(ctx: ToolContext, next: Lesson, current: L
       if (!report.ok) throw new Refusal([{ path: 'exercise', message: MSG.publishedEdit(report.problems.length) }], { ...echoLesson(current), report })
     }
     if (ctx.dom.isEmpty(next.bodyHtml)) throw new Refusal([{ path: 'bodyHtml', message: MSG.publishedEmpty }])
+    // New text must not point at a missing or wrong-case picture (the text it replaces is not re-checked).
+    if (next.bodyHtml !== current.bodyHtml) {
+      const pictures = await imageProblems(ctx, next.bodyHtml)
+      if (pictures.length) throw new Refusal(pictures.map(p => ({ path: 'bodyHtml', message: MSG.publishedPicture(p) })), echoLesson(current))
+    }
   }
 }
 

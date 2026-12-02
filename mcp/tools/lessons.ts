@@ -20,6 +20,7 @@ const LMSG = {
   tooManyHints: (count: number) => `hints has ${count} hints; a lesson can have at most ${LIMITS.hints}. Merge or remove some.`,
   nothingToChange: 'Nothing to change: give title, bodyHtml and/or hints.',
   wouldDelete: (title: string, status: string) => `Nothing was deleted. To delete the ${status} lesson "${title}", call delete_lesson again with confirm: true.`,
+  retired: (id: string) => `Pupils who worked on this lesson keep their saved progress in their browsers, but it is hidden now. The id "${id}" is retired: a new lesson never gets it (the deleted ids are listed in content/.deleted-ids.json; commit that file too).`,
   tooLongAfterCleaning: (chars: number) => `The text is too long after cleaning (${n(chars)} characters; the limit is ${n(LIMITS.bodyHtml)}). Shorten it.`,
   nowEmpty: 'The saved text is now empty (everything was removed). Send the text again.',
   wouldWipe: 'This would replace the lesson text with nothing, so nothing was saved. Send the text again, or pass allowEmpty: true to empty it on purpose.',
@@ -41,7 +42,11 @@ export async function cleanBody(ctx: ToolContext, html: string): Promise<{ html:
   return { html: s.html, warnings, empty }
 }
 
-/** A free lesson id for `title` (from file names on disk, so an unreadable file is never overwritten). */
+/**
+ * A free lesson id for `title`: not a file name on disk (so an unreadable file is never overwritten) and
+ * not the id of a deleted lesson (pupils' saved progress is kept by lesson id, so it would attach to the
+ * new lesson). The store checks both again under its lock when the lesson is saved.
+ */
 async function newLessonId(ctx: ToolContext, title: string): Promise<string> {
   const base = slugify(title, new Set())
   const onDisk = (await ctx.store.idsOnDisk()).lessons.map(l => l.id)
@@ -49,7 +54,7 @@ async function newLessonId(ctx: ToolContext, title: string): Promise<string> {
     const u = await unreadableLesson(ctx, base)
     if (u) throw new Refusal([{ path: 'title', message: MSG.unreadable(`content/units/${u.file}`) }])
   }
-  return slugify(title, new Set(onDisk))
+  return slugify(title, new Set([...onDisk, ...(await ctx.store.retiredIds()).lessons]))
 }
 
 function duplicateTitle(lessons: Lesson[], title: string, except?: string): Refusal | null {
@@ -168,7 +173,7 @@ export const lessonTools: ToolDef[] = [
   {
     name: 'delete_lesson',
     title: 'Delete a lesson',
-    description: 'Deletes a lesson (and its exercise and model answer). Without confirm: true it deletes nothing and returns what would be deleted. Pictures are kept. Pupils\' saved work for it is kept in their browsers but the lesson disappears from the site.',
+    description: 'Deletes a lesson (and its exercise and model answer). Without confirm: true it deletes nothing and returns what would be deleted. Pictures are kept. Pupils\' saved work for it is kept in their browsers but hidden, as the lesson disappears from the site; its id is never reused.',
     input: {
       lessonId: lessonIdArg,
       confirm: z.boolean().optional().describe('true to really delete. Leave it out first to see what would be deleted.'),
@@ -185,7 +190,7 @@ export const lessonTools: ToolDef[] = [
       }
       const r = await ctx.store.deleteLesson(lesson.id)
       if (!r.ok) throw new Refusal(storeErrors(r.errors, 'lessonId', 'get_lesson'))
-      return done({ deleted: true, lessonId: lesson.id, unitId: lesson.unitId, title: lesson.title })
+      return done({ deleted: true, lessonId: lesson.id, unitId: lesson.unitId, title: lesson.title, notes: [LMSG.retired(lesson.id)] })
     },
   },
 ]

@@ -15,7 +15,7 @@ import type { ContentError, Lesson, Result, Unit } from '../src/content/types'
 import { RESERVED_IDS, SLUG_RE, validateLesson, validateUnit } from '../src/content/validate'
 import { sanitizeLessonHtml } from '../src/content/sanitize'
 import {
-  ASSET_FILE_RE, IMAGE_TYPES, KeyedLock, WINDOWS_DEVICE_RE,
+  ASSET_FILE_RE, FileLock, IMAGE_TYPES, KeyedLock, LOCK_FILE, LockBusy, WINDOWS_DEVICE_RE,
   cleanTemps, isInside, nameStem, ordered, safeAssetName, sniffImage, stableJson, writeFileAtomic,
 } from './fsutil'
 
@@ -39,7 +39,18 @@ export interface ContentStore {
    * file whose name is a valid id, readable or not. Used so new ids never land on an unreadable file.
    */
   idsOnDisk(): Promise<{ units: string[]; lessons: { id: string; unitId: string }[] }>
+  /**
+   * Ids of deleted units and lessons (content/.deleted-ids.json): never given to a new unit or lesson,
+   * because pupils' saved progress is kept by lesson id. Read leniently: a damaged file retires every
+   * id-like word in it.
+   */
+  retiredIds(): Promise<{ units: string[]; lessons: string[] }>
+  /** Every file and folder inside a unit's folder (paths relative to it, sorted), or null when there is no such unit folder. */
+  unitFiles(id: string): Promise<string[] | null>
 }
+
+/** content/.deleted-ids.json: ids of deleted units and lessons (committed, so every copy of the repository knows them). */
+export const RETIRED_FILE = '.deleted-ids.json'
 
 // ----- limits -----
 
@@ -93,7 +104,11 @@ const MSG = {
   badName: `A picture name must be text of 1 to ${STORE_LIMITS.assetNameChars} characters without control characters.`,
   trailingDot: 'A picture name cannot end with a dot or a space.',
   deviceName: (name: string) => `"${clip(name, 60)}" is a reserved device name on Windows: choose another name.`,
-  tooMany: `There are already ${STORE_LIMITS.assets} pictures, the most allowed. Remove pictures that are no longer used first.`,
+  tooMany: `There are already ${STORE_LIMITS.assets} pictures, the most allowed. Delete unused files from public/lesson-assets in your repository first (pictures no lesson uses), then try again.`,
+  busy: 'Another authoring server (for example Claude Desktop and Claude Code open on the same repository) is saving a change right now, so nothing was saved. Try again in a moment.',
+  retiredLesson: (id: string) => `The lesson id "${id}" belonged to a deleted lesson and is never reused (pupils' saved progress is kept by lesson id). Create the lesson again to get a new id.`,
+  retiredUnit: (id: string) => `The unit id "${id}" belonged to a deleted unit and is never reused. Create the unit again to get a new id.`,
+  idTaken: (id: string, unitId: string) => `The lesson id "${id}" was just taken by a lesson in unit "${unitId}".`,
   hashClash: 'A different picture already has this name. Rename the picture and try again.',
 }
 
@@ -132,7 +147,22 @@ const byOrderThenId = <T extends { order: number; id: string }>(a: T, b: T) => a
 export interface FileStoreOptions {
   /** The DOM window used to sanitise lesson text; the MCP server passes its one shared jsdom window. */
   window?: WindowLike
+  /** Cross-process lock timings (tests shorten them); see FileLock. */
+  lock?: { timeoutMs?: number; staleMs?: number }
 }
+
+/** Unit and lesson ids from the retired-ids file's text (lenient: see ContentStore.retiredIds). */
+export function parseRetired(text: string): { units: string[]; lessons: string[] } {
+  const ids = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string' && idError(v) === null) : [])
+  try {
+    const o = JSON.parse(text) as { units?: unknown; lessons?: unknown }
+    if (o && typeof o === 'object' && !Array.isArray(o)) return { units: [...new Set(ids(o.units))].sort(), lessons: [...new Set(ids(o.lessons))].sort() }
+  } catch { /* damaged (a merge conflict?): fall through */ }
+  const words = [...new Set([...text.matchAll(/"([^"\\\n]{1,64})"/g)].map(m => m[1]).filter(w => idError(w) === null && w !== 'units' && w !== 'lessons'))].sort()
+  return { units: words, lessons: words }
+}
+
+const retiredJson = (r: { units: string[]; lessons: string[] }) => JSON.stringify({ units: [...new Set(r.units)].sort(), lessons: [...new Set(r.lessons)].sort() }, null, 2) + '\n'
 
 /** A file-backed store under `root/content/units` and `root/public/lesson-assets` (`root` = repository root). */
 export function createFileStore(root: string, opts: FileStoreOptions = {}): ContentStore {
@@ -141,6 +171,49 @@ export function createFileStore(root: string, opts: FileStoreOptions = {}): Cont
   const inflight = new Set<string>()
   let realRoot: string | null = null
   let domWindow: WindowLike | null = opts.window ?? null
+  const fileLock = new FileLock(async () => {
+    const base = await baseDir(true)
+    if (!('dir' in base)) throw Object.assign(new Error('no root'), { code: 'ENOENT' })
+    await fsp.mkdir(path.join(base.dir, 'content'), { recursive: true })
+    return path.join(base.dir, 'content', LOCK_FILE)
+  }, opts.lock)
+
+  /** Runs a write under the cross-process lock (every write and read-modify-write of the store). */
+  async function exclusive<T>(fn: () => Promise<Result<T>>): Promise<Result<T>> {
+    try {
+      return await fileLock.run(fn)
+    } catch (e) {
+      if (e instanceof LockBusy) return err('', MSG.busy)
+      return err('', MSG.writeFailed(errCode(e)))
+    }
+  }
+
+  /** content/ as a real folder inside the store, for the retired-ids file. */
+  async function contentDir(create: boolean): Promise<DirResult> {
+    const base = await baseDir(create)
+    if (!('dir' in base)) return base
+    return childDir(base.dir, 'content', create)
+  }
+
+  async function readRetired(): Promise<{ units: string[]; lessons: string[] }> {
+    const d = await contentDir(false)
+    if (!('dir' in d)) return { units: [], lessons: [] }
+    const file = path.join(d.dir, RETIRED_FILE)
+    const st = await lstatOrNull(file)
+    if (!st || !st.isFile()) return { units: [], lessons: [] }
+    return parseRetired(await fsp.readFile(file, 'utf8'))
+  }
+
+  /** Adds ids to the retired-ids file (called under the lock, after a delete). */
+  async function retire(add: { units?: string[]; lessons?: string[] }): Promise<void> {
+    const cur = await readRetired()
+    const next = { units: [...cur.units, ...(add.units ?? [])], lessons: [...cur.lessons, ...(add.lessons ?? [])] }
+    const d = await contentDir(true)
+    if (!('dir' in d)) throw Object.assign(new Error('no content folder'), { code: 'ENOENT' })
+    const st = await lstatOrNull(path.join(d.dir, RETIRED_FILE))
+    if (st && !st.isFile()) throw Object.assign(new Error('not a file'), { code: 'EISDIR' })
+    await writeFileAtomic(d.dir, RETIRED_FILE, retiredJson(next), inflight)
+  }
 
   const rel = (p: string) => path.relative(realRoot ?? rootAbs, p).split(path.sep).join('/')
 
@@ -349,9 +422,12 @@ export function createFileStore(root: string, opts: FileStoreOptions = {}): Cont
       const id = v.value.id
       const bad = idError(id)
       if (bad) return err('id', bad)
-      return locks.run(ids.unitKey(id), true, () => guarded(async () => {
+      return exclusive(() => locks.run(ids.unitKey(id), true, () => guarded(async () => {
         const u = await storeDir('units', true)
         if (!('dir' in u)) return err('id', 'error' in u ? u.error : MSG.noUnit(id))
+        if (!(await lstatOrNull(path.join(u.dir, id, 'unit.json'))) && (await readRetired()).units.includes(id)) {
+          return err(opts.expectedRevision === 0 ? 'revision' : 'id', MSG.retiredUnit(id))
+        }
         const d = await childDir(u.dir, id, true)
         if (!('dir' in d)) return err('id', 'error' in d ? d.error : MSG.noUnit(id))
         const file = path.join(d.dir, 'unit.json')
@@ -365,13 +441,13 @@ export function createFileStore(root: string, opts: FileStoreOptions = {}): Cont
         await writeFileAtomic(d.dir, 'unit.json', stableJson.unit(value), inflight)
         await cleanTemps(d.dir, await readdirOrEmpty(d.dir), inflight)
         return { ok: true, value }
-      }))
+      })))
     },
 
     async deleteUnit(id) {
       const bad = idError(id)
       if (bad) return err('id', bad)
-      return locks.run(ids.unitKey(id), true, () => guarded(async () => {
+      return exclusive(() => locks.run(ids.unitKey(id), true, () => guarded(async () => {
         const u = await storeDir('units', false)
         if ('missing' in u) return err('id', MSG.noUnit(id))
         if ('error' in u) return err('id', u.error)
@@ -389,9 +465,10 @@ export function createFileStore(root: string, opts: FileStoreOptions = {}): Cont
         // Remove exactly this unit's folder: re-resolved, a direct child of the units folder, not a link.
         const real = await fsp.realpath(d.dir)
         if (real !== d.dir || path.dirname(real) !== u.dir || !isInside(u.dir, real)) return err('id', MSG.link(rel(d.dir)))
+        await retire({ units: [id], lessons: deletedLessons })
         await fsp.rm(real, { recursive: true, force: false })
         return { ok: true, value: { deletedLessons: deletedLessons.sort() } }
-      }))
+      })))
     },
 
     async getLesson(id) {
@@ -416,13 +493,18 @@ export function createFileStore(root: string, opts: FileStoreOptions = {}): Cont
       const s = sanitize(v.value.bodyHtml)
       if ('error' in s) return err('bodyHtml', s.error)
       const lesson: Lesson = { ...v.value, bodyHtml: s.html }
-      return locks.run(ids.lessonKey(id), true, () => locks.run(ids.unitKey(unitId), false, () => guarded(async () => {
+      return exclusive(() => locks.run(ids.lessonKey(id), true, () => locks.run(ids.unitKey(unitId), false, () => guarded(async () => {
         const u = await storeDir('units', false)
         if ('error' in u) return err('unitId', u.error)
         const unit = 'dir' in u ? await readUnit(u.dir, unitId, ignore) : null
         if (!unit) return err('unitId', MSG.noUnitForLesson(unitId))
+        // Checked under the cross-process lock, so two servers cannot both take a new id.
+        const creating = opts.expectedRevision === 0
         const existing = await findLesson(id)
-        if (existing && existing.unit.unit.id !== unitId) return err('id', MSG.lessonElsewhere(id, existing.unit.unit.id))
+        if (existing && existing.unit.unit.id !== unitId) {
+          return creating ? err('revision', MSG.idTaken(id, existing.unit.unit.id)) : err('id', MSG.lessonElsewhere(id, existing.unit.unit.id))
+        }
+        if (!existing && (await readRetired()).lessons.includes(id)) return err(creating ? 'revision' : 'id', MSG.retiredLesson(id))
         if (existing && existing.stat.isSymbolicLink()) return err('id', MSG.link(rel(existing.file)))
         if (existing && !existing.stat.isFile()) return err('id', MSG.notFile(rel(existing.file)))
         const cur = existing ? await currentOf(existing.file) : null
@@ -434,23 +516,24 @@ export function createFileStore(root: string, opts: FileStoreOptions = {}): Cont
         await writeFileAtomic(d.dir, id + '.json', stableJson.lesson(value), inflight)
         await cleanTemps(d.dir, await readdirOrEmpty(d.dir), inflight)
         return { ok: true, value }
-      })))
+      }))))
     },
 
     async deleteLesson(id) {
       const bad = idError(id)
       if (bad) return err('id', bad)
-      return locks.run(ids.lessonKey(id), true, () => guarded(async () => {
+      return exclusive(() => locks.run(ids.lessonKey(id), true, () => guarded(async () => {
         const found = await findLesson(id)
         if (!found) return err('id', MSG.noLesson(id))
         return locks.run(ids.unitKey(found.unit.unit.id), false, () => guarded(async () => {
           const st = await lstatOrNull(found.file)
           if (!st) return err<void>('id', MSG.noLesson(id))
           if (!isInside(found.lessonsDir, found.file)) return err<void>('id', MSG.link(rel(found.file)))
+          await retire({ lessons: [id] })
           await fsp.unlink(found.file) // removes a link itself, never what it points to
           return { ok: true, value: undefined }
         }))
-      }))
+      })))
     },
 
     async putAsset(bytes, name, mime) {
@@ -472,7 +555,7 @@ export function createFileStore(root: string, opts: FileStoreOptions = {}): Cont
       }
       const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 8)
       const fileName = `${hash}-${safe}.${type.ext}`
-      return locks.run('assets', true, () => guarded(async () => {
+      return exclusive(() => locks.run('assets', true, () => guarded(async () => {
         const d = await storeDir('assets', true)
         if (!('dir' in d)) return err('bytes', 'error' in d ? d.error : MSG.writeFailed('ENOENT'))
         const names = await readdirOrEmpty(d.dir)
@@ -493,7 +576,7 @@ export function createFileStore(root: string, opts: FileStoreOptions = {}): Cont
         if (count >= STORE_LIMITS.assets) return err('bytes', MSG.tooMany)
         await writeFileAtomic(d.dir, fileName, bytes, inflight)
         return { ok: true, value: { url: 'lesson-assets/' + fileName } }
-      }))
+      })))
     },
 
     async listAssets() {
@@ -510,6 +593,34 @@ export function createFileStore(root: string, opts: FileStoreOptions = {}): Cont
         return urls.sort()
       } catch {
         return []
+      }
+    },
+
+    async retiredIds() {
+      try { return await readRetired() } catch { return { units: [], lessons: [] } }
+    },
+
+    async unitFiles(id) {
+      if (idError(id) !== null) return null
+      try {
+        const u = await storeDir('units', false)
+        if (!('dir' in u)) return null
+        const d = await childDir(u.dir, id, false)
+        if (!('dir' in d)) return null
+        const out: string[] = []
+        const walk = async (dir: string, prefix: string) => {
+          for (const name of await readdirOrEmpty(dir)) {
+            const p = path.join(dir, name)
+            const st = await lstatOrNull(p)
+            if (!st) continue
+            out.push(prefix + name + (st.isDirectory() ? '/' : ''))
+            if (st.isDirectory() && !st.isSymbolicLink()) await walk(p, prefix + name + '/')
+          }
+        }
+        await walk(d.dir, '')
+        return out.sort()
+      } catch {
+        return null
       }
     },
 

@@ -30,3 +30,7 @@ dist-ssr
 # Playwright
 test-results/
 playwright-report/
+
+# Authoring server's cross-process write lock (mcp/fsutil.ts FileLock); content/.deleted-ids.json IS committed
+content/.authoring.lock
+content/.authoring.lock.*

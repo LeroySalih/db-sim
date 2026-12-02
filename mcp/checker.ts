@@ -19,6 +19,8 @@ export const DEFAULT_CHECK_TIMEOUT_MS = 20_000
 export const CHECK_HEAP_MB = 512
 /** Resident memory (heap + wasm + everything) above which a running check is stopped. */
 export const DEFAULT_CHECK_MEMORY_MB = 1024
+/** LESSON_CHECK_MEMORY_MB below this is ignored: the worker alone needs about 150 MB to start. */
+export const MIN_CHECK_MEMORY_MB = 256
 const MEMORY_POLL_MS = 250
 /** Starting the worker (TypeScript loader, sql.js) is not counted in the job's timeout. */
 const START_TIMEOUT_MS = 60_000
@@ -75,6 +77,7 @@ export const MEMORY_SIGNAL = 'SIGUSR2'
 
 export const CHECKER_MESSAGES = {
   pollingOff: (n: number) => `[access-sim-lessons] Measuring the check worker's memory with "ps" failed ${n} times in a row, so the server stopped doing it; the worker's own memory watchdog and the time limit still apply.`,
+  memoryTooLow: (value: number) => `[access-sim-lessons] LESSON_CHECK_MEMORY_MB=${value} is below ${MIN_CHECK_MEMORY_MB} MB, so it is ignored and the default of ${DEFAULT_CHECK_MEMORY_MB} MB applies.`,
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -100,8 +103,11 @@ export function residentMb(pid: number): Promise<number | undefined> {
 }
 
 export function createChecker(opts: CheckerOptions = {}): Checker {
+  const log = opts.log ?? ((line: string) => { process.stderr.write(line + '\n') })
   const timeoutMs = opts.timeoutMs ?? envNumber('LESSON_CHECK_TIMEOUT_MS') ?? DEFAULT_CHECK_TIMEOUT_MS
-  const memoryMb = opts.memoryMb ?? envNumber('LESSON_CHECK_MEMORY_MB') ?? DEFAULT_CHECK_MEMORY_MB
+  let envMemory = envNumber('LESSON_CHECK_MEMORY_MB')
+  if (opts.memoryMb === undefined && envMemory !== undefined && envMemory < MIN_CHECK_MEMORY_MB) { log(CHECKER_MESSAGES.memoryTooLow(envMemory)); envMemory = undefined }
+  const memoryMb = opts.memoryMb ?? envMemory ?? DEFAULT_CHECK_MEMORY_MB
   let child: ChildProcess | undefined
   let ready: Promise<ChildProcess> | undefined
   let started = 0
@@ -111,7 +117,6 @@ export function createChecker(opts: CheckerOptions = {}): Checker {
   let stopped = false
   let psWorks = true
   const measure = opts.measure ?? residentMb
-  const log = opts.log ?? ((line: string) => { process.stderr.write(line + '\n') })
 
   /** Kills exactly this worker (never a newer one that replaced it). */
   function kill(c: ChildProcess | undefined) {
@@ -182,8 +187,10 @@ export function createChecker(opts: CheckerOptions = {}): Checker {
         else if (m.type === 'error') stopWith('crash')
       }
       const onExit = (_code: number | null, sig: string | null) => {
-        // Died before it even started the job (no progress yet, not a memory stop): start a new one once.
-        if (retry && !stopped && running === undefined && sig !== MEMORY_SIGNAL) { sendFailed(); return }
+        // Died before it even started the job (no progress yet): start a new one once. This includes a
+        // memory stop, which then came from the idle worker's watchdog racing this new job; if the job
+        // itself uses too much memory, the fresh worker stops again and that is reported.
+        if (retry && !stopped && running === undefined) { sendFailed(); return }
         finish(() => reject(new CheckFailure(stopped ? 'cancelled' : sig === MEMORY_SIGNAL ? 'memory' : 'crash', running)))
       }
       const onAbort = () => stopWith('cancelled')

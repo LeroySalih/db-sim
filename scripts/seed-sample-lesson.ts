@@ -5,12 +5,14 @@
 //   npx tsx scripts/seed-sample-lesson.ts [--root <folder>] [--replace]
 //
 // --root      content root (default: this repository). tests/mcp/seedSample.test.ts uses a temporary folder.
-// --replace   delete the sample unit first (through delete_unit with confirm: true) if it already exists.
+// --replace   remove the sample unit's folder first if it already exists. It is removed directly, not with
+//             delete_unit: delete_unit retires the ids (content/.deleted-ids.json), and re-seeding makes the
+//             SAME lesson again, so it must keep its ids (and pupils' progress on it).
 //
 // Every step stops the script with the tool's own error if it is refused. The lesson wording is drafted
 // by the builder for the teacher to review (docs/superpowers/plans/ui-wording-for-review.md).
 import * as path from 'node:path'
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -86,7 +88,7 @@ export async function seedSampleLesson(root: string, opts: { replace?: boolean }
     const units = await call('list_units')
     if ((units.units as { id: string }[]).some(u => u.id === SAMPLE_UNIT_ID)) {
       if (!opts.replace) throw new SeedError(`The unit "${SAMPLE_UNIT_ID}" already exists under ${root}. Run with --replace to delete it and seed it again.`)
-      await call('delete_unit', { unitId: SAMPLE_UNIT_ID, confirm: true })
+      rmSync(path.join(root, 'content', 'units', SAMPLE_UNIT_ID), { recursive: true })
     }
     const scenarios = await call('list_scenarios')
     if (!(scenarios.scenarios as { id: string }[]).some(s => s.id === 'library')) throw new SeedError('The "library" scenario is missing.')
