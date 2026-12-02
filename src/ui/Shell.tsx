@@ -9,6 +9,7 @@ import { TableDesign } from './design/TableDesign'
 import { DocumentTabs } from './DocumentTabs'
 import { NavPane } from './NavPane'
 import { Ribbon } from './Ribbon'
+import { RelationshipsWindow } from './relationships/RelationshipsWindow'
 import { ViewHostProvider, useViewHost, type RibbonGroup } from './viewHost'
 import './shell.css'
 
@@ -41,6 +42,7 @@ export interface ViewProps {
 const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {
   'table:datasheet': Datasheet,
   'table:design': TableDesign,
+  relationships: RelationshipsWindow,
 }
 
 /**

@@ -114,6 +114,17 @@ describe('relationshipKind', () => {
     const ws = patchField(lib(), 'tblLoans', 'BookID', { indexed: 'YesNoDuplicates' })
     expect(relationshipKind(ws.model, ws.model.relationships[0])).toBe('OneToOne')
   })
+  it('needs both sides unique, like Plan 1 (a unique many side alone is one-to-many)', async () => {
+    const ws = bare()
+    // one side tblLoans.MemberID (not unique), many side tblMembers.MemberID (primary key)
+    const rel = { ...booksLoans, oneTable: 'tblLoans', oneField: 'MemberID', manyTable: 'tblMembers', manyField: 'MemberID', enforceIntegrity: false }
+    expect(relationshipKind(ws.model, rel)).toBe('OneToMany')
+    expect(mustOk(await addRelationship(ws, rel)).value.kind).toBe('OneToMany')
+    // both primary keys: one-to-one in both
+    const both = { ...booksLoans, manyTable: 'tblMembers', manyField: 'MemberID', enforceIntegrity: false }
+    expect(relationshipKind(ws.model, both)).toBe('OneToOne')
+    expect(mustOk(await addRelationship(ws, both)).value.kind).toBe('OneToOne')
+  })
 })
 
 describe('autoJoins', () => {

@@ -1,0 +1,178 @@
+/* Relationships window: table boxes, relationship lines, drag ghost, Show Table and Edit Relationships. */
+.relationships-window {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-panel);
+}
+
+.rel-canvas {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+}
+
+.rel-lines {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.rel-line {
+  cursor: pointer;
+  outline: none;
+}
+.rel-line-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 10;
+  pointer-events: stroke;
+}
+.rel-line-stroke {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+.rel-line.selected .rel-line-stroke {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+.rel-line:focus-visible .rel-line-hit {
+  stroke: var(--accent-soft);
+}
+.rel-symbol {
+  fill: var(--text);
+  font: bold 13px var(--font-sans);
+  pointer-events: none;
+}
+
+.rel-box {
+  position: absolute;
+  box-sizing: border-box;
+  background: var(--bg);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 1px 1px 3px rgb(0 0 0 / 0.15);
+  user-select: none;
+}
+.rel-box:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.rel-box-title {
+  height: 24px;
+  box-sizing: border-box;
+  padding: 3px 6px;
+  background: var(--accent-soft);
+  border-bottom: var(--border-width) solid var(--border);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: move;
+  touch-action: none;
+}
+.rel-box-fields {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 6px;
+}
+.rel-field {
+  display: flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 4px;
+  white-space: nowrap;
+  cursor: default;
+  touch-action: none;
+}
+.rel-field:hover {
+  background: var(--bg-hover);
+}
+.rel-field:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-offset) - 1px);
+}
+.rel-key {
+  display: inline-flex;
+  width: 18px;
+  flex: none;
+}
+.rel-field-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rel-drag-ghost {
+  position: fixed;
+  z-index: 50;
+  padding: 1px 6px;
+  background: var(--bg-selected);
+  border: var(--border-width) dashed var(--accent);
+  color: var(--text);
+  pointer-events: none;
+}
+
+/* Show Table */
+.show-table-body {
+  padding: 10px 14px 0;
+}
+.show-table-heading {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.show-table select {
+  width: 260px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: var(--border-width) solid var(--border);
+}
+
+/* Edit Relationships */
+.edit-relationships {
+  min-width: 440px;
+}
+.edit-rel-body {
+  padding: 10px 14px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.edit-rel-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 10px;
+  margin-bottom: 6px;
+}
+.edit-rel-heading {
+  font-weight: 600;
+}
+.edit-rel-grid select {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: var(--border-width) solid var(--border);
+  padding: 2px;
+}
+.edit-rel-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.edit-rel-cascade {
+  padding-left: 18px;
+}
+.edit-rel-check:has(input:disabled) {
+  color: var(--text-muted);
+}
+.edit-rel-type {
+  margin-top: 4px;
+}
+.edit-rel-kind {
+  font-weight: 600;
+}

@@ -14,11 +14,25 @@ const find = (model: DatabaseModel, table: string, field: string) =>
 const isUnique = (t: Table, field: string) =>
   (t.primaryKey.length === 1 && t.primaryKey[0] === field) || t.fields.find((f) => f.name === field)?.indexed === 'YesNoDuplicates'
 
-/** One-to-One when the many-side field is itself a primary key or has a unique index. */
-export function relationshipKind(model: DatabaseModel, rel: Pick<Relationship, 'manyTable' | 'manyField'>): Kind {
-  const t = model.tables.find((x) => x.name === rel.manyTable)
-  return t && isUnique(t, rel.manyField) ? 'OneToOne' : 'OneToMany'
+const uniqueField = (model: DatabaseModel, table: string, field: string) => {
+  const t = model.tables.find((x) => x.name === table)
+  return t !== undefined && isUnique(t, field)
 }
+
+/**
+ * One-to-One when BOTH fields are a single-field primary key or have a unique index, otherwise
+ * One-to-Many. This is Plan 1's rule (validateRelationship), so the type shown before Create
+ * matches the kind addRelationship returns.
+ */
+export function relationshipKind(
+  model: DatabaseModel,
+  rel: Pick<Relationship, 'oneTable' | 'oneField' | 'manyTable' | 'manyField'>,
+): Kind {
+  return uniqueField(model, rel.oneTable, rel.oneField) && uniqueField(model, rel.manyTable, rel.manyField) ? 'OneToOne' : 'OneToMany'
+}
+
+/** True when the field is a single-field primary key or has a unique index. */
+export const isUniqueField = uniqueField
 
 async function check(ws: Workspace, rel: Relationship): Promise<OpResult<Kind>> {
   try {

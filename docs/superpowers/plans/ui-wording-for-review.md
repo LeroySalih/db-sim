@@ -56,6 +56,14 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Table Design grid (ui/design/TableDesign): accessible name "Fields of <table>"; column headers "Field Name", "Data Type"; data type names Short Text, Long Text, Number, Currency, Date/Time, Yes/No, AutoNumber; screen-reader text "Primary key" on a key row's selector
 - Table Design lower pane title, also its accessible name (ui/design/TableDesign; Access's own label): Field Properties
 - Table Design keyboard shortcuts, exposed only as aria-keyshortcuts (ui/design/TableDesign): Shift+Space selects the current row; Shift+ArrowUp/Down extends the selection; Shift+F10 or the Menu key opens the row menu; Ctrl+S saves
+- Relationships contextual ribbon tab (ui/relationships/RelationshipsWindow): tab "Relationship Design"; group "Relationships" with "Show Table", "Edit Relationships"
+- Relationship line, accessible name (ui/relationships/RelationshipsWindow): Relationship between <oneTable>.<oneField> and <manyTable>.<manyField>
+- Relationships window table box field list, accessible name (ui/relationships/RelationshipsWindow; the box itself is named by the table): <table> fields
+- Relationships window key field marker, screen-reader text (ui/relationships/RelationshipsWindow): Primary key
+- Relationships window SVG layer, accessible name (ui/relationships/RelationshipsWindow): Relationship lines
+- Show Table box (ui/relationships/ShowTableDialog; title, list heading/name, buttons): Show Table / Tables / Add, Close
+- Edit Relationships box (ui/relationships/EditRelationshipsDialog): title "Edit Relationships"; column headings "Table/Query:", "Related Table/Query:"; field list names "Table/Query field", "Related Table/Query field" (screen-reader only); "Enforce Referential Integrity", "Cascade Update Related Fields", "Cascade Delete Related Records"; "Relationship Type:" with "One-To-One" / "One-To-Many"; buttons "Create" (new) or "OK" (existing), "Cancel"
+- Relationships window keyboard shortcuts, exposed only as aria-keyshortcuts (ui/relationships/RelationshipsWindow): arrow keys move a focused table box (10px, Shift for 1px); Enter on a field opens Edit Relationships with that field and the next shown table; Enter on a line edits it; Delete removes the selected line
 
 ## Check in real Access
 
@@ -75,3 +83,4 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Datasheet keyboard (ui/datasheet/Datasheet): Shift+Space selects the record (Access's key). Alt+Down opening the column sort menu is the simulator's choice; check whether Access has a keyboard route to the column filter/sort menu.
 - Property sheet validation rule refused (ui/design/PropertySheet): This validation rule can't be used: <reason>. The reason is the engine's own text (e.g. "Unexpected end of expression") and the rule stays editable, uncommitted. Check Access.
 - Property sheet Field Size (ui/design/PropertySheet): an out-of-range size is silently clamped to 1-255 and a non-number reverts; Access shows a message. Check Access.
+- Relationships window (ui/relationships): Show Table lists tables only, alphabetically, with nothing pre-selected; a table already shown is not added a second time (Access adds a copy such as tblBooks_1). Unticking Enforce Referential Integrity clears both cascade boxes. Editing an existing relationship fixes its tables and fields (Access lets you change them). Check Access.
