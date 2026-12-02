@@ -1,14 +1,17 @@
 // Dev tool, not part of the test suite: searches for lesson HTML that makes sanitizeLessonHtml slow.
-//   node scripts/sanitize-search.ts [seconds=60] [seed=1]
-// Method: random-restart hill climbing over a short "unit" of tokens (formatting elements, headings,
-// blocks, implied-end-tag elements, tables, select/option, ruby, <br>/</br>, </p>, text, entities),
-// repeated to fill the tag and length limits (repetition is what makes parsers slow). Each candidate
-// is timed end to end; the slowest are timed again (median of 3). Prints the worst ACCEPTED input and
-// the worst REFUSED input (inputs refused by the pre-parse scan take ~0 ms and are not interesting).
+//   node scripts/sanitize-search.ts [seconds=90] [seed=1]
+// Method: random-restart hill climbing over genomes (prefix × a) + (unit × b) + (suffix × c), where each
+// part is 1–6 tokens from a vocabulary of formatting elements, headings, blocks, implied-end-tag
+// elements (li dd dt td tr tbody), unusable wrappers (dl center font section article header footer
+// nav aside figure small big s strike), tables, select/option, ruby, <br>, </br>, </p>, stray closers,
+// script-like elements, comments, images, text of several lengths and entities. b is chosen so the
+// whole input fills a fraction of the tag and length limits. Every candidate is timed end to end; the
+// slowest are timed again (median of 3). Prints the worst ACCEPTED input, the worst input REFUSED
+// AFTER PARSING (> 2 ms; the scan refuses in ~0 ms), and a table of known shapes.
 import { JSDOM } from 'jsdom'
-import { SANITIZE_LIMITS, sanitizeLessonHtml } from '../src/content/sanitize.ts'
+import { SANITIZE_LIMITS, sanitizeLessonHtml, type SanitizeStats } from '../src/content/sanitize.ts'
 
-const seconds = Number(process.argv[2] ?? 60)
+const seconds = Number(process.argv[2] ?? 90)
 let seed = Number(process.argv[3] ?? 1)
 const rand = () => {
   seed |= 0; seed = (seed + 0x6d2b79f5) | 0
@@ -19,114 +22,141 @@ const rand = () => {
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]
 
 const window = new JSDOM('').window as unknown as Window & typeof globalThis
+const WRAPPERS = ['dl', 'dt', 'dd', 'center', 'font', 'section', 'article', 'header', 'footer', 'nav', 'aside', 'figure', 'small', 'big', 's', 'strike', 'main', 'label', 'o:p']
 const VOCAB = [
+  ...WRAPPERS.map(w => `<${w}>`), ...WRAPPERS.map(w => `</${w}>`),
   '<b>', '</b>', '<i>', '</i>', '<em>', '</em>', '<strong>', '</strong>', '<a href="https://e.example">', '</a>', '<nobr>', '</nobr>',
-  '<u>', '</u>', '<code>', '</code>', '<s>', '<font>', '<small>', '<tt>',
-  '<h2>', '</h2>', '<h3>', '</h3>', '<div>', '</div>', '<p>', '</p>', '<span>', '</span>', '<blockquote>', '<pre>',
-  '<li>', '</li>', '<ul>', '</ul>', '<ol>', '<dl>', '<dd>', '<dt>', '</dd>',
+  '<u>', '</u>', '<code>', '</code>', '<tt>',
+  '<h1>', '<h2>', '</h2>', '<h3>', '</h3>', '<h5>', '<div>', '</div>', '<p>', '</p>', '<span>', '</span>', '<blockquote>', '<pre>',
+  '<li>', '</li>', '<ul>', '</ul>', '<ol>',
   '<table>', '</table>', '<tbody>', '<tr>', '</tr>', '<td>', '</td>', '<th>', '<caption>', '<colgroup>', '<col>',
   '<select>', '<option>', '</select>', '<ruby>', '<rt>', '<rp>', '<marquee>', '<object>', '<applet>', '<button>', '<form>',
-  '<br>', '</br>', '<hr>', '<img src="lesson-assets/a.png">', '<svg>', '<math>', '<noscript>', '<template>', '<textarea>',
-  '<img src="x">', '<img src="lesson-assets/a.png" onerror="x">', '<p onclick="a">', '<a href="javascript:x">', '<p class="dialog-backdrop">',
-  '<div class="lesson-a lesson-b">', '<!-- c -->', '<p title="' + 'z'.repeat(60) + '">', '<p is="x-y">', '<frameset>', '<h1>', '<center>',
-  'x', 'text ', '&amp;', '&lt;', 'y'.repeat(40), ' ',
+  '<br>', '</br>', '<hr>', '<img src="lesson-assets/a.png">', '<img src="x">', '<svg>', '<math>', '<noscript>', '<template>', '<textarea>',
+  '<script>x</script>', '<style>p{}</style>', '<p onclick="a">', '<p class="dialog-backdrop">', '<!-- c -->', '<![if !x]>', '<p is="x-y">',
+  '</x>', '</span>', '</td>', '</li>',
+  'x', 'text ', 'word &amp;', '&amp;', '&lt;', 'y'.repeat(40), ' ',
 ]
 const tagCount = (s: string) => (s.match(/<[a-zA-Z/!?]/g) ?? []).length
 
-/** The unit repeated to fill the limits (optionally to a fraction of them). */
-function fill(unit: string[], fraction: number): string {
-  const u = unit.join('')
-  const perUnit = Math.max(1, tagCount(u))
-  const reps = Math.max(1, Math.min(Math.floor((SANITIZE_LIMITS.maxTags * fraction) / perUnit), Math.floor((SANITIZE_LIMITS.maxChars * fraction) / Math.max(1, u.length))))
-  return u.repeat(reps)
+interface Genome { prefix: string[]; a: number; unit: string[]; suffix: string[]; c: number; fraction: number }
+function build(g: Genome): string {
+  const pre = g.prefix.join('').repeat(g.a)
+  const suf = g.suffix.join('').repeat(g.c)
+  const u = g.unit.join('')
+  const tagBudget = SANITIZE_LIMITS.maxTags * g.fraction - tagCount(pre) - tagCount(suf)
+  const charBudget = SANITIZE_LIMITS.maxChars * g.fraction - pre.length - suf.length
+  const b = Math.max(1, Math.min(Math.floor(tagBudget / Math.max(1, tagCount(u))), Math.floor(charBudget / Math.max(1, u.length))))
+  return pre + u.repeat(b) + suf
 }
+const tokens = (n: number) => Array.from({ length: n }, () => pick(VOCAB))
+const randomGenome = (): Genome => ({
+  prefix: tokens(1 + Math.floor(rand() * 3)), a: Math.floor(rand() * 120), unit: tokens(1 + Math.floor(rand() * 4)),
+  suffix: tokens(1 + Math.floor(rand() * 2)), c: Math.floor(rand() * 3), fraction: pick([1, 1, 0.98, 0.9, 0.75]),
+})
+function mutateTokens(xs: string[]): string[] {
+  const u = [...xs]
+  const r = rand()
+  if (r < 0.45 && u.length > 0) u[Math.floor(rand() * u.length)] = pick(VOCAB)
+  else if (r < 0.75 && u.length < 6) u.splice(Math.floor(rand() * (u.length + 1)), 0, pick(VOCAB))
+  else if (u.length > 1) u.splice(Math.floor(rand() * u.length), 1)
+  return u
+}
+function mutate(g: Genome): Genome {
+  const n = { ...g }
+  const r = rand()
+  if (r < 0.25) n.prefix = mutateTokens(g.prefix)
+  else if (r < 0.55) n.unit = mutateTokens(g.unit)
+  else if (r < 0.65) n.suffix = mutateTokens(g.suffix)
+  else if (r < 0.85) n.a = Math.max(0, Math.min(150, g.a + Math.round((rand() - 0.5) * 40)))
+  else if (r < 0.92) n.c = Math.floor(rand() * 4)
+  else n.fraction = pick([1, 0.98, 0.9, 0.75])
+  return n
+}
+
 // jsdom keeps WeakRef targets alive until the current job ends, so a long synchronous loop grows the
 // heap (and slows down) without bound: yield to the event loop before every measurement.
 const tick = () => new Promise<void>(r => setImmediate(r))
-async function time(html: string): Promise<{ ms: number; error?: string }> {
+interface Timed { ms: number; error?: string; stats: SanitizeStats }
+async function time(html: string): Promise<Timed> {
   await tick()
+  const stats: SanitizeStats = { prepassNodes: 0, createdNodes: 0, purifiedElements: 0, passes: 0 }
   const t0 = performance.now()
-  const r = sanitizeLessonHtml(html, { window })
-  return { ms: performance.now() - t0, error: r.error }
+  const r = sanitizeLessonHtml(html, { window, stats })
+  return { ms: performance.now() - t0, error: r.error, stats }
 }
-async function median3(html: string): Promise<{ ms: number; error?: string }> {
-  const runs = [await time(html), await time(html), await time(html)].sort((a, b) => a.ms - b.ms)
+async function median3(html: string): Promise<Timed> {
+  const runs = [await time(html), await time(html), await time(html)].sort((x, y) => x.ms - y.ms)
   return runs[1]
 }
-function mutate(unit: string[]): string[] {
-  const u = [...unit]
-  const r = rand()
-  if (r < 0.4 && u.length > 1) u[Math.floor(rand() * u.length)] = pick(VOCAB)
-  else if (r < 0.7 && u.length < 12) u.splice(Math.floor(rand() * (u.length + 1)), 0, pick(VOCAB))
-  else if (u.length > 1) u.splice(Math.floor(rand() * u.length), 1)
-  else u.push(pick(VOCAB))
-  return u
-}
 
-interface Found { ms: number; error?: string; unit: string[]; fraction: number; length: number; tags: number }
+interface Found extends Timed { g: Genome; length: number; tags: number }
 const worstAccepted: Found[] = []
 const worstRefused: Found[] = []
-const keep = (list: Found[], f: Found) => { list.push(f); list.sort((a, b) => b.ms - a.ms); list.length = Math.min(list.length, 8) }
+const keep = (list: Found[], f: Found) => { list.push(f); list.sort((x, y) => y.ms - x.ms); list.length = Math.min(list.length, 8) }
 
 const end = performance.now() + seconds * 1000
 let evaluated = 0
 while (performance.now() < end) {
-  let unit = Array.from({ length: 1 + Math.floor(rand() * 6) }, () => pick(VOCAB))
-  const fraction = pick([1, 1, 0.98, 0.9, 0.75])
-  let best = (await time(fill(unit, fraction))).ms
-  for (let step = 0; step < 40 && performance.now() < end; step++) {
-    const next = mutate(unit)
-    const html = fill(next, fraction)
+  let g = randomGenome()
+  let best = (await time(build(g))).ms
+  for (let step = 0; step < 50 && performance.now() < end; step++) {
+    const next = mutate(g)
+    const html = build(next)
     const r = await time(html)
     evaluated++
-    const f: Found = { ...r, unit: next, fraction, length: html.length, tags: tagCount(html) }
-    if (r.ms > 20) keep(r.error ? worstRefused : worstAccepted, f)
-    if (r.ms >= best) { unit = next; best = r.ms }
+    const f: Found = { ...r, g: next, length: html.length, tags: tagCount(html) }
+    if (!r.error) keep(worstAccepted, f)
+    else if (r.ms > 2) keep(worstRefused, f)
+    if (r.ms >= best) { g = next; best = r.ms }
   }
 }
 async function confirm(list: Found[]): Promise<Found[]> {
   const out: Found[] = []
-  for (const f of list) out.push({ ...f, ...(await median3(fill(f.unit, f.fraction))) })
-  return out.sort((a, b) => b.ms - a.ms)
+  for (const f of list) out.push({ ...f, ...(await median3(build(f.g))) })
+  return out.sort((x, y) => y.ms - x.ms)
 }
+const esc = (s: string) => s.replace(/\|/g, '\\|')
 const show = (title: string, list: Found[]) => {
   console.log(`\n${title}`)
-  console.log('| ms (median of 3) | unit (repeated) | fraction | chars | tags | result |')
-  console.log('|---|---|---|---|---|---|')
-  for (const f of list) console.log(`| ${f.ms.toFixed(0)} | \`${f.unit.join('').replace(/\|/g, '\\|')}\` | ${f.fraction} | ${f.length} | ${f.tags} | ${f.error ?? 'accepted'} |`)
+  console.log('| ms (median of 3) | prefix × a + unit × b + suffix × c | chars | tags | DOMPurify elements | created | result |')
+  console.log('|---|---|---|---|---|---|---|')
+  for (const f of list) {
+    const shape = `\`${esc(f.g.prefix.join(''))}\` × ${f.g.a} + \`${esc(f.g.unit.join(''))}\` × b + \`${esc(f.g.suffix.join(''))}\` × ${f.g.c} (fill ${f.g.fraction})`
+    console.log(`| ${f.ms.toFixed(0)} | ${shape} | ${f.length} | ${f.tags} | ${f.stats.purifiedElements} | ${f.stats.createdNodes} | ${f.error ?? 'accepted'} |`)
+  }
 }
+
 // Known shapes from the reviews, timed the same way.
-const fmt = (n: number) => Array.from({ length: n }, (_, i) => `<b class="lesson-f${i}">`).join('')
+const table620 = '<table><tbody>' + ('<tr>' + '<td>cell</td>'.repeat(6) + '</tr>').repeat(21) + '</tbody></table>'
 const KNOWN: [string, string][] = [
+  ['<dl> × 99 + <br>x × 1,401 (review 3)', '<dl>'.repeat(99) + '<br>x'.repeat(1401)],
+  ['<dl> × 3 + <br>x × 1,496', '<dl>'.repeat(3) + '<br>x'.repeat(1496)],
+  ['<dl> × 50 + <br> × 1,450', '<dl>'.repeat(50) + '<br>'.repeat(1450)],
+  ['<b> + x</p> × 1,495 (review 3)', '<b>' + 'x</p>'.repeat(1495)],
+  ['<b> + word &amp;</p> × 1,495', '<b>' + 'word &amp;</p>'.repeat(1495)],
   ['<div><dd><div><h2><li><h2></i><i> × 373', '<div><dd><div><h2><li><h2></i><i>'.repeat(373)],
-  ['<h2></nobr><nobr><rt> × 747', '<h2></nobr><nobr><rt>'.repeat(747)],
-  ['<br><h2>x</em><em> × 747', '<br><h2>x</em><em>'.repeat(747)],
-  ['<h2><li><dd><div><div></i><i> × 427', '<h2><li><dd><div><div></i><i>'.repeat(427)],
-  ['<li><div><h2><div><dd></i><i> × 427', '<li><div><h2><div><dd></i><i>'.repeat(427)],
   ['<noscript> + 15,000 <div>', '<noscript>' + '<div>'.repeat(15000)],
-  ['<svg><title> + 3,000 <div>', '<svg><title>' + '<div>'.repeat(3000)],
-  ['<div></span> × 2,499', '<div></span>'.repeat(2499)],
-  ['</p> × 1,000 (output 2,000 tags)', '</p>'.repeat(1000)],
   ['</br> × 1,500', '</br>'.repeat(1500)],
   ['<br>x × 750', '<br>x'.repeat(750)],
-  ['<br>&amp; × 750', '<br>&amp;'.repeat(750)],
   ['<p>a</p> × 750', '<p>a</p>'.repeat(750)],
-  ['100 KB text with 1,490 <br>', ('y'.repeat(64) + '<br>').repeat(1490).slice(0, 102400)],
-  ['<hr>x × 200', '<hr>x'.repeat(200)],
+  ['<hr>x × 1,500', '<hr>x'.repeat(1500)],
+  ['<center>x</center> × 750', '<center>x</center>'.repeat(750)],
+  ['<b>x</b> × 750 (renamed)', '<b>x</b>'.repeat(750)],
+  ['<script>x</script> × 200', '<script>x</script>'.repeat(200)],
   ['<!-- c --> × 200', '<!-- c -->'.repeat(200)],
   ['<img src="x"> × 100', '<img src="x">'.repeat(100)],
-  ['<p> + 30 formatting + </p> + <p>x</p> × 100', '<p>' + fmt(30) + '</p>' + '<p>x</p>'.repeat(100)],
-  ['20 nested tables', '<table><tr><td>'.repeat(20) + 'x'],
-  ['26 nested tables (refused after parsing)', '<table><tr><td>'.repeat(26) + 'x'],
-  ['<textarea> + "< " × 51,000 (refused: output > 200 KB)', '<textarea>' + '< '.repeat(51000)],
-  ['<textarea> + "< " × 40,000', '<textarea>' + '< '.repeat(40000)],
-  ['6 × 20 table', '<table><tbody>' + ('<tr>' + '<td>cell</td>'.repeat(6) + '</tr>').repeat(21) + '</tbody></table>'],
+  ['100 KB text with 1,490 <br>', ('y'.repeat(64) + '<br>').repeat(1490).slice(0, 102400)],
+  ['<p> + "< " × 51,000 (output > 100 KB)', '<p>' + '< '.repeat(51000)],
+  ['26 nested tables', '<table><tr><td>'.repeat(26) + 'x'],
+  ['five 6 × 20 tables', table620.repeat(5)],
 ]
 console.log('\nKnown shapes (median of 3)')
-console.log('| input | chars | ms | result |')
-console.log('|---|---|---|---|')
-for (const [name, html] of KNOWN) { const r = await median3(html); console.log(`| ${name.replace(/\|/g, '\\|')} | ${html.length} | ${r.ms.toFixed(0)} | ${r.error ?? 'accepted'} |`) }
-
-console.log(`\nlimits ${JSON.stringify(SANITIZE_LIMITS)}; ${evaluated} inputs in ${seconds} s`)
+console.log('| input | chars | ms | DOMPurify elements | created | result |')
+console.log('|---|---|---|---|---|---|')
+for (const [name, html] of KNOWN) {
+  const r = await median3(html)
+  console.log(`| ${esc(name)} | ${html.length} | ${r.ms.toFixed(0)} | ${r.stats.purifiedElements} | ${r.stats.createdNodes} | ${r.error ?? 'accepted'} |`)
+}
+console.log(`\nlimits ${JSON.stringify(SANITIZE_LIMITS)}; ${evaluated} inputs in ${seconds} s (seed ${process.argv[3] ?? 1})`)
 show('Worst accepted', await confirm(worstAccepted))
-show('Worst refused', await confirm(worstRefused))
+show('Worst refused after parsing', await confirm(worstRefused))

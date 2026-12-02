@@ -43,3 +43,37 @@ function lesson(topic: string, i: number): string {
 }
 
 export const REALISTIC_LESSONS: { name: string; html: string }[] = TOPICS.map((t, i) => ({ name: t, html: lesson(t, i) }))
+
+// Extras: content teachers and LLMs paste in (Word, Google Docs, legacy tags, embeds). These are not
+// expected to come out unchanged; the tests check they are accepted, safe and stable, and the
+// Task 1 report lists how the output differs from the b3bd2dd sanitiser.
+const PNG_30K = 'data:image/png;base64,' + 'iVBORw0KGgo' + 'A'.repeat(30_000 - 33)
+const t620 = (k: number) => table(6, 20, k)
+const wordPara = (k: number) => `<p class="MsoNormal" style="margin-bottom:0cm;line-height:normal"><span style="font-size:12.0pt;font-family:&quot;Arial&quot;,sans-serif">Paragraph ${k}: a record is one row of a table.<o:p></o:p></span></p>`
+const wordListItem = (k: number) => `<p class="MsoListParagraphCxSpMiddle" style="text-indent:-18.0pt;mso-list:l0 level1 lfo1"><![if !supportLists]><span style="font-family:Symbol">·<span style="font:7.0pt &quot;Times New Roman&quot;">&nbsp;&nbsp; </span></span><![endif]>Item ${k}: a field holds one piece of data<o:p></o:p></p>`
+const steps = (n: number) => '<h2>Step-by-step</h2><ol>' + Array.from({ length: n }, (_, k) => `<li><p>Step ${k + 1}: click <strong>Create</strong>, then <em>Table Design</em>.</p><p>Type <code>Field${k}</code> and press <u>Enter</u>.</p></li>`).join('') + '</ol>'
+
+export const REALISTIC_EXTRAS: { name: string; html: string }[] = [
+  { name: '20-image lesson', html: Array.from({ length: 20 }, (_, k) => `<h3>Screen ${k + 1}</h3><p><img src="lesson-assets/${(0x10000000 + k).toString(16)}-screen-${k}.png" alt="Screen ${k + 1}" width="640" height="360"></p><p>Look at the highlighted field.</p>`).join('') },
+  { name: 'Word paste with <o:p>', html: '<div class="WordSection1">' + Array.from({ length: 40 }, (_, k) => wordPara(k)).join('') + '</div>' },
+  { name: 'Word list paste (100 items with <![if]> and <o:p>)', html: Array.from({ length: 100 }, (_, k) => wordListItem(k)).join('') },
+  { name: 'Google Docs paste', html: '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1234abcd"><p dir="ltr" style="line-height:1.38;margin-top:0pt"><span style="font-size:11pt;font-family:Arial">Primary keys identify each record.</span></p><ul style="margin-top:0;margin-bottom:0"><li dir="ltr" style="list-style-type:disc"><p dir="ltr" role="presentation"><span style="font-size:11pt">Unique</span></p></li><li dir="ltr"><p dir="ltr" role="presentation"><span style="font-size:11pt">Never empty</span></p></li></ul><br></b>' },
+  { name: 'three 6 × 20 tables', html: '<h2>Three tables</h2>' + t620(1) + t620(2) + t620(3) },
+  { name: 'six 6 × 20 tables (about 1,700 tags)', html: '<h2>Six tables</h2>' + [1, 2, 3, 4, 5, 6].map(t620).join('') },
+  { name: 'code blocks', html: Array.from({ length: 12 }, (_, k) => `<p>Query ${k}:</p><pre><code>SELECT * FROM tblBooks WHERE Price &lt; ${k} AND Title &lt;&gt; "";</code></pre>`).join('') },
+  { name: 'inline svg diagram', html: '<p>Entity diagram:</p><svg width="200" height="80" viewBox="0 0 200 80"><rect x="5" y="5" width="80" height="40" fill="#eee"></rect><text x="10" y="30">tblBooks</text><line x1="85" y1="25" x2="120" y2="25" stroke="black"></line><rect x="120" y="5" width="75" height="40"></rect><text x="125" y="30">tblLoans</text></svg><p>One book has many loans.</p>' },
+  { name: '30 KB data: image', html: `<p>Diagram:</p><p><img src="${PNG_30K}" alt="diagram"></p>` },
+  { name: 'article/section/main wrappers', html: '<article><header><h1>Queries</h1></header><main><section><h2>Criteria</h2><p>Use <b>AND</b> and <i>OR</i>.</p></section><section><h2>Sorting</h2><p>Ascending or descending.</p></section></main><footer><p>End of lesson</p></footer></article>' },
+  { name: '101 paragraphs with <b> and <i>', html: Array.from({ length: 101 }, (_, k) => `<p>Term ${k}: <b>field</b> means a <i>column</i> of the table.</p>`).join('') },
+  { name: 'headings h1, h5, h6', html: '<h1>Unit 4</h1><h5>Note</h5><p>Small print.</p><h6>Smaller</h6><p>Smaller print.</p>' },
+  { name: 'legacy <font> and <center>', html: '<center><font size="5" color="navy">Databases</font></center><p><font face="Arial">Revision notes.</font></p>' },
+  { name: 'glossary with <dl>', html: '<dl>' + Array.from({ length: 30 }, (_, k) => `<dt>Word ${k}</dt><dd>Meaning of word ${k}.</dd>`).join('') + '</dl>' },
+  { name: 'figure and figcaption', html: '<figure><img src="lesson-assets/0a1b2c3d-relationships.png" alt="Relationships window"><figcaption>The Relationships window.</figcaption></figure>' },
+  { name: 'nested lists four deep', html: '<ul><li>One<ul><li>Two<ul><li>Three<ul><li>Four</li></ul></li></ul></li></ul></li></ul>' },
+  { name: 'table with caption, colgroup and tfoot', html: '<table><caption>Books</caption><colgroup><col><col></colgroup><thead><tr><th>Title</th><th>Price</th></tr></thead><tbody><tr><td>A</td><td>£5</td></tr></tbody><tfoot><tr><td>Total</td><td>£5</td></tr></tfoot></table>' },
+  { name: 'details and summary', html: '<details><summary>Show the answer</summary><p>The primary key is BookID.</p></details>' },
+  { name: 'video iframe embed', html: '<p>Watch:</p><iframe width="560" height="315" src="https://www.youtube.com/embed/abc" allowfullscreen></iframe><p>Then try the task.</p>' },
+  { name: 'step-by-step lesson (about 1,700 tags)', html: steps(85) },
+  { name: 'inline styles everywhere', html: Array.from({ length: 20 }, (_, k) => `<p style="color:#333;font-size:14px"><span style="font-weight:bold">Point ${k}</span> <a href="https://example.com/${k}" style="color:blue">more</a></p>`).join('') },
+  { name: 'comments and self-closing <br/>', html: '<!-- lesson start --><p>Line one<br/>Line two<br />Line three</p><!-- lesson end -->' },
+]
