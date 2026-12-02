@@ -45,6 +45,13 @@ test('row count difference', () => {
   })
 })
 
+test('row and column counts of one are singular', () => {
+  expect(compareResults(rs(['N'], [[1]]), rs(['N'], [[1], [2]]), loose)).toMatchObject({
+    detail: 'Your query returned 1 row; the expected answer has 2. Check your criteria.',
+  })
+  expect(compareResults(rs(['A'], [[1]]), rs(['A', 'B'], [[1, 2]]), loose)).toMatchObject({ detail: 'Your query shows 1 column; the task needs 2.' })
+})
+
 test('column count difference', () => {
   expect(compareResults(rs(['A', 'B'], [[1, 2]]), rs(['A'], [[1]]), loose)).toEqual({
     equal: false,

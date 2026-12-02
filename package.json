@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "playwright test -c e2e/playwright.config.ts"
+    "e2e": "playwright test -c e2e/playwright.config.ts",
+    "docs:review": "UPDATE_DOCS=1 vitest run tests/docs"
   },
   "dependencies": {
     "react": "^19.3.1",

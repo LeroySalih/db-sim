@@ -119,15 +119,18 @@ function compareRows(rows: CellValue[][], ref: ResultSet, o: CompareOptions): Co
   return { equal: false, reason: 'unsure', detail: ORDER_UNSURE }
 }
 
+/** "1 row", "3 rows". */
+const count = (k: number, noun: string) => `${k} ${noun}${k === 1 ? '' : 's'}`
+
 export function compareResults(pupil: ResultSet, ref: ResultSet, o: CompareOptions): CompareResult {
   const n = pupil.columns.length
   const m = ref.columns.length
-  if (n !== m) return { equal: false, reason: 'columns', detail: `Your query shows ${n} columns; the task needs ${m}.` }
+  if (n !== m) return { equal: false, reason: 'columns', detail: `Your query shows ${count(n, 'column')}; the task needs ${m}.` }
   if (pupil.rows.length !== ref.rows.length) {
     return {
       equal: false,
       reason: 'rowCount',
-      detail: `Your query returned ${pupil.rows.length} rows; the expected answer has ${ref.rows.length}. Check your criteria.`,
+      detail: `Your query returned ${count(pupil.rows.length, 'row')}; the expected answer has ${ref.rows.length}. Check your criteria.`,
     }
   }
   // Accept if any assignment fits; otherwise report the most specific failure (unsure, then order, then values).
