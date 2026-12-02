@@ -210,7 +210,7 @@ export function FormWizard({ initial, openObject, close }: Props) {
   )
 }
 
-interface FieldListProps {
+export interface FieldListProps {
   id: string
   label: string
   items: string[]
@@ -222,7 +222,7 @@ interface FieldListProps {
 }
 
 /** A keyboard-usable list box: arrows/Home/End move the current item; double-click or the key moves it across. */
-function FieldList({ id, label, items, current, onCurrent, onActivate, activateKey }: FieldListProps) {
+export function FieldList({ id, label, items, current, onCurrent, onActivate, activateKey }: FieldListProps) {
   const labelId = `${id}-label`
   const optionId = (i: number) => `${id}-opt-${i}`
   const onKeyDown = (e: KeyboardEvent) => {

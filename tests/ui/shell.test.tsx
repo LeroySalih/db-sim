@@ -532,13 +532,8 @@ describe('forms and reports in the shell', () => {
     // the unsaved drafts are not in the navigation pane
     expect(within(formsList()).queryByText('Form1')).toBeNull()
     expect(within(reportsList()).queryByText('Report1')).toBeNull()
-    // Form and Form Wizard have their own handlers (tests/ui/formWizard.test.tsx); until Task 8
-    // overrides them, Report / Report Wizard open blank drafts
-    for (const [name, tab] of [['Report', 'Report2'], ['Report Wizard', 'Report3']]) {
-      await createTab(user)
-      await user.click(screen.getByRole('button', { name }))
-      expect(await screen.findByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
-    }
+    // Form, Form Wizard, Report and Report Wizard have their own handlers
+    // (tests/ui/formWizard.test.tsx, tests/ui/reportWizard.test.tsx).
   })
 
   it('create handlers can be overridden and get the object selected in the navigation pane', async () => {

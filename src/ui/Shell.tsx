@@ -11,6 +11,7 @@ import { TableDesign } from './design/TableDesign'
 import { DocumentTabs } from './DocumentTabs'
 import { DocErrorBoundary } from './ErrorBoundary'
 import { formWizardHandler, quickFormHandler } from './forms/createForms'
+import { quickReportHandler, reportWizardHandler } from './reports/createReports'
 import { FormDesign } from './forms/FormDesign'
 import { FormView } from './forms/FormView'
 import { NavPane } from './NavPane'
@@ -115,9 +116,11 @@ function ObjectPlaceholderView({ doc }: ViewProps) {
   )
 }
 
-// Create → Form and Create → Form Wizard (Plan 4 Task 4). Report and Report Wizard: Task 8.
+// Create → Form and Create → Form Wizard (Plan 4 Task 4); Report and Report Wizard (Task 8).
 registerCreateHandler('form:quick', quickFormHandler)
 registerCreateHandler('form:wizard', formWizardHandler)
+registerCreateHandler('report:quick', quickReportHandler)
+registerCreateHandler('report:wizard', reportWizardHandler)
 
 /** Placeholder for views not built yet. */
 function PlaceholderView({ doc }: ViewProps) {

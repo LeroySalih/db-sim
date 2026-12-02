@@ -199,4 +199,12 @@ describe('uniqueObjectName', () => {
     expect(uniqueObjectName(withForm, 'tblPets')).toBe('tblPets2')
     expect(uniqueObjectName(w, 'frmPets', ['FRMPETS', 'frmPets1'])).toBe('frmPets2')
   })
+
+  it('a taken name ending in a number counts on from it (Report1 → Report2, not Report11)', () => {
+    const w = ws()
+    expect(uniqueObjectName(w, 'Report1', ['Report1'])).toBe('Report2')
+    expect(uniqueObjectName(w, 'report1', ['Report1', 'REPORT2'])).toBe('report3')
+    expect(uniqueObjectName(w, 'Report1')).toBe('Report1')
+    expect(uniqueObjectName(w, 'Report09', ['Report09'])).toBe('Report10')
+  })
 })

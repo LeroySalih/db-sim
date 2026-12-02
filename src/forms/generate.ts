@@ -53,13 +53,20 @@ export function sourceFields(ws: Workspace, source: string): SourceField[] {
 
 /**
  * `base` if no saved table, query, form or report (nor any name in `alsoTaken`) has it, ignoring
- * case; otherwise `base` followed by the first free number (`frmBooks1`, `frmBooks2`…).
+ * case; otherwise `base` followed by the first free number (`frmBooks1`, `frmBooks2`…). A `base`
+ * that already ends in a number counts on from it (`Report1` → `Report2`, not `Report11`).
  */
 export function uniqueObjectName(ws: Workspace, base: string, alsoTaken: string[] = []): string {
   const m = ws.model
   const taken = new Set([...m.tables, ...m.queries, ...formsOf(m), ...reportsOf(m)].map((o) => lower(o.name)))
   for (const n of alsoTaken) taken.add(lower(n))
   if (!taken.has(lower(base))) return base
+  const numbered = /^(.*\D)(\d+)$/.exec(base)
+  if (numbered) {
+    let k = Number(numbered[2]) + 1
+    while (taken.has(lower(`${numbered[1]}${k}`))) k++
+    return `${numbered[1]}${k}`
+  }
   let n = 1
   while (taken.has(lower(`${base}${n}`))) n++
   return `${base}${n}`

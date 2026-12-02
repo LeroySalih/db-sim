@@ -41,13 +41,18 @@ const ModalStateContext = createContext<ModalState | null>(null)
 export function ModalProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<ModalState['current']>(null)
   const opener = useRef<HTMLElement | null>(null)
+  // Whether a modal is showing, kept outside React state so the opener is captured once, outside
+  // any state updater (updaters may run twice).
+  const showing = useRef(false)
   const showModal = useCallback((render: ModalRender) => {
-    setCurrent((c) => {
-      if (!c) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      return { key: (c?.key ?? 0) + 1, render }
-    })
+    if (!showing.current) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    showing.current = true
+    setCurrent((c) => ({ key: (c?.key ?? 0) + 1, render }))
   }, [])
-  const close = useCallback(() => setCurrent(null), [])
+  const close = useCallback(() => {
+    showing.current = false
+    setCurrent(null)
+  }, [])
   // Focus goes back to the opener once the modal has gone and the window is no longer inert.
   useEffect(() => {
     if (current !== null) return

@@ -1,0 +1,78 @@
+/* Report Wizard (Create → Report Wizard). Builds on the Form Wizard's classes (../forms/forms.css). */
+
+.report-wizard {
+  min-width: 640px;
+  max-width: 760px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.report-wizard-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.report-wizard-box {
+  margin: 0;
+  padding: 6px 10px 8px;
+  border: var(--border-width) solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.report-wizard-box legend {
+  padding: 0 4px;
+}
+
+.report-wizard-grouping {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.report-wizard-grouping ul {
+  height: 52px;
+}
+
+.report-wizard-group-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.report-wizard-group-buttons button {
+  min-width: 32px;
+}
+
+.report-wizard-sort {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.report-wizard-sort button {
+  min-width: 92px;
+}
+
+.report-wizard-summary {
+  border-collapse: collapse;
+}
+
+.report-wizard-summary th,
+.report-wizard-summary td {
+  padding: 1px 8px;
+  text-align: center;
+  font-weight: normal;
+}
+
+.report-wizard-summary th[scope='row'] {
+  text-align: left;
+}
+
+.report-wizard-note {
+  margin: 0;
+  min-height: 1.2em;
+  color: var(--text-muted);
+}

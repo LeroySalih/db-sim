@@ -135,6 +135,23 @@ should never reach.
 - A text box or combo box with no Control Source on the canvas (ui/forms/ControlCanvas; Access's own text): Unbound
 - Ribbon tab (ui/forms/FormDesign): Form Design; groups Views (View), Tools (Add Existing Fields), Controls (Label, Text Box, Check Box, Combo Box), Font (Bold, Italic, Align Left, Center, Align Right), Edit (Delete)
 
+### Report Wizard and quick report (Plan 4 Task 8)
+
+- Report Wizard dialog title (ui/reports/ReportWizard): Report Wizard
+- Report Wizard heading above the lists (ui/reports/ReportWizard): Which fields do you want on your report?
+- Report Wizard source list, field lists and move buttons (ui/reports/ReportWizard; same as the Form Wizard): Tables/Queries; Available Fields: / Selected Fields:; > Add field / >> Add all fields / < Remove field / << Remove all fields
+- Report Wizard grouping box (ui/reports/ReportWizard; legend, list label, then buttons' visible text and accessible names): Do you want to add any grouping levels?; Group by field; Grouping levels:; > Add group / < Remove group / ↑ Move group up / ↓ Move group down
+- Report Wizard sort box (ui/reports/ReportWizard; legend, labels, first entry, the order button's text and accessible name): What sort order do you want for the records?; Sort field 1 / Sort field 2; (none); Ascending / Descending, named "Sort order 1" / "Sort order 2"
+- Report Wizard summaries (ui/reports/ReportWizard; legend, column heads, check box names, count check box): Summary Options; Field / Sum / Avg / Min / Max; "Sum of Price", "Avg of Price"…; Count rows
+- Report Wizard layout and orientation (ui/reports/ReportWizard; legends and choices): Layout: Stepped / Block; Orientation: Portrait / Landscape
+- Report Wizard title question (ui/reports/ReportWizard; default answer: the table or query name; left empty, the report's name is used): What title do you want for your report?
+- Report Wizard buttons (ui/reports/ReportWizard): Cancel / Finish
+- Report Wizard status line when the columns are too wide for portrait (reports/generate LANDSCAPE_NOTE; brief's wording): The report was made landscape so every column fits.
+- Report generator note, more than two grouping levels (reports/generate TOO_MANY_GROUPS; the wizard never sends more): Only two grouping levels are used; the others were left out.
+- Report generator note, more than two sort fields (reports/generate TOO_MANY_SORTS; the wizard never sends more): Only two sort fields are used; the others were left out.
+- Create → Report with no table or query selected in the navigation pane and none open as the active datasheet (ui/reports/createReports QUICK_REPORT_NO_SOURCE): Select a table or query in the Navigation Pane first, and then click Report.
+- Generated report controls (reports/generate; captions and names): title label lblReportTitle (caption = the title, default the report name), txtReportDate =Date(), Page Header labels lbl<Field> (caption = field name) and line lnPageHeader, txt<Field>, footer labels Sum / Avg / Min / Max / Count with txtGroup1Sum<Field>, txtReportCount…, Page Footer txtNow =Now() and txtPage ="Page " & [Page] & " of " & [Pages]
+
 ### Table Design
 
 - Switch an unsaved table design to Datasheet view (ui/design/TableDesign canSwitchView, Yes/No): You must save the table first. Do you want to save it now?
@@ -353,3 +370,9 @@ previous section.
 - Report values (reports/build): a bound field in a Group/Report Header shows the first row of the group/report, in a Group/Report Footer the last; in the Page Header the first row on the page, in the Page Footer the last. [Page]/[Pages] work only in the Page Header/Footer (elsewhere they are unknown fields).
 - Report number display (reports/build): with no Format, a Currency field, [Price]*2, and Sum/Avg/Min/Max of a Currency field show £ with 2 decimals; Count and other numbers show up to 10 significant digits. Check Access (query calculated columns show plain numbers, see above).
 - Report pagination (reports/paginate): a Group Header never ends a page (it moves with its first row, nested headers too), except in a summary report with no Detail, where a header followed by another header of the same or an outer level may end a page; a section, or a Group Header with its first row, taller than the page is printed on a page of its own and runs past it, with a warning. Access has Keep Together / Force New Page settings the simulator does not.
+- Report Wizard (Plan 4 Task 8, ui/reports/ReportWizard): one screen (Access pages it: fields, grouping, sorting and Summary Options, layout and orientation, title); grouping levels are chosen only from the selected fields and have no Grouping Options (intervals); Summary Options are offered for Number and Currency fields only (not AutoNumber), and "Count rows" adds =Count(*) (Access has no such check box; it adds a count line with each summary); there is no "Detail and Summary / Summary Only" choice and no "Adjust the field width so all fields fit on a page" check box. Finish saves the report at once and opens Print Preview.
+- Report layouts (reports/generate): Stepped puts bold column labels in the Page Header above a line, and each group value in its own Group Header; Block leaves the Page Header empty and puts the field name beside every value (Group Headers and Detail). Access's Block layout keeps the column labels in the Page Header and prints group values in the first Detail row; check and adjust.
+- Report widths (reports/generate): column widths by type (Short Text 140/160/180 by field size up to 30/60/more, Long Text 180, Number and AutoNumber 70, Currency 80, Date/Time 90, Yes/No 40); columns too wide for portrait make the report landscape (with a note) before anything is narrowed; only when they are too wide for landscape are all widths scaled down, never below 40.
+- Report summaries (reports/generate): Group Footers are shown only when a summary is chosen; each kind is one row with a label (Sum, Avg, Min, Max, Count) at the left (or after the totals when a total is in the first column), the totals under their columns; the same rows go in the Report Footer. Access also adds a "Summary for 'Genre' = … (n detail records)" line and "Grand Total"; check.
+- Create → Report (quick report, ui/reports/createReports): saves the report straight away under the source's name plus a number and opens Print Preview (Access opens it unsaved in Layout view); all fields, Stepped, portrait unless too wide.
+- Object names (forms/generate uniqueObjectName): a taken name that ends in a number counts on from it (Report1 → Report2, not Report11); other taken names get 1, 2… added.
