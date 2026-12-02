@@ -91,6 +91,7 @@ const DOCS: { [K in Check['kind']]: Omit<CheckKindDoc, 'kind'> } = {
       parameterRuns: 'Optional. For a parameter query: a list of runs, each { pupil: { "<prompt text>": "<typed value>" }, reference: [values for the ? placeholders in referenceSql] }.',
       allowEmptyResult: 'Optional, lesson-only. true if the right answer really is no rows (otherwise an empty reference result is a problem).',
       allowAllRows: 'Optional, lesson-only. true if the right answer really is every record of the table (otherwise validate_lesson warns).',
+      allowKeyLiterals: 'Optional, lesson-only. true if the reference may pick records by ID numbers (BookID IN (5, 6)); otherwise that is a problem, because the hidden data has different IDs.',
     },
     example: { id: 'scifi', kind: 'query', query: 'qrySciFiBooks', referenceSql: "SELECT Title, Author, Price FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE", orderMatters: false, columnOrderMatters: false },
   },

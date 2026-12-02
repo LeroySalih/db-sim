@@ -4,7 +4,7 @@ import { runChecks } from '../../src/checks/runChecks'
 import { compileLesson } from '../../src/content/compile'
 import { resolveStart } from '../../src/content/scenarios'
 import type { ExerciseStart } from '../../src/content/types'
-import { checkLesson, lintReferenceSql } from '../../src/content/validateLesson'
+import { checkLesson, findKeyLiteral, lintReferenceSql } from '../../src/content/validateLesson'
 import type { QueryDef } from '../../src/model/types'
 import { batchA } from '../../src/tasks/batchA'
 import { batchC } from '../../src/tasks/batchC'
@@ -44,6 +44,7 @@ const withQueries = (lesson: Obj, queries: QueryDef[]): Snapshot => {
 const withExample = (lesson: Obj, example: Snapshot) => ({ ...lesson, exercise: { ...lesson.exercise, example } })
 
 const t = (tasks: TaskDef[], id: string) => tasks.find((x) => x.id === id)!
+const keyProblem = (fragment: string, criterion = 'right-books') => `Criterion "${criterion}", check 1: The reference query picks records by their ID numbers (${fragment}), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead, e.g. Genre = 'Sci-Fi'.`
 const HARD_CODED = 'Criterion "right-books": the model answer and the reference agree on the visible data but not on the hidden data, so one of them only works for the visible rows (a hard-coded list of IDs or a typed-in total).'
 
 describe('checkLesson: three built-in tasks rewritten as lessons', () => {
@@ -133,6 +134,7 @@ describe('checkLesson problems', () => {
     expect(report.problems).toEqual(expect.arrayContaining([
       'Criterion "right-books", check 1: the reference query does not run on the visible data: no such column: Colour',
       'Criterion "right-books", check 1: the reference query does not run on the hidden data: no such column: Colour',
+      'Criterion "right-books", check 1: if this lesson\'s exercise creates "Colour", note that query checks only see the start database (see describe_check_kinds); otherwise check the spelling.',
       expect.stringMatching(/"right-books", check 1 can't be checked with the model answer/),
     ]))
   })
@@ -141,7 +143,7 @@ describe('checkLesson problems', () => {
     l.exercise.successCriteria[0].checks[0].referenceSql = 'SELECT Title, Author, Price FROM tblBooks WHERE BookID BETWEEN 5 AND 8'
     const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
     expect(report.ok).toBe(false)
-    expect(report.problems).toEqual([HARD_CODED])
+    expect(report.problems).toEqual([keyProblem('BookID BETWEEN 5 AND 8')])
   })
   it('a hard-coded model answer is reported the same way', async () => {
     const l: Obj = queryLesson()
@@ -394,5 +396,93 @@ describe('lintReferenceSql', () => {
       c.kind === 'query' ? [c.referenceSql] : c.kind === 'report' && c.result ? c.result.totals.map((x) => x.referenceSql) : []))
     expect(sqls.length).toBeGreaterThanOrEqual(8)
     expect(sqls.map((sql) => [sql, lintReferenceSql(sql)]).filter(([, p]) => p.length > 0)).toEqual([])
+  })
+})
+
+// ----- fix round 2 (Task 2 re-review) -----
+
+describe('checkLesson: references that pick records by ID (re-review Important 1)', () => {
+  const hardCodedQuery: QueryDef = { name: 'qrySciFiBooks', sources: ['tblBooks'], joins: [], totals: false, columns: [
+    { field: 'Title', table: 'tblBooks', show: true, criteria: [] }, { field: 'Author', table: 'tblBooks', show: true, criteria: [] },
+    { field: 'Price', table: 'tblBooks', show: true, criteria: [] }, { field: 'BookID', table: 'tblBooks', show: false, criteria: ['In (5,6,7,8)'] }] }
+  it('a key list in BOTH the reference and the model answer is a problem, plus a warning about the model answer', async () => {
+    const l = queryWithSql('SELECT Title, Author, Price FROM tblBooks WHERE BookID IN (5,6,7,8)')
+    const report = await checkLesson(withExample(l, withQueries(l, [hardCodedQuery])) as never)
+    expect(report.problems).toEqual([keyProblem('BookID IN (5,6,7,8)')])
+    expect(report.warnings).toEqual(['Criterion "right-books", check 1: the model answer\'s query picks records by their ID numbers (BookID: In (5,6,7,8)), but the hidden data has different IDs, so it only works for the visible rows.'])
+    expect(report.ok).toBe(false)
+  })
+  it('allowKeyLiterals: true accepts it (no problem, no warning)', async () => {
+    const l = queryWithSql('SELECT Title, Author, Price FROM tblBooks WHERE BookID IN (5,6,7,8)', { allowKeyLiterals: true })
+    const report = await checkLesson(withExample(l, withQueries(l, [hardCodedQuery])) as never)
+    expect(report.problems).toEqual([])
+    expect(report.warnings).toEqual([])
+  })
+  it('report totals are checked too', async () => {
+    const l: Obj = ruleLesson()
+    l.exercise.successCriteria.push({ id: 'rep', text: 'A report.', checks: [{ id: 'r', kind: 'report', source: 'tblBooks',
+      result: { totals: [{ band: 'reportFooter', fn: 'Sum', field: 'Price', referenceSql: 'SELECT SUM(Price) FROM tblBooks WHERE BookID <= 20' }] } }] })
+    const report = await checkLesson(withExample(l, fromBuild(l, fixturesA.t04.correct)) as never)
+    expect(report.problems).toContain('Criterion "rep", check 1: The reference SQL of total 1 picks records by their ID numbers (BookID <= 20), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead, e.g. Genre = \'Sci-Fi\'.')
+  })
+  const KEYS = ['BookID', 'MemberID', 'LoanID']
+  it.each([
+    ['SELECT Title FROM tblBooks WHERE BookID = 5', 'BookID = 5'],
+    ['SELECT Title FROM tblBooks WHERE BookID BETWEEN 5 AND 8', 'BookID BETWEEN 5 AND 8'],
+    ['SELECT LoanDate FROM tblLoans WHERE LoanID < 10', 'LoanID < 10'],
+    ['SELECT Title FROM tblBooks b WHERE b.BookID > 4', 'b.BookID > 4'],
+    ['SELECT Title FROM tblBooks WHERE 5 = BookID', '5 = BookID'],
+    ['SELECT Title FROM tblBooks WHERE bookid not in (1, 2)', 'bookid not in (1, 2)'],
+  ])('flags %s', (sql, fragment) => expect(findKeyLiteral(sql, KEYS)).toBe(fragment))
+  it.each([
+    'SELECT Title FROM tblBooks WHERE Price > 10',
+    'SELECT FirstName FROM tblMembers WHERE Year = 7',
+    "SELECT Title FROM tblBooks WHERE Genre = 'Sci-Fi'",
+    'SELECT b.Title FROM tblBooks b JOIN tblLoans l ON l.BookID = b.BookID WHERE l.Returned = 0',
+    'SELECT COUNT(*) FROM tblBooks',
+    "SELECT Title FROM tblBooks WHERE Title = 'BookID = 5'",
+    'SELECT Title FROM tblBooks WHERE BookID IN (SELECT BookID FROM tblLoans)',
+    'SELECT Title FROM tblBooks WHERE MemberID = ?',
+    'SELECT Title FROM tblBooks -- BookID = 5',
+  ])('does not flag %s', (sql) => expect(findKeyLiteral(sql, KEYS)).toBeUndefined())
+  it('flags none of the existing tasks\' reference SQL', () => {
+    const found = taskSet.tasks.flatMap((task) => task.checks.flatMap((c) =>
+      c.kind === 'query' ? [c.referenceSql] : c.kind === 'report' && c.result ? c.result.totals.map((x) => x.referenceSql) : []))
+      .map((sql) => [sql, findKeyLiteral(sql, KEYS)]).filter(([, f]) => f !== undefined)
+    expect(found).toEqual([])
+  })
+})
+
+describe('lintReferenceSql false positives (re-review Important 2)', () => {
+  it.each([
+    'SELECT Title, 1 + CASE WHEN Price > 10 THEN 1 ELSE 0 END AS D FROM tblBooks',
+    'SELECT Title, Price * CASE WHEN InStock = -1 THEN 1 ELSE 0 END AS D FROM tblBooks',
+    'SELECT b.Title, (SELECT COUNT(*) FROM tblLoans l WHERE l.BookID = b.BookID) FROM tblBooks b',
+    "SELECT Title FROM tblBooks WHERE Genre = 'now'",
+    'SELECT Title -- , Price > 10\nFROM tblBooks /* ROUND(Price) date(\'now\') */',
+  ])('accepts %s', (sql) => expect(lintReferenceSql(sql)).toEqual([]))
+  it('still flags the true positives', () => {
+    expect(lintReferenceSql('SELECT Title, Price BETWEEN 1 AND 5 AS X FROM tblBooks')).toEqual(['column "Price BETWEEN 1 AND 5 AS X" is a comparison: booleans must be -1/0: write -(Price > 10) or a CASE.'])
+    expect(lintReferenceSql('SELECT l.Returned = 0 AS Out FROM tblLoans l')).toEqual(['column "l.Returned = 0 AS Out" is a comparison: booleans must be -1/0: write -(Price > 10) or a CASE.'])
+    expect(lintReferenceSql("SELECT date('now')")).toEqual([
+      "uses date(; use ACC_DATE() or ACC_NOW() instead (SQLite's own date functions use UTC, not local time).",
+      "uses 'now'; use ACC_DATE() or ACC_NOW() instead (SQLite's own date functions use UTC, not local time).",
+    ])
+    expect(lintReferenceSql('SELECT ROUND(Price, 2) FROM tblBooks')).toEqual(['uses ROUND(; use ACC_ROUND(x, n) instead (Access rounds halves to even).'])
+  })
+})
+
+describe('re-review minors', () => {
+  it('the select-all warning sees a table alias', async () => {
+    for (const sql of ['SELECT b.Title, b.Author, b.Price FROM tblBooks b WHERE 1=1', 'SELECT b.Title, b.Author, b.Price FROM tblBooks AS b']) {
+      const l = queryWithSql(sql)
+      const report = await checkLesson(withExample(l, withQueries(l, [books('qrySciFiBooks')])) as never)
+      expect(report.warnings, sql).toEqual(['Criterion "right-books", check 1: the reference query returns every record of tblBooks, so a query that selects everything would pass. Add criteria, or set "allowAllRows": true if that is intended.'])
+    }
+  })
+  it('withoutKeys naming a table outside tables is a warning', () => {
+    const l: Obj = ruleLesson()
+    l.exercise.start = { scenario: 'library', relationships: false, tables: ['tblBooks'], withoutKeys: ['tblLoans'] }
+    expect(compileLesson(l as never).warnings).toEqual([{ path: 'exercise.start.withoutKeys[0]', message: 'withoutKeys names "tblLoans", which is not in the start\'s tables list, so it has no effect.' }])
   })
 })

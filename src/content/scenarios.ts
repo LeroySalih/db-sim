@@ -72,6 +72,7 @@ const MSG = {
   failed: (why: string) => `The starting database could not be made: ${why}`,
   relationshipNeedsKey: (one: string, oneField: string, many: string, manyField: string) =>
     `relationships is true, but the relationship ${one}.${oneField} – ${many}.${manyField} needs the primary key of ${one}, which this start removes, so the pupil starts without it.`,
+  keyOutsideTables: (table: string) => `withoutKeys names "${table}", which is not in the start's tables list, so it has no effect.`,
   noKeysScenario: (id: string) => `relationships is true, but the scenario "${id}" has no relationships (its tables have no primary keys), so the pupil starts without any.`,
 }
 
@@ -174,23 +175,31 @@ export function resolveStart(start: ExerciseStart): Result<Snapshot> {
  * Warnings (not errors) about a start: `relationships: true` with a scenario or `withoutKeys` that
  * removed the primary keys the relationships need, so those relationships are not there at the start.
  * Paths are relative to the start object. Unknown scenarios and tables give no warnings (resolveStart
- * reports them).
+ * reports them). Also: a `withoutKeys` table that `tables` leaves out has no effect.
  */
 export function startWarnings(start: ExerciseStart): ContentError[] {
   try {
-    if (!isObj(start) || start.relationships !== true) return []
-    const def = SCENARIOS.find((s) => s.id === start.scenario)
-    if (!def) return []
-    if (def.noKeys) return [{ path: 'relationships', message: MSG.noKeysScenario(def.id) }]
-    const keys = Array.isArray(start.withoutKeys) ? start.withoutKeys.filter((t) => typeof t === 'string') : []
-    if (keys.length === 0) return []
-    const full = def.model()
-    const kept = withoutPrimaryKeys({ model: def.model(), data: {} }, keys).model.relationships.map((r) => r.id)
-    const gone = full.relationships.filter((r) => !kept.includes(r.id))
-    const inStart = (t: string) => start.tables === undefined || (Array.isArray(start.tables) && start.tables.includes(t))
-    return gone.filter((r) => inStart(r.oneTable) && inStart(r.manyTable))
-      .map((r) => ({ path: 'relationships', message: MSG.relationshipNeedsKey(r.oneTable, r.oneField, r.manyTable, r.manyField) }))
+    if (!isObj(start)) return []
+    const unused = Array.isArray(start.withoutKeys) && Array.isArray(start.tables)
+      ? start.withoutKeys.flatMap((t, i) => (start.tables!.includes(t) ? [] : [{ path: `withoutKeys[${i}]`, message: MSG.keyOutsideTables(String(t)) }]))
+      : []
+    return [...unused, ...relationshipWarnings(start)]
   } catch {
     return []
   }
+}
+
+function relationshipWarnings(start: ExerciseStart): ContentError[] {
+  if (start.relationships !== true) return []
+  const def = SCENARIOS.find((s) => s.id === start.scenario)
+  if (!def) return []
+  if (def.noKeys) return [{ path: 'relationships', message: MSG.noKeysScenario(def.id) }]
+  const keys = Array.isArray(start.withoutKeys) ? start.withoutKeys.filter((t) => typeof t === 'string') : []
+  if (keys.length === 0) return []
+  const full = def.model()
+  const kept = withoutPrimaryKeys({ model: def.model(), data: {} }, keys).model.relationships.map((r) => r.id)
+  const gone = full.relationships.filter((r) => !kept.includes(r.id))
+  const inStart = (t: string) => start.tables === undefined || (Array.isArray(start.tables) && start.tables.includes(t))
+  return gone.filter((r) => inStart(r.oneTable) && inStart(r.manyTable))
+    .map((r) => ({ path: 'relationships', message: MSG.relationshipNeedsKey(r.oneTable, r.oneField, r.manyTable, r.manyField) }))
 }

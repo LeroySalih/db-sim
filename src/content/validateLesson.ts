@@ -60,6 +60,12 @@ const MSG = {
     `${label}: ${what} uses the ${kind} "${name}", which is not in the starting database. `
     + `A ${check} check can only use tables and fields that exist at the start; this lesson's exercise creates ${name}. `
     + 'Put the creation in a different lesson or check the table design with tableExists/field/primaryKey checks instead.',
+  keyLiteral: (label: string, what: string, fragment: string) =>
+    `${label}: ${what} picks records by their ID numbers (${fragment}), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead, e.g. Genre = 'Sci-Fi'.`,
+  exampleKeyLiteral: (label: string, fragment: string) =>
+    `${label}: the model answer's query picks records by their ID numbers (${fragment}), but the hidden data has different IDs, so it only works for the visible rows.`,
+  mayBeCreated: (label: string, name: string, check: 'query' | 'report') =>
+    `${label}: if this lesson's exercise creates "${name}", note that ${check} checks only see the start database (see describe_check_kinds); otherwise check the spelling.`,
   noRows: (label: string, what: string, dataset: string) => `${label}: ${what} gives no rows on the ${dataset} data; the first column of the first row is the expected total.`,
   emptyVisible: (label: string) => `${label}: The reference query returns no rows on the visible data, so a pupil query that finds nothing would pass. Check the criteria in referenceSql.`,
   emptyHidden: (label: string) => `${label}: The reference query returns no rows on the hidden data. Check that this is intended (set "allowEmptyResult": true if it is).`,
@@ -86,10 +92,40 @@ function labelOf(checkId: string): string {
 
 // ----- static lint of reference SQL -----
 
-/** The SQL with the inside of every '…' string and "…" identifier blanked (same length). */
-function blankStrings(sql: string): string {
-  return sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"/g, (m) => m[0] + ' '.repeat(m.length - 2) + m[m.length - 1])
+/**
+ * Two same-length copies of the SQL: `code` with comments (line comments and block comments) turned into spaces, and
+ * `blank` with the inside of every '…' string and "…" identifier blanked too.
+ */
+function scanSql(sql: string): { code: string; blank: string } {
+  let code = ''
+  let blank = ''
+  let i = 0
+  while (i < sql.length) {
+    const ch = sql[i]
+    if (ch === '-' && sql[i + 1] === '-') {
+      const end = sql.indexOf('\n', i) < 0 ? sql.length : sql.indexOf('\n', i)
+      code += ' '.repeat(end - i); blank += ' '.repeat(end - i); i = end
+    } else if (ch === '/' && sql[i + 1] === '*') {
+      const close = sql.indexOf('*/', i + 2)
+      const end = close < 0 ? sql.length : close + 2
+      const spaces = sql.slice(i, end).replace(/[^\n]/g, ' ')
+      code += spaces; blank += spaces; i = end
+    } else if (ch === "'" || ch === '"') {
+      let j = i + 1
+      while (j < sql.length) {
+        if (sql[j] === ch && sql[j + 1] === ch) j += 2
+        else if (sql[j] === ch) break
+        else j++
+      }
+      const end = Math.min(j + 1, sql.length)
+      code += sql.slice(i, end)
+      blank += ch + ' '.repeat(Math.max(0, end - i - 2)) + (end - i >= 2 ? sql[end - 1] : '')
+      i = end
+    } else { code += ch; blank += ch; i++ }
+  }
+  return { code, blank }
 }
+const blankStrings = (sql: string) => scanSql(sql).blank
 
 /** Top-level select-list items as [start, end) ranges of `sql` (none when the statement is not a plain SELECT). */
 function selectItems(blank: string): [number, number][] {
@@ -127,8 +163,10 @@ function wrapped(t: string): boolean {
 /** True when the item compares at its own level (outside nested calls), giving 1/0 instead of -1/0. */
 function isBareComparison(item: string): boolean {
   let t = item.trim().replace(/^distinct\s+/i, '')
-  if (t.startsWith('-') || /^case\b/i.test(t)) return false
+  // -(…) and CASE give -1/0 themselves; a CASE anywhere is the author choosing the values.
+  if (t.startsWith('-') || /\bcase\b/i.test(t)) return false
   while (wrapped(t)) t = t.slice(1, -1).trim()
+  if (/^select\b/i.test(t)) return false // a scalar subquery: its WHERE is not a select-list comparison
   let depth = 0
   let level = ''
   for (const ch of t) {
@@ -147,19 +185,62 @@ function isBareComparison(item: string): boolean {
  */
 export function lintReferenceSql(sql: string): string[] {
   const out: string[] = []
-  const blank = blankStrings(sql)
+  const { code, blank } = scanSql(sql)
   const seen = new Set<string>()
   for (const m of blank.matchAll(/(?<![\w.])(date|datetime|strftime)\s*\(/gi)) {
     const fn = `${m[1]}(`
     if (!seen.has(fn.toLowerCase())) { seen.add(fn.toLowerCase()); out.push(MSG.lintDate(fn)) }
   }
-  if (/'now'/i.test(sql)) out.push(MSG.lintDate("'now'"))
+  // 'now' as an argument of a function (date('now'), datetime(x, 'now')), not as an ordinary value.
+  if (/[(,]\s*'now'/i.test(code)) out.push(MSG.lintDate("'now'"))
   const round = /(?<![\w.])(round)\s*\(/i.exec(blank)
   if (round) out.push(MSG.lintRound(`${round[1]}(`))
   for (const [a, b] of selectItems(blank)) {
-    if (isBareComparison(blank.slice(a, b))) out.push(MSG.lintBoolean(sql.slice(a, b).trim()))
+    if (isBareComparison(blank.slice(a, b))) out.push(MSG.lintBoolean(code.slice(a, b).trim()))
   }
   return out
+}
+
+const NUM = '[-+]?\\d+(?:\\.\\d+)?'
+
+/**
+ * The first place the SQL picks records by literal ID numbers: one of `keys` (primary-key or AutoNumber
+ * field names, optionally table-qualified) compared with a number, IN a list of numbers or BETWEEN two
+ * numbers, either way round. Strings, comments, parameters, subqueries and joins on other fields are not
+ * flagged. Returns the text as written, or undefined.
+ */
+export function findKeyLiteral(sql: string, keys: string[]): string | undefined {
+  if (keys.length === 0) return undefined
+  const { code, blank } = scanSql(sql)
+  const key = `(?:\\w+\\.)?(?:${keys.map(escapeRe).join('|')})\\b`
+  const op = '(?:==|=|<>|!=|<=|>=|<|>)'
+  const patterns = [
+    `(?<![\\w.])${key}\\s*(?:(?:not\\s+)?in\\s*\\(\\s*${NUM}\\s*(?:,\\s*${NUM}\\s*)*\\)|between\\s+${NUM}\\s+and\\s+${NUM}|${op}\\s*${NUM}(?![\\w.]))`,
+    `(?<![\\w.])${NUM}\\s*${op}\\s*${key}`,
+  ]
+  let best: RegExpExecArray | null = null
+  for (const p of patterns) {
+    const m = new RegExp(p, 'i').exec(blank)
+    if (m && (!best || m.index < best.index)) best = m
+  }
+  return best ? code.slice(best.index, best.index + best[0].length) : undefined
+}
+
+/** Primary-key and AutoNumber field names of a model (where ID numbers live). */
+const keyNames = (model: DatabaseModel) =>
+  [...new Set(model.tables.flatMap((t) => [...t.primaryKey, ...t.fields.filter((f) => f.type === 'AutoNumber').map((f) => f.name)]))]
+
+/** The first criterion of the model answer's query that picks records by literal ID numbers, as "Field: criterion". */
+function exampleKeyLiteral(c: QueryCheck, example: { model: DatabaseModel }): string | undefined {
+  const keys = keyNames(c.referenceModel).map(lower)
+  const q = example.model.queries.find((x) => lower(x.name) === lower(c.query))
+  for (const col of q?.columns ?? []) {
+    const name = col.field.split('.').pop()!.replace(/^\[|\]$/g, '')
+    if (!keys.includes(lower(name))) continue
+    const hit = col.criteria.find((cr) => new RegExp(`^\\s*(?:(?:not\\s+)?in\\s*\\(\\s*${NUM}|between\\s+${NUM}|(?:=|<>|<=|>=|<|>)?\\s*${NUM}\\s*$)`, 'i').test(cr))
+    if (hit !== undefined) return `${name}: ${hit.trim()}`
+  }
+  return undefined
 }
 
 // ----- reference SQL on the scenario's data -----
@@ -173,7 +254,7 @@ interface SqlJob {
   sortKeys?: string[]
   optIns?: QueryCheckOptIns
 }
-interface Findings { problems: string[]; warnings: string[]; createdName: boolean }
+interface Findings { problems: string[]; warnings: string[]; createdName: boolean; keyLiteral: boolean }
 
 /** Tables and fields the checks name that the start lacks: what the exercise asks the pupil to create (lower case). */
 function createdNames(task: TaskDef): Set<string> {
@@ -200,7 +281,7 @@ function createdNames(task: TaskDef): Set<string> {
 function singleSource(sql: string): string | undefined {
   const blank = blankStrings(sql)
   if ((blank.match(/\bfrom\b/gi) ?? []).length !== 1 || /\bjoin\b/i.test(blank)) return undefined
-  const m = /\bfrom\s+[[`"]?(\w+)[\]`"]?\s*(?:$|;|\b(?:where|order|group|limit)\b)/i.exec(blank)
+  const m = /\bfrom\s+[[`"]?(\w+)[\]`"]?(?:\s+(?:as\s+)?(?!(?:where|order|group|limit)\b)\w+)?\s*(?:$|;|\b(?:where|order|group|limit)\b)/i.exec(blank)
   return m?.[1]
 }
 
@@ -214,12 +295,18 @@ async function referenceFindings(c: Check, created: Set<string>): Promise<Findin
   } else if (c.kind === 'report' && c.result) {
     ;({ referenceModel: model, visible, hidden } = c.result)
     jobs = c.result.totals.map((t, i) => ({ what: `the reference SQL of total ${i + 1}`, sql: t.referenceSql, runs: [[]], check: 'report' as const, needsRow: true }))
-  } else return { problems: [], warnings: [], createdName: false }
+  } else return { problems: [], warnings: [], createdName: false, keyLiteral: false }
   const label = labelOf(c.id)
-  const f: Findings = { problems: [], warnings: [], createdName: false }
+  const f: Findings = { problems: [], warnings: [], createdName: false, keyLiteral: false }
+  const keys = keyNames(model)
   for (const job of jobs) {
     const what = job.check === 'query' ? 'the reference SQL' : job.what
     for (const m of lintReferenceSql(job.sql)) f.problems.push(MSG.lint(label, what, m))
+    const ids = job.optIns?.allowKeyLiterals ? undefined : findKeyLiteral(job.sql, keys)
+    if (ids !== undefined) {
+      f.keyLiteral = true
+      f.problems.push(MSG.keyLiteral(label, job.check === 'query' ? 'The reference query' : `The ${job.what.replace(/^the /, '')}`, ids))
+    }
   }
   const startTables = new Set(model.tables.map((t) => lower(t.name)))
   const startFields = new Set(model.tables.flatMap((t) => t.fields.map((x) => lower(x.name))))
@@ -245,7 +332,10 @@ async function referenceFindings(c: Check, created: Set<string>): Promise<Findin
             if (missing && absent && created.has(lower(missingName))) {
               f.createdName = true
               f.problems.push(MSG.createdByExercise(label, job.what, missing[1].toLowerCase() === 'table' ? 'table' : 'field', missingName, job.check))
-            } else f.problems.push(MSG.sqlFails(label, job.what, name, errorText(e)))
+            } else {
+              f.problems.push(MSG.sqlFails(label, job.what, name, errorText(e)))
+              if (missing && absent) f.problems.push(MSG.mayBeCreated(label, missingName, job.check))
+            }
             break
           }
           if (job.needsRow && rows.length === 0) f.problems.push(MSG.noRows(label, job.what, name))
@@ -272,7 +362,7 @@ async function referenceFindings(c: Check, created: Set<string>): Promise<Findin
       db.close()
     }
   }
-  return { problems: [...new Set(f.problems)], warnings: [...new Set(f.warnings)], createdName: f.createdName }
+  return { problems: [...new Set(f.problems)], warnings: [...new Set(f.warnings)], createdName: f.createdName, keyLiteral: f.keyLiteral }
 }
 
 // ----- the model answer -----
@@ -303,17 +393,9 @@ async function exampleProblems(x: unknown): Promise<string[]> {
   return []
 }
 
-/** Whether the SQL or the model answer's query picks rows by literal primary-key values (a hard-coded list of IDs). */
+/** Whether the reference SQL or the model answer's query picks rows by literal ID numbers (a hard-coded list of IDs). */
 function usesKeyLiterals(c: QueryCheck, example: { model: DatabaseModel }): boolean {
-  const keys = c.referenceModel.tables.flatMap((t) => t.primaryKey)
-  const blank = blankStrings(c.referenceSql)
-  const inSql = keys.some((k) => new RegExp(`\\b${escapeRe(k)}\\b\\s*(?:(?:not\\s+)?in\\s*\\(\\s*\\d|between\\s+\\d|(?:=|<>|<=|>=|<|>)\\s*\\d)`, 'i').test(blank))
-  const q = example.model.queries.find((x) => lower(x.name) === lower(c.query))
-  const inQuery = !!q?.columns.some((col) => {
-    const name = col.field.split('.').pop()!.replace(/^\[|\]$/g, '')
-    return keys.some((k) => lower(k) === lower(name)) && col.criteria.some((cr) => /\d/.test(cr))
-  })
-  return inSql || inQuery
+  return findKeyLiteral(c.referenceSql, keyNames(c.referenceModel)) !== undefined || exampleKeyLiteral(c, example) !== undefined
 }
 
 const cellKey = (v: CellValue | unknown) => (v === true ? '-1' : v === false ? '0' : v === null || v === undefined ? '' : String(v).trim().toLowerCase())
@@ -395,7 +477,7 @@ export async function checkLesson(input: Lesson, opts: CheckLessonOptions = {}):
       const f = await referenceFindings(c, created)
       problems.push(...f.problems)
       warnings.push(...f.warnings)
-      if (f.createdName) quiet.add(c.id)
+      if (f.createdName || f.keyLiteral) quiet.add(c.id)
     }
 
     const startResults = await runChecks(task.checks, structuredClone(task.start))
@@ -416,6 +498,11 @@ export async function checkLesson(input: Lesson, opts: CheckLessonOptions = {}):
     if (bad.length || !isDatabase(example)) {
       problems.push(...bad)
       return { ok: false, problems, atStart, warnings }
+    }
+    for (const c of task.checks) {
+      if (c.kind !== 'query' || (c as QueryCheckOptIns).allowKeyLiterals) continue
+      const ids = exampleKeyLiteral(c, example)
+      if (ids !== undefined) warnings.push(MSG.exampleKeyLiteral(labelOf(c.id), ids))
     }
     const results = await runChecks(task.checks, structuredClone({ model: example.model, data: example.data }))
     const withExample = criteria.map((c) => {

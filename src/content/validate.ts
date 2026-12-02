@@ -332,6 +332,8 @@ export interface QueryCheckOptIns {
   allowEmptyResult?: boolean
   /** The right answer really is every record of the table: do not warn about it. */
   allowAllRows?: boolean
+  /** The reference may pick records by ID numbers (the hidden data has different IDs, so this is rarely right). */
+  allowKeyLiterals?: boolean
 }
 
 // ----- messages (drafted wording, listed in docs/superpowers/plans/ui-wording-for-review.md) -----
@@ -520,7 +522,7 @@ const CHECK_SPECS: { [K in Check['kind']]: KindSpec } = {
     },
   },
   query: {
-    required: ['query', 'referenceSql', 'orderMatters', 'columnOrderMatters'], optional: ['sortKeys', 'parameterRuns', 'allowEmptyResult', 'allowAllRows'], filled: FILLED_IN,
+    required: ['query', 'referenceSql', 'orderMatters', 'columnOrderMatters'], optional: ['sortKeys', 'parameterRuns', 'allowEmptyResult', 'allowAllRows', 'allowKeyLiterals'], filled: FILLED_IN,
     check: (c, p, x) => {
       nonBlank(c, join(p, 'query'), x.query)
       nonBlank(c, join(p, 'referenceSql'), x.referenceSql, SQL_MAX)
@@ -529,6 +531,7 @@ const CHECK_SPECS: { [K in Check['kind']]: KindSpec } = {
       names(c, join(p, 'sortKeys'), x.sortKeys)
       bool(c, join(p, 'allowEmptyResult'), x.allowEmptyResult)
       bool(c, join(p, 'allowAllRows'), x.allowAllRows)
+      bool(c, join(p, 'allowKeyLiterals'), x.allowKeyLiterals)
       objects(c, join(p, 'parameterRuns'), x.parameterRuns, ['pupil', 'reference'], [], (rp, run) => {
         map(c, join(rp, 'pupil'), run.pupil, (vp, v) => anyText(c, vp, v))
         items(c, join(rp, 'reference'), run.reference, (vp, v) => {
