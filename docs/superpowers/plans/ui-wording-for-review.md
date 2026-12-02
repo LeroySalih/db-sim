@@ -152,6 +152,14 @@ should never reach.
 - Create → Report with no table or query selected in the navigation pane and none open as the active datasheet (ui/reports/createReports QUICK_REPORT_NO_SOURCE): Select a table or query in the Navigation Pane first, and then click Report.
 - Generated report controls (reports/generate; captions and names): title label lblReportTitle (caption = the title, default the report name), txtReportDate =Date(), Page Header labels lbl<Field> (caption = field name) and line lnPageHeader, txt<Field>, footer labels Sum / Avg / Min / Max / Count with txtGroup1Sum<Field>, txtReportCount…, Page Footer txtNow =Now() and txtPage ="Page " & [Page] & " of " & [Pages]
 
+### Print Preview (Plan 4 Task 9)
+
+- Print Preview ribbon tab (ui/reports/ReportPreview; tab, then groups and their buttons): Print Preview; Print (Print); Page Layout (Portrait, Landscape); Zoom (Fit Page, 100%, 50%); Navigation (First Page, Previous Page, Next Page, Last Page); Data (Refresh All); Close Preview (Close Print Preview)
+- Page navigator above the pages (ui/reports/ReportPreview; visible text, then the buttons' and box's accessible names): Page: [n] of N; First page / Previous page / Next page / Last page; Current Page
+- Accessible names (ui/reports/ReportPreview): the pages area "Report pages" (a document); each page "Page 1", "Page 2"…; the warnings line is a status region listing the report's warnings (e.g. "This report is wider than the page.")
+- Cancel on the Enter Parameter Value box when a report's source query has prompts (ui/reports/ReportPreview PARAMETERS_CANCELLED): No parameter value was entered, so the report can't be shown. Click Refresh All to enter it.
+- Print Preview of a report that is not in the database any more (ui/reports/ReportPreview MISSING_REPORT; defensive): The report 'rptName' does not exist.
+
 ### Table Design
 
 - Switch an unsaved table design to Datasheet view (ui/design/TableDesign canSwitchView, Yes/No): You must save the table first. Do you want to save it now?
@@ -376,3 +384,4 @@ previous section.
 - Report summaries (reports/generate): Group Footers are shown only when a summary is chosen; each kind is one row with a label (Sum, Avg, Min, Max, Count) in the first free place inside the page (the left edge, or just after a total), or on a line of its own above the totals when there is no room, the totals under their columns; the same rows go in the Report Footer. Access also adds a "Summary for 'Genre' = … (n detail records)" line and "Grand Total"; check.
 - Create → Report (quick report, ui/reports/createReports): saves the report straight away under the source's name plus a number and opens Print Preview (Access opens it unsaved in Layout view); all fields, Stepped, portrait unless too wide, when a message box (info) says "The report was made landscape so every column fits." once Print Preview is open.
 - Object names (forms/generate uniqueObjectName): a taken name that ends in a number counts on from it (Report1 → Report2, not Report11); other taken names get 1, 2… added.
+- Print Preview (Plan 4 Task 9, ui/reports/ReportPreview): one page is shown at a time (Access can show two or more); zoom is Fit Page / 100% / 50% only (Access has a zoom box and more steps); PageUp/PageDown change page and Ctrl+P prints (the browser's print box, every page on its own A4 sheet, no margins added). Portrait/Landscape save the change to the report straight away (Access marks the design as changed and asks on close). Refresh All asks a source query's parameters again; a change to the data shows when the preview is next in front, with the same answers. Close Print Preview closes a saved report's tab, or goes back to Design view for an unsaved design (Access goes back to the view it came from). Check each.

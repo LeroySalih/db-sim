@@ -1,0 +1,83 @@
+/* Printing a report (Plan 4 Task 9). Applies only while a Print Preview is the document in front:
+   everything else (title bar, ribbon, navigation pane, task sidebar, document tabs, other
+   documents, the preview's own toolbar and warnings) is hidden, and every page of the preview is
+   printed at 100% (no zoom transform, no desk) on its own sheet. The sheet size and orientation
+   come from the @page rule ReportPreview puts in <style data-print-page> before window.print(). */
+
+@media print {
+  :root:has(.doc-panel:not([hidden]) .report-preview) body,
+  :root:has(.doc-panel:not([hidden]) .report-preview) #root {
+    margin: 0;
+    padding: 0;
+    background: #fff;
+  }
+
+  :root:has(.doc-panel:not([hidden]) .report-preview) .shell {
+    display: block;
+    height: auto;
+    min-height: 0;
+    min-width: 0;
+    overflow: visible;
+  }
+
+  /* Only the documents area of the shell, and in it only the preview pages. */
+  :root:has(.doc-panel:not([hidden]) .report-preview) .shell > :not(.shell-main),
+  :root:has(.doc-panel:not([hidden]) .report-preview) .shell-main > :not(.shell-documents),
+  :root:has(.doc-panel:not([hidden]) .report-preview) .documents > :not(.doc-panel),
+  :root:has(.doc-panel:not([hidden]) .report-preview) .doc-panel[hidden],
+  :root:has(.doc-panel:not([hidden]) .report-preview) .report-preview > :not(.rp-desk),
+  :root:has(.doc-panel:not([hidden]) .report-preview) .dialog-backdrop {
+    display: none !important;
+  }
+
+  :root:has(.doc-panel:not([hidden]) .report-preview) .shell-main,
+  :root:has(.doc-panel:not([hidden]) .report-preview) .shell-documents,
+  :root:has(.doc-panel:not([hidden]) .report-preview) .documents,
+  :root:has(.doc-panel:not([hidden]) .report-preview) .doc-panel,
+  :root:has(.doc-panel:not([hidden]) .report-preview) .report-preview,
+  :root:has(.doc-panel:not([hidden]) .report-preview) .rp-desk,
+  :root:has(.doc-panel:not([hidden]) .report-preview) .rp-sizer {
+    display: block;
+    width: auto !important;
+    height: auto !important;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    background: none;
+    box-shadow: none;
+  }
+
+  :root:has(.doc-panel:not([hidden]) .report-preview) .rp-scale {
+    transform: none !important;
+    width: auto !important;
+  }
+
+  /* Every page (not only the one shown on screen), one per sheet, at its placed size. */
+  :root:has(.doc-panel:not([hidden]) .report-preview) .rp-page {
+    display: block !important;
+    margin: 0;
+    box-shadow: none;
+    break-after: page;
+    page-break-after: always;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  /* 1123px is a hair over 297mm at 96dpi: keep each page on one sheet. */
+  :root:has(.doc-panel:not([hidden]) .report-preview) .rp-page.portrait {
+    width: 210mm !important;
+    height: 296.5mm !important;
+  }
+
+  :root:has(.doc-panel:not([hidden]) .report-preview) .rp-page.landscape {
+    width: 297mm !important;
+    height: 209.5mm !important;
+  }
+
+  :root:has(.doc-panel:not([hidden]) .report-preview) .rp-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}

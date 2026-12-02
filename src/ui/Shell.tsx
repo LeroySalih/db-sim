@@ -12,6 +12,7 @@ import { DocumentTabs } from './DocumentTabs'
 import { DocErrorBoundary } from './ErrorBoundary'
 import { formWizardHandler, quickFormHandler } from './forms/createForms'
 import { quickReportHandler, reportWizardHandler } from './reports/createReports'
+import { ReportPreview } from './reports/ReportPreview'
 import { FormDesign } from './forms/FormDesign'
 import { FormView } from './forms/FormView'
 import { NavPane } from './NavPane'
@@ -59,7 +60,8 @@ export interface ViewProps {
  *   'query:datasheet' / 'query:sql'     // Task 14
  *   'form:form': FormView               // Plan 4 Task 5
  *   'form:design': FormDesign           // Plan 4 Task 6
- *   'report:preview' / 'report:design'  // Plan 4 Tasks 9, 10 (placeholders until then)
+ *   'report:preview': ReportPreview     // Plan 4 Task 9
+ *   'report:design'                     // Plan 4 Task 10 (placeholder until then)
  * Views publish contextual ribbon groups and a save handler with `useRibbonGroups` /
  * `useDocHandlers` from ./viewHost.
  */
@@ -72,7 +74,7 @@ const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {
   'query:sql': SqlView,
   'form:form': FormView,
   'form:design': FormDesign,
-  'report:preview': ObjectPlaceholderView,
+  'report:preview': ReportPreview,
   'report:design': ObjectPlaceholderView,
 }
 
