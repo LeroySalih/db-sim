@@ -269,6 +269,43 @@ describe('Report Wizard', () => {
     expect(savedReport('tblBooks1')).toBeDefined()
   })
 
+  it('no hidden sort or count comes back: grouping, clearing row 1 and changing the source reset them', async () => {
+    const user = setup()
+    const wizard = await openWizard(user)
+    await addFields(user, wizard, ['Genre', 'Title', 'Price'])
+    const sort1 = () => within(wizard).getByRole('combobox', { name: 'Sort field 1' })
+    const sort2 = () => within(wizard).getByRole('combobox', { name: 'Sort field 2' })
+    // grouping a sorted field drops its sort row; row 2 moves up
+    await user.selectOptions(sort1(), 'Genre')
+    await user.selectOptions(sort2(), 'Title')
+    await user.click(within(wizard).getByRole('button', { name: 'Add group' }))
+    expect(sort1()).toHaveDisplayValue('Title')
+    expect(sort2()).toHaveDisplayValue('(none)')
+    await user.click(within(wizard).getByRole('button', { name: 'Remove group' }))
+    expect(sort1()).toHaveDisplayValue('Title')
+    expect(sort2()).toHaveDisplayValue('(none)')
+    // clearing row 1 clears row 2
+    await user.selectOptions(sort2(), 'Price')
+    await user.click(within(wizard).getByRole('button', { name: 'Sort order 2' }))
+    await user.selectOptions(sort1(), '(none)')
+    expect(sort2()).toHaveDisplayValue('(none)')
+    expect(sort2()).toBeDisabled()
+    // changing the source clears the sort and Count rows
+    await user.selectOptions(sort1(), 'Title')
+    await user.click(within(wizard).getByRole('checkbox', { name: 'Count rows' }))
+    const source = within(wizard).getByRole('combobox', { name: 'Tables/Queries' })
+    await user.selectOptions(source, 'Table: tblLoans')
+    await user.selectOptions(source, 'Table: tblBooks')
+    expect(within(wizard).getByRole('checkbox', { name: 'Count rows' })).not.toBeChecked()
+    await addFields(user, wizard, ['Title'])
+    expect(sort1()).toHaveDisplayValue('(none)')
+    await user.click(within(wizard).getByRole('button', { name: 'Finish' }))
+    await previewOf('tblBooks1')
+    const def = savedReport('tblBooks1')!
+    expect(def.sort).toEqual([])
+    expect(def.reportFooter.controls).toEqual([])
+  })
+
   it('Cancel (or Escape) changes nothing and gives focus back to the ribbon', async () => {
     const user = setup()
     const before = api!.getState().ws
@@ -312,7 +349,21 @@ describe('quick report (Create → Report)', () => {
     expect(def.reportHeader.controls[0].caption).toBe('tblMembers')
     expect(def.pageHeader.controls.filter((c) => c.kind === 'label').map((c) => c.caption)).toEqual(['MemberID', 'FirstName', 'Surname', 'Year', 'Email'])
     expect(def.detail.controls.map((c) => c.source)).toEqual(['MemberID', 'FirstName', 'Surname', 'Year', 'Email'])
+    // portrait fits: no message
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a table too wide for portrait opens landscape and says so', async () => {
+    const user = setup()
+    await user.click(within(tablesList()).getByText('tblBooks'))
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: 'Report' }))
+    expect(await previewOf('tblBooks1')).toBeInTheDocument()
+    const box = await screen.findByRole('dialog', { name: 'Database Practice' })
+    expect(box).toHaveTextContent('The report was made landscape so every column fits.')
+    await user.click(within(box).getByRole('button', { name: 'OK' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(savedReport('tblBooks1')!.page.orientation).toBe('landscape')
   })
 
   it('says so when there is no table or query to build on', async () => {

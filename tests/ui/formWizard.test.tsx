@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from '../../src/App'
@@ -231,6 +231,22 @@ describe('Form Wizard', () => {
     expect(api!.getState().ws).toBe(before)
     expect(screen.queryAllByRole('tab', { name: /frm|Form\d/ })).toHaveLength(0)
     expect(within(formsList()).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['frmBooks'])
+  })
+
+  it('Escape while saving, or while composing text, does not close the wizard; Cancel waits too', async () => {
+    const user = setup()
+    const wizard = await openWizard(user)
+    await user.dblClick(within(wizard).getByRole('option', { name: 'Title' }))
+    const title = within(wizard).getByRole('textbox', { name: 'What title do you want for your form?' })
+    fireEvent.keyDown(title, { key: 'Escape', isComposing: true })
+    expect(screen.getByRole('dialog', { name: 'Form Wizard' })).toBeInTheDocument()
+    fireEvent.click(within(wizard).getByRole('button', { name: 'Finish' }))
+    fireEvent.keyDown(title, { key: 'Escape' })
+    fireEvent.click(within(wizard).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('dialog', { name: 'Form Wizard' })).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: 'tblBooks1' })).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Form Wizard' })).toBeNull())
+    expect(savedForm('tblBooks1')).toBeDefined()
   })
 
   it('Tab stays inside the wizard', async () => {

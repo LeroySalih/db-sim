@@ -48,6 +48,19 @@ const tblClash: Table = {
   primaryKey: [],
 }
 
+/** Eight Short Text and Yes/No fields. */
+const tblText8: Table = {
+  name: 'tblText8',
+  fields: Array.from({ length: 8 }, (_, i) => ({ name: `F${i + 1}`, type: i % 2 === 0 ? ('ShortText' as const) : ('YesNo' as const) })),
+  primaryKey: [],
+}
+
+const tblMoney8: Table = {
+  name: 'tblMoney8',
+  fields: Array.from({ length: 8 }, (_, i) => ({ name: `M${i + 1}`, type: 'Currency' as const })),
+  primaryKey: [],
+}
+
 const col = (table: string, field: string, extra: Partial<GridColumn> = {}): GridColumn => ({ table, field, show: true, criteria: [], ...extra })
 const query = (name: string, sources: string[], columns: GridColumn[], extra: Partial<QueryDef> = {}): QueryDef => ({
   name,
@@ -66,11 +79,22 @@ const qryCheap = query('qryCheap', ['tblBooks'], [
 
 function ws(): Workspace {
   const base = newWorkspace(starterLibrary.model, starterLibrary.data)
-  const extra = [numbers('tblNums8', 8), numbers('tblNums10', 10), tblWide, tblClash]
+  const extra = [numbers('tblNums8', 8), numbers('tblNums9', 9), numbers('tblNums10', 10), numbers('tblNums12', 12), numbers('tblNums16', 16), tblWide, tblClash, tblText8, tblMoney8]
   return {
     ...base,
     model: { ...base.model, tables: [...base.model.tables, ...extra], queries: [qryCheap] },
-    data: { ...base.data, tblNums8: [], tblNums10: [], tblWide: [], tblClash: [] },
+    data: {
+      ...base.data,
+      tblNums8: [],
+      tblNums9: [],
+      tblNums10: [],
+      tblNums12: [],
+      tblNums16: [],
+      tblWide: [],
+      tblClash: [],
+      tblText8: [],
+      tblMoney8: [],
+    },
   }
 }
 
@@ -485,5 +509,82 @@ describe('generated reports build', () => {
     expect(all7.warnings).not.toContain(WIDER_THAN_PAGE)
     const wide = await build(w, generateReport(opts({ source: 'tblWide', fields: tblWide.fields.map((f) => f.name) }), w))
     expect(wide.warnings).not.toContain(WIDER_THAN_PAGE)
+  })
+
+  it('Block layouts fit the page (portrait and landscape asked for), and build with no warning', async () => {
+    const w = ws()
+    const cases: [string, string[]][] = [
+      ['tblBooks', starterLibrary.model.tables[0].fields.map((f) => f.name)],
+      ['tblText8', tblText8.fields.map((f) => f.name)],
+      ['tblNums12', numbers('x', 12).fields.map((f) => f.name)],
+    ]
+    for (const [source, fields] of cases) {
+      for (const orientation of ['portrait', 'landscape'] as const) {
+        const def = generateReport(opts({ source, fields, layout: 'block', orientation }), w)
+        const limit = def.page.orientation === 'portrait' ? 698 : 1027
+        expect(Math.max(...all(def).map(right)), `${source} ${orientation}`).toBeLessThanOrEqual(limit)
+        const cells = def.detail.controls
+        for (const a of cells) for (const b of cells) if (a !== b) expect(overlaps(a, b), `${source} ${a.name} ${b.name}`).toBe(false)
+        const r = await build(w, def)
+        expect(r.warnings, `${source} ${orientation}`).not.toContain(WIDER_THAN_PAGE)
+      }
+    }
+    // 20 Block columns cannot fit even at the smallest widths (label 24 + value 40 each): the
+    // engine's warning stays, as the pupil must choose fewer fields.
+    const tooMany = generateReport(opts({ source: 'tblWide', fields: tblWide.fields.map((f) => f.name), layout: 'block' }), w)
+    expect(tooMany.detail.controls.filter((c) => c.kind === 'textbox').every((c) => c.rect.w === 40)).toBe(true)
+    expect((await build(w, tooMany)).warnings).toContain(WIDER_THAN_PAGE)
+  })
+})
+
+describe('summary labels stay on the page', () => {
+  const sumFirstLast = (n: number, kinds: ('Sum' | 'Avg')[], layout: 'stepped' | 'block' = 'stepped', source = `tblNums${n}`, prefix = 'N') =>
+    opts({
+      source,
+      fields: Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`),
+      summaries: [
+        { field: `${prefix}1`, kinds },
+        { field: `${prefix}${n}`, kinds },
+      ],
+      layout,
+    })
+  const everyColumn = (n: number) =>
+    opts({ source: `tblNums${n}`, fields: Array.from({ length: n }, (_, i) => `N${i + 1}`), summaries: Array.from({ length: n }, (_, i) => ({ field: `N${i + 1}`, kinds: ['Sum' as const] })) })
+
+  it('totals in the first and last columns (and every column): labels inside the page, nothing overlaps, no warning', async () => {
+    const w = ws()
+    const all9 = [
+      sumFirstLast(8, ['Sum']),
+      sumFirstLast(9, ['Sum']),
+      sumFirstLast(10, ['Sum']),
+      sumFirstLast(12, ['Sum']),
+      sumFirstLast(16, ['Sum']),
+      sumFirstLast(9, ['Sum', 'Avg']),
+      sumFirstLast(16, ['Sum', 'Avg']),
+      sumFirstLast(8, ['Sum', 'Avg'], 'stepped', 'tblMoney8', 'M'),
+      sumFirstLast(8, ['Sum', 'Avg'], 'block', 'tblMoney8', 'M'),
+      everyColumn(9),
+      everyColumn(16),
+    ]
+    for (const o of all9) {
+      const def = generateReport(o, w)
+      const limit = def.page.orientation === 'portrait' ? 698 : 1027
+      const rf = def.reportFooter
+      expect(rf.controls.length).toBeGreaterThan(0)
+      for (const c of rf.controls) {
+        expect(c.rect.x, `${o.source} ${c.name}`).toBeGreaterThanOrEqual(0)
+        expect(right(c), `${o.source} ${c.name}`).toBeLessThanOrEqual(limit)
+        expect(rf.height).toBeGreaterThanOrEqual(c.rect.y + c.rect.h)
+      }
+      for (const a of rf.controls) for (const b of rf.controls) if (a !== b) expect(overlaps(a, b), `${o.source} ${a.name} ${b.name}`).toBe(false)
+      // every total still sits under its column
+      for (const t of rf.controls.filter((c) => c.kind === 'textbox')) {
+        const field = /\[(.*)\]/.exec(t.source!)![1]
+        const cell = def.detail.controls.find((c) => c.source === field)!
+        expect([t.rect.x, t.rect.w]).toEqual([cell.rect.x, cell.rect.w])
+      }
+      const r = await build(w, def)
+      expect(r.warnings, o.source).not.toContain(WIDER_THAN_PAGE)
+    }
   })
 })

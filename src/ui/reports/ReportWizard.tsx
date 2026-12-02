@@ -38,11 +38,18 @@ const MAX_GROUPS = 2
 const SUMMARY_KINDS = ['Sum', 'Avg', 'Min', 'Max'] as const
 const NONE = ''
 
+type SortRow = { field: string; dir: SortDir }
+const NO_SORT: SortRow[] = [
+  { field: NONE, dir: 'asc' },
+  { field: NONE, dir: 'asc' },
+]
+/** Row 1 empty: row 2 moves up when it is set, else both are cleared. */
+const packSort = (s: SortRow[]): SortRow[] => (s[0].field !== NONE ? s : s[1].field !== NONE ? [s[1], NO_SORT[1]] : NO_SORT)
+
 const sourceKey = (r: ObjectRef) => `${r.kind}:${r.name}`
 const lower = (s: string) => s.toLowerCase()
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 const clamp = (i: number, n: number) => Math.max(0, Math.min(i, n - 1))
-
 
 export function ReportWizard({ initial, openObject, close }: Props) {
   const { getState, run, confirm } = useApp()
@@ -63,10 +70,7 @@ export function ReportWizard({ initial, openObject, close }: Props) {
   const [groupsRaw, setGroups] = useState<string[]>([])
   const [groupCur, setGroupCur] = useState(0)
   const [groupPick, setGroupPick] = useState(NONE)
-  const [sortRaw, setSort] = useState<{ field: string; dir: SortDir }[]>([
-    { field: NONE, dir: 'asc' },
-    { field: NONE, dir: 'asc' },
-  ])
+  const [sortRaw, setSort] = useState<SortRow[]>(NO_SORT)
   const [sums, setSums] = useState<Record<string, SummaryKind[]>>({})
   const [countRows, setCountRows] = useState(false)
   const [layout, setLayout] = useState<ReportLayout>('stepped')
@@ -132,6 +136,8 @@ export function ReportWizard({ initial, openObject, close }: Props) {
     setChosenCur(0)
     setGroups([])
     setSums({})
+    setSort(NO_SORT)
+    setCountRows(false)
     if (!titleEdited) setTitle(next?.name ?? '')
   }
 
@@ -150,17 +156,21 @@ export function ReportWizard({ initial, openObject, close }: Props) {
     const i = chosen.indexOf(name)
     setChosen((c) => c.filter((f) => f !== name))
     setGroups((g) => g.filter((f) => f !== name))
+    dropSort(name)
     setChosenCur(clamp(i, chosen.length - 1))
   }
   const removeAll = () => {
     setChosen([])
     setGroups([])
+    setSort(NO_SORT)
     setChosenCur(0)
   }
 
   const addGroup = () => {
     if (pick === NONE || groups.length >= MAX_GROUPS) return
     setGroups([...groups, pick])
+    // a grouped field is sorted by its group: its sort row goes
+    dropSort(pick)
     setGroupCur(groups.length)
   }
   const removeGroup = (name = groups[clamp(groupCur, groups.length)]) => {
@@ -179,7 +189,11 @@ export function ReportWizard({ initial, openObject, close }: Props) {
     setGroupCur(j)
   }
 
-  const setSortField = (i: number, field: string) => setSort((s) => s.map((x, k) => (k === i ? { ...x, field } : x)))
+  // Sort rows are kept packed: row 2 is used only when row 1 is, so nothing hidden comes back later.
+  // Clearing row 1 clears row 2; a field that leaves (removed, or grouped) gives up its row.
+  const setSortField = (i: number, field: string) =>
+    setSort((s) => (i === 0 && field === NONE ? NO_SORT : packSort(s.map((x, k) => (k === i ? { ...x, field } : x)))))
+  const dropSort = (field: string) => setSort((s) => packSort(s.map((x) => (x.field === field ? { ...x, field: NONE } : x))))
   const toggleSortDir = (i: number) => setSort((s) => s.map((x, k) => (k === i ? { ...x, dir: x.dir === 'asc' ? 'desc' : 'asc' } : x)))
   const toggleSum = (field: string, kind: SummaryKind) =>
     setSums((s) => {

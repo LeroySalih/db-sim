@@ -68,7 +68,7 @@ const MAX_SORTS = 2
 const GAP = 8
 const ROW_H = 20
 const MIN_W = 40
-const BLOCK_LABEL = { w: 80, gap: 4 }
+const BLOCK_LABEL = { w: 80, gap: 4, min: 24 }
 const REPORT_HEADER = { height: 56, titleY: 8, titleH: 32, dateW: 160, dateH: 20 }
 const PAGE_HEADER = { height: 32, labelY: 4, lineY: 28 }
 const GROUP_HEADER = { height: 28, y: 4, indent: 24 }
@@ -123,6 +123,24 @@ export function columnWidth(f: FieldInfo): number {
     default:
       // a calculated query column
       return 140
+  }
+}
+
+/**
+ * Scales widths down by one factor so their sum is at most `target`, never below each one's `min`
+ * (those held at their minimum leave the rest of the room to the others). Widths are floored, so
+ * the sum never exceeds `target` unless the minimums alone do.
+ */
+function fitWidths(items: { w: number; min: number }[], target: number): number[] {
+  const atMin = new Set<number>()
+  for (;;) {
+    const free = items.map((_, i) => i).filter((i) => !atMin.has(i))
+    const room = target - [...atMin].reduce((a, i) => a + items[i].min, 0)
+    const total = free.reduce((a, i) => a + items[i].w, 0)
+    const f = total > 0 ? Math.max(0, room) / total : 0
+    const tooSmall = free.filter((i) => Math.floor(items[i].w * f) < items[i].min)
+    if (tooSmall.length === 0 || free.length === 0) return items.map((it, i) => (atMin.has(i) ? it.min : Math.floor(it.w * f)))
+    for (const i of tooSmall) atMin.add(i)
   }
 }
 
@@ -265,10 +283,11 @@ function generate(opts: GenerateReportOptions, ws: Workspace): GeneratedReport {
   if (rowRight(cols) > usable) {
     const n = detailFields.length
     const fixed = (n - 1) * GAP + (block ? n * BLOCK_LABEL.gap : 0)
-    const scalable = widths.reduce((a, b) => a + b, 0) + (block ? n * labelW : 0)
-    const f = Math.max(0, usable - fixed) / scalable
-    widths = widths.map((w) => Math.max(MIN_W, Math.floor(w * f)))
-    if (block) labelW = Math.max(MIN_W, Math.floor(labelW * f))
+    // Block labels share the scaling with the values, with a lower floor.
+    const items = [...widths.map((w) => ({ w, min: MIN_W })), ...(block ? [{ w: labelW * n, min: BLOCK_LABEL.min * n }] : [])]
+    const fitted = fitWidths(items, usable - fixed)
+    widths = fitted.slice(0, n)
+    if (block) labelW = Math.floor(fitted[n] / n)
     cols = layColumns(detailFields, widths, labelW, block)
   }
 
@@ -330,26 +349,34 @@ function generate(opts: GenerateReportOptions, ws: Workspace): GeneratedReport {
   // Summaries
   const summaryBand = (prefix: string): Band => {
     const controls: ReportControl[] = []
-    for (const [r, row] of rows.entries()) {
-      const y = FOOTER.top + FOOTER.pitch * r
+    let y = FOOTER.top
+    for (const row of rows) {
       if (row.kind === 'Count') {
         controls.push(control(ids, 'label', `lbl${prefix}Count`, { x: 0, y, w: FOOTER.labelW, h: ROW_H }, { caption: 'Count' }))
         controls.push(control(ids, 'textbox', `txt${prefix}Count`, { x: FOOTER.labelW + GAP, y, w: FOOTER.countW, h: ROW_H }, { source: '=Count(*)' }))
+        y += FOOTER.pitch
         continue
       }
       const rects = row.fields.map((f) => {
         const c = cols.find((x) => x.field === f)!
-        return { f, rect: { x: c.x, y, w: c.w, h: ROW_H } }
+        return { f, x: c.x, w: c.w }
       })
-      // The label goes at the left edge unless a total is there; then after the last total.
-      const clash = rects.some(({ rect }) => rect.x < FOOTER.labelW + GAP)
-      const labelX = clash ? Math.max(...rects.map(({ rect }) => rect.x + rect.w)) + GAP : 0
-      controls.push(control(ids, 'label', `lbl${prefix}${row.kind}`, { x: labelX, y, w: FOOTER.labelW, h: ROW_H }, { caption: row.kind }))
-      for (const { f, rect } of rects) {
-        controls.push(control(ids, 'textbox', `txt${prefix}${row.kind}${f.name}`, rect, { source: `=${row.kind}([${f.name}])` }))
+      // The label goes in the first free place in the row (the left edge, or just after a total)
+      // that is inside the page; when there is none, on a line of its own above the totals.
+      const free = (x: number) => x + FOOTER.labelW <= usable && rects.every((r) => x + FOOTER.labelW + GAP <= r.x || x >= r.x + r.w + GAP)
+      const labelX = [0, ...rects.map((r) => r.x + r.w + GAP)].find(free)
+      if (labelX === undefined) {
+        controls.push(control(ids, 'label', `lbl${prefix}${row.kind}`, { x: 0, y, w: FOOTER.labelW, h: ROW_H }, { caption: row.kind }))
+        y += FOOTER.pitch
+      } else {
+        controls.push(control(ids, 'label', `lbl${prefix}${row.kind}`, { x: labelX, y, w: FOOTER.labelW, h: ROW_H }, { caption: row.kind }))
       }
+      for (const r of rects) {
+        controls.push(control(ids, 'textbox', `txt${prefix}${row.kind}${r.f.name}`, { x: r.x, y, w: r.w, h: ROW_H }, { source: `=${row.kind}([${r.f.name}])` }))
+      }
+      y += FOOTER.pitch
     }
-    return { height: FOOTER.top + FOOTER.pitch * rows.length + FOOTER.bottom, controls }
+    return { height: y + FOOTER.bottom, controls }
   }
   const groupFooters: (Band | null)[] = groupFields.map((_, level) => (hasSummaries ? summaryBand(`Group${level + 1}`) : null))
 

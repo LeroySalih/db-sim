@@ -43,6 +43,12 @@ export function FormWizard({ initial, openObject, close }: Props) {
   const [title, setTitle] = useState(start?.name ?? '')
   const [titleEdited, setTitleEdited] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Set at once (state updates later): while the form is being saved, Escape and Cancel do nothing.
+  const busyRef = useRef(false)
+  const setBusyNow = (b: boolean) => {
+    busyRef.current = b
+    setBusy(b)
+  }
 
   const fields = useMemo(() => (source ? sourceFields(ws, source.name).map((f) => f.name) : []), [ws, source])
   const available = fields.filter((f) => !chosen.includes(f))
@@ -90,8 +96,8 @@ export function FormWizard({ initial, openObject, close }: Props) {
 
   const finish = async (e?: FormEvent) => {
     e?.preventDefault()
-    if (busy || !source || chosen.length === 0) return
-    setBusy(true)
+    if (busyRef.current || !source || chosen.length === 0) return
+    setBusyNow(true)
     const typed = title.trim() === '' ? source.name : title.trim()
     const state = getState()
     const openNames = state.docs.flatMap((d) => (d.kind === 'relationships' ? [] : [d.name]))
@@ -99,7 +105,7 @@ export function FormWizard({ initial, openObject, close }: Props) {
     const problem = checkObjectName(state.ws, name)
     if (problem) {
       await confirm(errorDialog(problem))
-      setBusy(false)
+      setBusyNow(false)
       titleRef.current?.focus()
       titleRef.current?.select()
       return
@@ -107,7 +113,7 @@ export function FormWizard({ initial, openObject, close }: Props) {
     const def = generateForm({ name, source: source.name, fields: chosen, layout, title: typed }, state.ws)
     const r = await run((w) => saveForm(w, def))
     if (!r.ok) {
-      setBusy(false)
+      setBusyNow(false)
       return
     }
     close()
@@ -116,7 +122,16 @@ export function FormWizard({ initial, openObject, close }: Props) {
 
   return (
     <div className="dialog-backdrop">
-      <div className="dialog form-wizard" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div
+        className="dialog form-wizard"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onKeyDown={(e) => {
+          // The modal host closes on Escape unless it is handled: not while saving or composing text.
+          if (e.key === 'Escape' && (busyRef.current || e.nativeEvent.isComposing)) e.preventDefault()
+        }}
+      >
         <div className="dialog-title" id={titleId}>
           Form Wizard
         </div>
@@ -197,7 +212,7 @@ export function FormWizard({ initial, openObject, close }: Props) {
             />
           </div>
           <div className="dialog-buttons">
-            <button type="button" onClick={() => !busy && close()}>
+            <button type="button" onClick={() => !busyRef.current && close()}>
               Cancel
             </button>
             <button type="submit" disabled={chosen.length === 0 || busy}>
