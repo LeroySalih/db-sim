@@ -1,0 +1,204 @@
+/* Query Design view: source boxes and join lines on top (relationships.css styles the boxes and
+   lines), the design grid below, Show Table tabs and the Join to Field box. */
+.query-design {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.qd-top {
+  position: relative;
+  flex: 1 1 45%;
+  min-height: 120px;
+  overflow: auto;
+  background: var(--bg-panel);
+  border-bottom: 4px solid var(--border);
+}
+
+.qd-canvas {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+}
+
+.qd-box:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.qd-bottom {
+  flex: 1 1 55%;
+  min-height: 160px;
+  overflow: auto;
+}
+
+/* ---- design grid ---- */
+.qg-grid {
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: var(--font-size);
+}
+
+.qg-grid th,
+.qg-grid td {
+  border: var(--border-width) solid var(--border);
+  height: 22px;
+  padding: 0;
+  white-space: nowrap;
+}
+
+.qg-corner {
+  width: 72px;
+  background: var(--bg-header);
+}
+
+.qg-selector {
+  width: 120px;
+  min-width: 120px;
+  height: 8px;
+  background: var(--bg-header);
+  cursor: pointer;
+  touch-action: none;
+}
+.qg-selector.selected {
+  background: var(--accent);
+}
+.qg-selector:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-offset) - 1px);
+}
+
+.qg-rowheader {
+  background: var(--bg-header);
+  font-weight: normal;
+  text-align: right;
+  padding: 0 6px 0 4px;
+  color: var(--text);
+}
+
+.qg-cell {
+  background: var(--bg);
+  overflow: hidden;
+}
+.qg-cell.selected {
+  background: var(--bg-selected);
+}
+
+.qg-input,
+.qg-select {
+  width: 100%;
+  box-sizing: border-box;
+  height: 21px;
+  border: none;
+  padding: 0 4px;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+}
+.qg-input:focus,
+.qg-select:focus {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.qg-text {
+  display: block;
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qg-check {
+  display: block;
+  margin: 3px auto;
+}
+
+.qg-combo {
+  display: flex;
+  align-items: center;
+}
+.qg-combo .qg-input {
+  flex: 1;
+  min-width: 0;
+}
+.qg-drop {
+  flex: none;
+  width: 16px;
+  height: 21px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+.qg-drop:disabled {
+  visibility: hidden;
+}
+
+.qg-list {
+  position: fixed;
+  z-index: 40;
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 2px 0;
+  list-style: none;
+  background: var(--bg);
+  border: var(--border-width) solid var(--border-strong);
+  box-shadow: 1px 2px 6px rgb(0 0 0 / 0.2);
+}
+.qg-option {
+  padding: 2px 8px;
+  white-space: nowrap;
+  cursor: default;
+}
+.qg-option:hover {
+  background: var(--bg-hover);
+}
+.qg-option.active {
+  background: var(--bg-selected);
+}
+
+/* ---- Show Table tabs ---- */
+.qd-show-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 8px 14px 0;
+  border-bottom: var(--border-width) solid var(--border);
+}
+.qd-show-tab {
+  padding: 3px 12px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-panel);
+  border: var(--border-width) solid var(--border);
+  border-bottom: none;
+  border-radius: var(--radius) var(--radius) 0 0;
+  cursor: pointer;
+}
+.qd-show-tab[aria-selected='true'] {
+  background: var(--bg);
+  font-weight: 600;
+}
+.qd-show-tab:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* ---- Join to Field ---- */
+.qd-join-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px 0;
+}
+.qd-join-body select {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: var(--border-width) solid var(--border);
+  padding: 2px;
+}

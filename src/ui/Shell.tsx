@@ -10,6 +10,7 @@ import { DocumentTabs } from './DocumentTabs'
 import { NavPane } from './NavPane'
 import { Ribbon } from './Ribbon'
 import { RelationshipsWindow } from './relationships/RelationshipsWindow'
+import { QueryDesign } from './query/QueryDesign'
 import { ViewHostProvider, useViewHost, type RibbonGroup } from './viewHost'
 import './shell.css'
 
@@ -43,6 +44,7 @@ const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {
   'table:datasheet': Datasheet,
   'table:design': TableDesign,
   relationships: RelationshipsWindow,
+  'query:design': QueryDesign,
 }
 
 /**
