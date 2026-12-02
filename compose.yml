@@ -1,0 +1,21 @@
+# Builds Database Practice (the Access-style revision site) and serves it with nginx
+# (port 8080 inside the container).
+# Deploy: git pull && docker compose up -d --build.
+# The server already runs a Cloudflare tunnel (container "cloudflared") on the external
+# "dino-app" network, so this stack joins that network and the tunnel reaches it as
+# http://db-sim-web:8080. No second cloudflared is needed.
+services:
+  web:
+    build: .
+    image: db-sim:latest
+    container_name: db-sim-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8085:8080"   # for curl checks on the server only (8080 is taken by mr-salih-web)
+    networks: [dino-app]
+    # The image's own HEALTHCHECK polls /healthz.
+
+networks:
+  dino-app:
+    name: dino-app
+    external: true   # created by the planner compose project, which must be running

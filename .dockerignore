@@ -1,0 +1,10 @@
+.git
+.npm-cache
+.superpowers
+node_modules
+dist
+playwright-report
+test-results
+docs
+e2e
+tests
