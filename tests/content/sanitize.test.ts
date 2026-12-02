@@ -2,7 +2,7 @@
 // The lesson HTML sanitiser (Plan 5 Task 1). Lesson HTML comes from a tool call and is rendered in
 // pupils' browsers, so everything outside a small allow-list must go, and what goes is reported.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MAX_DATA_IMAGE_CHARS, SANITIZE_LIMITS, maxAttributesPerTag, sanitizeLessonHtml } from '../../src/content/sanitize'
+import { MAX_DATA_IMAGE_CHARS, SANITIZE_LIMITS, backstopAttributesPerTag, maxAttributesPerTag, sanitizeLessonHtml } from '../../src/content/sanitize'
 import { REALISTIC_EXTRAS, REALISTIC_LESSONS } from './realisticLessons'
 import type { SanitizeStats } from '../../src/content/sanitize'
 
@@ -51,7 +51,7 @@ function assertSafe(html: string) {
 const TOO_MANY_TAGS = 'The text is too complicated: it has more than 2000 tags (opening and closing).'
 const TOO_DEEP = 'The text is too complicated: it has more than 100 nested or unclosed elements.'
 const TOO_MANY_DISALLOWED = 'The text is too complicated: it has more than 200 tags that are removed with their content (script, style, svg, form controls …).'
-const TOO_MANY_ATTRIBUTES = 'The text is too complicated: a tag has more than 100 attributes.'
+const TOO_MANY_ATTRIBUTES = 'The text is too complicated: a tag has more than 100 attributes. If you meant a less-than sign, write &lt;.'
 const TOO_MANY_OUTPUT_TAGS = 'The text is too complicated: it would make more than 2000 tags (each stray </p> or </br> makes a new element).'
 const UNCLOSED_FORMATTING = 'The text is too complicated: too many unclosed formatting tags (<em>, <b> …). Close each one, e.g. <em>text</em>.'
 const TOO_MUCH_NESTING = 'The text is too complicated: too much of it is inside deeply nested elements. Use fewer levels of nesting (close each element when it ends).'
@@ -627,8 +627,8 @@ describe('sanitizeLessonHtml: work stays linear (review fix round 4)', () => {
   }, WATCHDOG)
 })
 
-describe('sanitizeLessonHtml: pasted and legacy content (27 extras)', () => {
-  it('has 27 extras', () => expect(REALISTIC_EXTRAS.length).toBe(27))
+describe('sanitizeLessonHtml: pasted and legacy content (31 extras)', () => {
+  it('has 31 extras', () => expect(REALISTIC_EXTRAS.length).toBe(31))
   for (const { name, html } of REALISTIC_EXTRAS) {
     it(`accepts "${name}" safely and stably`, () => {
       const r = sanitizeLessonHtml(html)
@@ -792,34 +792,97 @@ describe('sanitizeLessonHtml: attribute tokenizer (review fix round 6)', () => {
     // Raw text ends only at '</name' followed by whitespace, '/' or '>'.
     expect(maxAttributesPerTag('<script></scriptx><p ' + names(150) + '></script>')).toBe(0)
   })
-  it('never counts fewer attributes than the parser gives an element (differential, 3,000 inputs)', async () => {
+  it('the tokenizer and the backstop together never count fewer attributes than the parser gives an element (differential, 4,000 inputs)', async () => {
     const FRAGS = ['<p', '<a', '<td', '<svg', '<math', '<style', '<script', '<textarea', '<title', '<noscript', '<template', '<SCRIPT', '<P',
+      '<!--<script>', '<mi>', '<mo>', '<foreignObject>', '<desc>', '<annotation-xml encoding=text/html>', '<![CDATA[', ']]>', '<p>', '<b>', '<div>',
+      '</svg>', '</math>', '<textarea>', '</textarea>', '<title>', '<plaintext>', '<template>', '<xmp>', '</xmp>', '<noembed>', '<style>',
       '</script>', '</style>', '</svg>', '</p>', '</', '<!--', '-->', '--!>', '<!', '<?', '>', '/>', ' ', ' ', ' ', '=', '="', "='", '"', "'", '`',
       'a', 'b', 'c=1', 'd', 'x:num', 'nowrap', 'checked', '\u0000', '<', 'q', 'href=x', '/', '\t', '\n', 'ab=cd', 'e="f g"', "h='<p z y'"]
     let seed = 6
     const rand = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff }
     const parser = new DOMParser()
-    for (let t = 0; t < 3000; t++) {
+    for (let t = 0; t < 4000; t++) {
       if (t % 100 === 0) await new Promise(r => setTimeout(r, 0))
       let html = ''
       const len = 1 + Math.floor(rand() * 25)
       for (let k = 0; k < len; k++) html += FRAGS[Math.floor(rand() * FRAGS.length)]
       const doc = parser.parseFromString('<!DOCTYPE html><html><head></head><body>' + html, 'text/html')
       let actual = 0
-      const walk = (root: ParentNode) => {
-        for (const el of Array.from(root.querySelectorAll('*'))) {
-          const tag = el.localName.toLowerCase()
-          if (tag !== 'html' && tag !== 'head' && tag !== 'body') actual = Math.max(actual, el.attributes.length)
-          if (el instanceof HTMLTemplateElement) walk(el.content)
+      // An iterative walk (not querySelectorAll: jsdom's selector engine slows down with every new document).
+      const nodes: Node[] = [doc]
+      while (nodes.length) {
+        const node = nodes.pop()!
+        if (node instanceof Element) {
+          const tag = node.localName.toLowerCase()
+          if (tag !== 'html' && tag !== 'head' && tag !== 'body') actual = Math.max(actual, node.attributes.length)
+          if (node instanceof HTMLTemplateElement) nodes.push(node.content)
         }
+        for (let c = node.firstChild; c; c = c.nextSibling) nodes.push(c)
       }
-      walk(doc)
-      expect(maxAttributesPerTag(html), JSON.stringify(html)).toBeGreaterThanOrEqual(actual)
+      expect(Math.max(maxAttributesPerTag(html), backstopAttributesPerTag(html)), JSON.stringify(html)).toBeGreaterThanOrEqual(actual)
     }
   }, 60_000)
   it('is linear: 100 KB of tags with quotes, "=" and "<" in values is counted quickly', () => {
     const t0 = performance.now()
     maxAttributesPerTag(('<p a="<p b=\'" c=\'"\' =d e>').repeat(3000))
     expect(performance.now() - t0).toBeLessThan(1_000)
+  })
+})
+
+// Round 7: a backstop that ignores tokenizer states, so a mis-modelled comment, raw text, CDATA or
+// foreign content cannot hide a tag with many attributes from the scan.
+describe('sanitizeLessonHtml: attribute backstop (review fix round 7)', () => {
+  const A = (n: number) => Array.from({ length: n }, (_, i) => `n${i.toString(36)}`).join(' ')
+  const refusedFast = (html: string) => {
+    const stats: SanitizeStats = { prepassNodes: 0, createdNodes: 0, purifiedElements: 0, passes: 0 }
+    const t0 = performance.now()
+    const r = sanitizeLessonHtml(html, { stats })
+    const ms = performance.now() - t0
+    expect(r, html.slice(0, 80)).toEqual({ html: '', removed: [], error: TOO_MANY_ATTRIBUTES })
+    expect(stats.passes).toBe(0) // refused before parsing
+    expect(ms).toBeLessThan(500) // measured 1–9 ms; the bound is generous for a loaded machine
+  }
+  it('refuses the seven review-6 repros before parsing', () => {
+    refusedFast(`<script><!--<script></script><!--</script><p ${A(20_000)}>-->`)
+    refusedFast(`<script><!--<script></script><textarea></script><p ${A(12_000)}></textarea>`)
+    refusedFast(`<svg><p><textarea></svg><style></textarea><p ${A(12_000)}></style>`)
+    refusedFast(`<svg><p><style><!--</style><p ${A(12_000)}>-->`)
+    refusedFast(`<math><mi><textarea></math><style></textarea><p ${A(12_000)}></style>`)
+    refusedFast(`<svg><foreignObject><textarea></svg><style></textarea><p ${A(12_000)}></style>`)
+    refusedFast(`<svg><![CDATA[ > <!-- ]]><p ${A(20_000)}>-->`)
+  })
+  it('refuses the three round-5 bypasses before parsing', () => {
+    refusedFast('<p ="' + 'abc '.repeat(25_000) + '">x</p>')
+    refusedFast("<!-- <p a='--><p " + 'abc '.repeat(20_000) + " x='>'>x</p>")
+    refusedFast("<script><p a='</script><p " + 'abc '.repeat(14_000) + " x='>'>x</p>")
+  })
+  it('refuses tags whose quoted values contain ">" (the residual), also when hidden from the tokenizer', () => {
+    const vals = (n: number, q = '"') => Array.from({ length: n }, (_, i) => `a${i}=${q}>${q}`).join(' ')
+    refusedFast('<p ' + vals(9_000) + '>x</p>')
+    refusedFast('<p ' + vals(9_000, "'") + '>x</p>')
+    refusedFast(('<p ' + vals(900) + '>x</p>').repeat(10))
+    refusedFast(`<script><!--<script></script><!--</script><p a=">" ${A(15_000)}>-->`)
+    refusedFast(`<svg><p><textarea></svg><style></textarea><p a=">" ${A(15_000)}></style>`)
+    refusedFast(`<script><!--<script></script><!--</script><p a=">"${'/x'.repeat(30_000)}>-->`)
+  })
+  it('packed attributes after quotes count too', () => {
+    expect(backstopAttributesPerTag('<p ' + Array.from({ length: 150 }, (_, i) => `a${i}="1"`).join('') + '>')).toBeGreaterThanOrEqual(150)
+  })
+  it('a stray "<" before text gets the less-than hint', () => {
+    expect(sanitizeLessonHtml('<p>for (i=0;i<n;i++) total += x; ' + 'word '.repeat(250) + '</p>').error).toBe(TOO_MANY_ATTRIBUTES)
+    expect(TOO_MANY_ATTRIBUTES).toContain('If you meant a less-than sign, write &lt;.')
+  })
+  it('text between ">" and the next "<letter" is in no window (long text with &lt; is fine)', () => {
+    const html = '<p>' + 'Price &lt; 10 and words and more words '.repeat(400) + '</p><p>' + 'x &lt; y '.repeat(500) + '</p>'
+    expect(backstopAttributesPerTag(html)).toBe(0)
+    expect(sanitizeLessonHtml(html)).toEqual({ html, removed: [] })
+  })
+  it('100 quoted attributes on one tag are within both limits; values with spaces count towards the backstop', () => {
+    expect(sanitizeLessonHtml('<p ' + Array.from({ length: 100 }, (_, i) => `data-a${i}="v${i}"`).join(' ') + '>x</p>').error).toBeUndefined()
+    // A Word-style long style value: 60 tokens inside one value plus 10 attributes.
+    const style = 'style="' + Array.from({ length: 30 }, (_, i) => `mso-x${i}: 1pt;`).join(' ') + '"'
+    expect(sanitizeLessonHtml(`<p ${style} ` + Array.from({ length: 10 }, (_, i) => `a${i}="v"`).join(' ') + '>x</p>').error).toBeUndefined()
+    // The backstop's slack is 200: values full of spaces on a tag with many attributes go over it.
+    expect(sanitizeLessonHtml('<p ' + Array.from({ length: 100 }, (_, i) => `data-a${i}="v ${i}"`).join(' ') + '>x</p>').error).toBe(TOO_MANY_ATTRIBUTES)
   })
 })

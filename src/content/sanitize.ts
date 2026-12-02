@@ -118,7 +118,7 @@ const ERR = {
   tooDeep: `The text is too complicated: it has more than ${SANITIZE_LIMITS.maxDepth} nested or unclosed elements.`,
   unsupported: "This environment's DOM can't be used for sanitising.",
   tooManyDisallowed: `The text is too complicated: it has more than ${SANITIZE_LIMITS.maxDisallowedTags} tags that are removed with their content (script, style, svg, form controls …).`,
-  tooManyAttributes: `The text is too complicated: a tag has more than ${SANITIZE_LIMITS.maxAttributes} attributes.`,
+  tooManyAttributes: `The text is too complicated: a tag has more than ${SANITIZE_LIMITS.maxAttributes} attributes. If you meant a less-than sign, write &lt;.`,
   tooMuchNesting: 'The text is too complicated: too much of it is inside deeply nested elements. Use fewer levels of nesting (close each element when it ends).',
   unclosedFormatting: 'The text is too complicated: too many unclosed formatting tags (<em>, <b> …). Close each one, e.g. <em>text</em>.',
   tooManyOutputTags: `The text is too complicated: it would make more than ${SANITIZE_LIMITS.maxTags} tags (each stray </p> or </br> makes a new element).`,
@@ -324,6 +324,70 @@ function tokenize(s: string, limit: number): { maxAttributes: number; inTag: Uin
   return { maxAttributes, inTag }
 }
 
+/**
+ * Tags after which the HTML tokenizer leaves its plain states (raw text, RCDATA, script data,
+ * plaintext, foreign content with CDATA). Without them `tokenize` follows the tokenizer exactly; with
+ * them it may be fooled, so the backstop also keeps a window open across '>' inside quoted values.
+ */
+const TOKENIZER_SWITCH = /<(?:script|style|textarea|title|xmp|iframe|noembed|noframes|plaintext|svg|math)/i
+
+/** The backstop's limit: twice maxAttributes, because it also allows for attributes packed after quotes (`a="1"b="2"`). */
+const BACKSTOP_ATTRIBUTES = 2 * SANITIZE_LIMITS.maxAttributes
+
+/**
+ * A backstop that does not depend on any tokenizer state, so it cannot under-count a real tag that a
+ * mis-modelled state (comment, raw text, CDATA, foreign content) hides from `tokenize`. Every '<'
+ * followed by an ASCII letter, wherever it is, opens a window (or continues the open one) that ends
+ * at the next '>' character, whatever quotes say. In each window it counts the tokens separated by
+ * whitespace or '/' and the quote characters. A real start tag's attribute names cannot contain
+ * whitespace, '/' or '>', and two attributes without whitespace between them need a closing quote,
+ * so a real tag whose attribute values contain no '>' has at most
+ * (tokens - 1) + quotes / 2 attributes in its window. Text between a '>' and the next '<letter' is in
+ * no window. Linear: each character is in at most one window.
+ */
+function backstopAttributes(s: string, valueAware = TOKENIZER_SWITCH.test(s)): number {
+  const n = s.length
+  let max = 0
+  let i = 0
+  for (;;) {
+    let j = s.indexOf('<', i)
+    while (j >= 0 && !isAsciiLetter(s.charCodeAt(j + 1))) j = s.indexOf('<', j + 1)
+    if (j < 0) break
+    let tokens = 0
+    let quotes = 0
+    let inToken = false
+    // Value-aware windows: a quote right after '=' (spaces allowed between) opens a possible quoted
+    // value (again, even if one is open); the next quote of that kind not after '=' closes it; a '>'
+    // ends the window only when no value is open. Every real quoted value is open here at least as
+    // long as in the tokenizer, so a '>' inside a real value never ends the window.
+    let openDq = false
+    let openSq = false
+    let lastNonSpace = 0
+    let k = j
+    for (; k < n; k++) {
+      const c = s.charCodeAt(k)
+      if (c === 0x3e && !(valueAware && (openDq || openSq))) break
+      if (isSpaceCode(c) || c === 0x2f) { inToken = false; if (c === 0x2f) lastNonSpace = c; continue }
+      if (!inToken) { tokens++; inToken = true }
+      if (c === 0x22 || c === 0x27) {
+        quotes++
+        const afterEquals = lastNonSpace === 0x3d
+        if (c === 0x22) openDq = afterEquals ? true : false
+        else openSq = afterEquals ? true : false
+      }
+      lastNonSpace = c
+    }
+    const bound = tokens - 1 + Math.floor(quotes / 2)
+    if (bound > max) max = bound
+    if (k >= n) break
+    i = k + 1
+  }
+  return max
+}
+
+/** The backstop's count (exported for the differential test). */
+export const backstopAttributesPerTag = (s: string): number => backstopAttributes(s)
+
 /** The largest number of attributes the tokenizer reads on one tag (exported for the differential test). */
 export const maxAttributesPerTag = (s: string): number => tokenize(s, Infinity).maxAttributes
 
@@ -361,6 +425,8 @@ function scan(s: string): { error?: string; names: Set<string> } {
   let lastTagEnd = 0
   // Attributes are counted by a real (small) tokenizer, which also tells which characters are inside
   // tags: character references there are attribute values, not text insertions (no nesting work).
+  // The state-independent backstop first: it cannot be fooled by a mis-modelled comment or raw text.
+  if (backstopAttributes(s) > BACKSTOP_ATTRIBUTES) return { error: ERR.tooManyAttributes, names }
   const tokens = tokenize(s, SANITIZE_LIMITS.maxAttributes)
   if (tokens.maxAttributes > SANITIZE_LIMITS.maxAttributes) return { error: ERR.tooManyAttributes, names }
   const inTag = tokens.inTag

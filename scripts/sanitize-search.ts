@@ -22,6 +22,7 @@ const rand = () => {
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]
 
 const window = new JSDOM('').window as unknown as Window & typeof globalThis
+const names36 = (n: number) => Array.from({ length: n }, (_, i) => `n${i.toString(36)}`).join(' ')
 const attrList = (n: number) => Array.from({ length: n }, (_, i) => `a${i}="v"`).join(' ')
 const WRAPPERS = ['dl', 'dt', 'dd', 'center', 'font', 'section', 'article', 'header', 'footer', 'nav', 'aside', 'figure', 'small', 'big', 's', 'strike', 'main', 'label', 'o:p']
 const VOCAB = [
@@ -40,6 +41,9 @@ const VOCAB = [
   '<a href="https://e.x/a' + ' '.repeat(20_000) + 'b">', '<a href="https://e.x/a' + '\u0001'.repeat(5_000) + 'b">', '<a href="  https://e.x/' + 'q'.repeat(1990) + '  ">',
   '<p ' + attrList(99) + '>', '<p ' + attrList(150) + '>',
   // Round 6: valueless attributes before '>', a leading '=', fake tags in comments and raw text.
+  // Round 7: tokenizer confusers and quoted values containing '>'.
+  '<script><!--<script></script><!--</script>', '<svg><p><textarea></svg><style></textarea>', '<svg><![CDATA[ > <!-- ]]>', '<math><mi><textarea></math><style></textarea>',
+  'a=">" ', "a='>' ", '-->', '</style>', '</textarea>', '<p a=">" ' + 'abc '.repeat(60),
   '<td nowrap>', '<input type=checkbox checked>', '<td class=xl65 x:num>', '<p ="' + 'abc '.repeat(120) + '">', "<!-- <p a='-->", "<script><p a='</script>", "' x='>'>", '<img src="lesson-assets/a.png" ' + attrList(98) + '>', '<p title="' + '&amp;'.repeat(200) + '">',
 ]
 const tagCount = (s: string) => (s.match(/<[a-zA-Z/!?]/g) ?? []).length
@@ -163,6 +167,12 @@ const KNOWN: [string, string][] = [
   ['comment confuser + 20,000 names (review 5)', "<!-- <p a='--><p " + 'abc '.repeat(20_000) + " x='>'>x</p>"],
   ['script confuser + 14,000 names (review 5)', "<script><p a='</script><p " + 'abc '.repeat(14_000) + " x='>'>x</p>"],
   ['<td nowrap> + 99 words × 60 (review 5)', ('<td nowrap>A</td><p>' + 'word '.repeat(99) + '</p>').repeat(60)],
+  ['script-comment confuser + 20,000 names (review 6)', `<script><!--<script></script><!--</script><p ${names36(20_000)}>-->`],
+  ['svg/textarea/style confuser + 12,000 names (review 6)', `<svg><p><textarea></svg><style></textarea><p ${names36(12_000)}></style>`],
+  ['CDATA confuser + 20,000 names (review 6)', `<svg><![CDATA[ > <!-- ]]><p ${names36(20_000)}>-->`],
+  ['<p a=">" …> filled to 100 KB (residual)', '<p ' + Array.from({ length: 9_000 }, (_, i) => `a${i}=">"`).join(' ') + '>x</p>'],
+  ['confuser + <p a=">" + 15,000 names (residual)', `<script><!--<script></script><!--</script><p a=">" ${names36(15_000)}>-->`],
+  ['stray < before 250 words (hint)', '<p>for (i=0;i<n;i++) total += x; ' + 'word '.repeat(250) + '</p>'],
   ['Word list, 150 items with <![if]>', Array.from({ length: 150 }, (_, k) => `<p class="MsoListParagraph"><![if !supportLists]>·&nbsp;<![endif]>Item ${k}<o:p></o:p></p>`).join('')],
 ]
 console.log('\nKnown shapes (median of 3)')

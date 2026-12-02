@@ -385,7 +385,7 @@ Each validator message comes with the path of the value at fault (for example `e
 - Deep content (src/content/sanitize, `error`): The text is too complicated: too much of it is inside deeply nested elements. Use fewer levels of nesting (close each element when it ends).
 - Nested too deep (src/content/sanitize, `error`): The text is too complicated: it has more than 100 nested or unclosed elements.
 - Too many removals (src/content/sanitize, `error`): The text is too complicated: it has more than 200 tags that are removed with their content (script, style, svg, form controls …).
-- Too many attributes (src/content/sanitize, `error`): The text is too complicated: a tag has more than 100 attributes.
+- Too many attributes (src/content/sanitize, `error`; also given when a stray "<" before text looks like a tag with many attributes): The text is too complicated: a tag has more than 100 attributes. If you meant a less-than sign, write &lt;.
 - Too many images (src/content/sanitize, `error`): The text has more than 100 images.
 - Nothing left after cleaning, nothing reported (src/content/sanitize, `error`): Nothing could be kept from this text.
 - Cleaning does not settle (src/content/sanitize, `error`): The text could not be made safe: it changes each time it is cleaned.
