@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest'
+import { AccessDb } from '../../src/engine/database'
+import type { QueryDef } from '../../src/model/types'
+import {
+  baseSnapshot, onlyTables, startWorkspace, withFieldChanged, withRecordsRemoved, withSavedQuery,
+  withoutField, withoutPrimaryKeys, withoutRelationships, withoutTable,
+} from '../../src/tasks/snapshot'
+import type { TaskDef } from '../../src/tasks/types'
+
+function deepFreeze<T>(o: T): T {
+  if (o && typeof o === 'object') {
+    Object.freeze(o)
+    for (const v of Object.values(o as object)) deepFreeze(v)
+  }
+  return o
+}
+const build = (s: { model: any; data: any }) => AccessDb.create(structuredClone(s.model), structuredClone(s.data))
+const q: QueryDef = {
+  name: 'qryA', sources: ['tblBooks'], joins: [], totals: false,
+  columns: [{ field: 'Title', table: 'tblBooks', show: true, criteria: [''] }],
+}
+
+describe('snapshot helpers', () => {
+  it('baseSnapshot is a deep copy', () => {
+    const a = baseSnapshot()
+    a.data.tblBooks[0].Title = 'changed'
+    a.model.tables[0].name = 'x'
+    const b = baseSnapshot()
+    expect(b.data.tblBooks[0].Title).not.toBe('changed')
+    expect(b.model.tables[0].name).toBe('tblBooks')
+    expect(b.model.relationships.every((r) => r.enforceIntegrity)).toBe(true)
+  })
+
+  it('helpers return new objects and never mutate their input', () => {
+    const s = deepFreeze(baseSnapshot())
+    const outs = [
+      withoutRelationships(s), withoutPrimaryKeys(s), withoutPrimaryKeys(s, ['tblBooks']),
+      withoutTable(s, 'tblLoans'), withoutField(s, 'tblBooks', 'Price'),
+      withFieldChanged(s, 'tblBooks', 'Price', { type: 'Number' }),
+      withRecordsRemoved(s, 'tblLoans', 5), withSavedQuery(s, q), onlyTables(s, ['tblBooks']),
+    ]
+    for (const o of outs) expect(o).not.toBe(s)
+  })
+
+  it('withoutRelationships clears relationships only', () => {
+    const s = baseSnapshot()
+    const o = withoutRelationships(s)
+    expect(o.model.relationships).toEqual([])
+    expect(o.model.tables).toEqual(s.model.tables)
+    expect(o.data).toEqual(s.data)
+  })
+
+  it('withoutPrimaryKeys clears keys and drops relationships needing them', async () => {
+    const all = withoutPrimaryKeys(baseSnapshot())
+    expect(all.model.tables.every((t) => t.primaryKey.length === 0)).toBe(true)
+    expect(all.model.relationships).toEqual([])
+    await build(all)
+    const some = withoutPrimaryKeys(baseSnapshot(), ['tblBooks'])
+    expect(some.model.tables.find((t) => t.name === 'tblBooks')!.primaryKey).toEqual([])
+    expect(some.model.tables.find((t) => t.name === 'tblMembers')!.primaryKey).toEqual(['MemberID'])
+    expect(some.model.relationships.map((r) => r.id)).toEqual(['members-loans'])
+    await build(some)
+  })
+
+  it('withoutTable removes table, data, relationships and queries', () => {
+    const o = withoutTable(withSavedQuery(baseSnapshot(), q), 'tblBooks')
+    expect(o.model.tables.map((t) => t.name)).toEqual(['tblMembers', 'tblLoans'])
+    expect(o.data.tblBooks).toBeUndefined()
+    expect(o.model.relationships.map((r) => r.id)).toEqual(['members-loans'])
+    expect(o.model.queries).toEqual([])
+  })
+
+  it('withoutField removes field, data key, key entry, relationships and queries', async () => {
+    const o = withoutField(withSavedQuery(baseSnapshot(), q), 'tblBooks', 'Title')
+    expect(o.model.tables[0].fields.some((f) => f.name === 'Title')).toBe(false)
+    expect('Title' in o.data.tblBooks[0]).toBe(false)
+    expect(o.model.queries).toEqual([])
+    const k = withoutField(baseSnapshot(), 'tblBooks', 'BookID')
+    expect(k.model.tables[0].primaryKey).toEqual([])
+    expect(k.model.relationships.map((r) => r.id)).toEqual(['members-loans'])
+    await build(k)
+  })
+
+  it('onlyTables drops related relationships and data', async () => {
+    const o = onlyTables(baseSnapshot(), ['tblBooks', 'tblLoans'])
+    expect(o.model.tables.map((t) => t.name)).toEqual(['tblBooks', 'tblLoans'])
+    expect(Object.keys(o.data)).toEqual(['tblBooks', 'tblLoans'])
+    expect(o.model.relationships.map((r) => r.id)).toEqual(['books-loans'])
+    await build(o)
+  })
+
+  it('withFieldChanged patches one field', () => {
+    const s = baseSnapshot()
+    const o = withFieldChanged(s, 'tblBooks', 'Price', { type: 'Number', fieldSize: 'Double' })
+    const f = (x: typeof s) => x.model.tables[0].fields
+    expect(f(o).find((x) => x.name === 'Price')).toMatchObject({ type: 'Number', fieldSize: 'Double' })
+    expect(f(o).filter((x) => x.name !== 'Price')).toEqual(f(s).filter((x) => x.name !== 'Price'))
+  })
+
+  it('withRecordsRemoved(tblLoans, 5) leaves 5 fewer rows', async () => {
+    const o = withRecordsRemoved(baseSnapshot(), 'tblLoans', 5)
+    expect(o.data.tblLoans.length).toBe(45)
+    expect(withRecordsRemoved(baseSnapshot(), 'tblLoans').data.tblLoans).toEqual([])
+    await build(o)
+  })
+
+  it('withRecordsRemoved on a referenced table removes child rows first', async () => {
+    const s = baseSnapshot()
+    const o = withRecordsRemoved(s, 'tblBooks', 3)
+    expect(o.data.tblBooks.length).toBe(37)
+    const ids = new Set(o.data.tblBooks.map((r) => r.BookID))
+    expect(o.data.tblLoans.every((r) => ids.has(r.BookID as number))).toBe(true)
+    await build(o)
+    await build(withRecordsRemoved(s, 'tblMembers'))
+  })
+
+  it('withSavedQuery appends a query', () => {
+    expect(withSavedQuery(baseSnapshot(), q).model.queries).toEqual([q])
+  })
+
+  it('startWorkspace isolates two workspaces', () => {
+    const task: TaskDef = {
+      id: 't1', number: 1, title: 'T', skill: 's', instructions: [], hints: [], checks: [],
+      start: baseSnapshot(),
+    }
+    const before = structuredClone(task.start)
+    const a = startWorkspace(task)
+    const b = startWorkspace(task)
+    a.data.tblBooks[0].Title = 'edited'
+    a.model.tables[0].name = 'zzz'
+    expect(b.data.tblBooks[0].Title).not.toBe('edited')
+    expect(b.model.tables[0].name).toBe('tblBooks')
+    expect(task.start).toEqual(before)
+    expect(a.autoCounters.tblBooks).toBe(40)
+  })
+})
