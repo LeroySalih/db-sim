@@ -1,10 +1,17 @@
 # UI wording for review
 
-Every piece of user-facing text the interface shows, listed here so it can be reviewed
-for accuracy and tone before release. Each entry gives the place it appears and the text.
+This is every piece of text the simulator shows that was drafted for it rather than copied from
+the desktop database it imitates. It also lists the places where the simulator's wording or
+behaviour still needs checking against real Access. A reviewer with Access to hand can work
+down the list and mark each line as matching, to change, or fine as it is.
 
+Each line gives where the text appears (the screen or the code that produces it, and what
+triggers it), then the text itself. "Defensive" means the message guards a case the interface
+should never reach.
 
 ## Drafted messages
+
+### Object names and the navigation pane
 
 - Table or query name is blank (workspace/checkObjectName): Enter a name for the object.
 - Table or query name has a leading/trailing space (checkObjectName): A name cannot start or end with a space.
@@ -14,34 +21,23 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Delete a table that is in a relationship (deleteTable): To delete this table, you must first delete its relationships to other tables in the Relationships window.
 - Delete a table used by a query that other queries depend on (deleteTable): The table 'X' is used by the query 'Y'. Delete the query first.
 - Rename or delete a table that does not exist (renameTable, deleteTable; defensive, should not appear in normal use): The table 'X' does not exist.
-- Delete a field that holds data (planDesign warning): You are about to permanently delete the field 'X' and all the data in it.
-- Delete a field that is in a relationship (planDesign blocker): The field 'X' is part of a relationship. Delete the relationship first.
-- Shrink a field size so values are cut off or removed (planDesign warning): Some data may be lost. The size of the field 'X' is smaller than before, so N value(s) will be cut off or removed.
-- Change a field's data type and some values can't be converted (planDesign warning): Some data may be lost. N value(s) in 'X' can't be converted to <type name> and will be deleted.
-- Change a field to or from AutoNumber while the table has records (planDesign blocker): The field 'X' can't be changed to or from AutoNumber while the table has records.
-- Design change for a table that does not exist (planDesign/applyDesign; defensive): The table 'X' does not exist.
-- Edit an AutoNumber field in a record (records/updateRecord): You can't change this field because it is an AutoNumber.
-- Primary key field left blank (records/insertRecord, updateRecord): Index or primary key cannot contain a Null value.
-- Record operation on a table that does not exist (records/insertRecord, updateRecord, deleteRecord; defensive): The table 'X' does not exist.
-- Record operation on a field that does not exist (records/validateField, updateRecord; defensive): The field 'F' does not exist in 'T'.
-- Update or delete a record number that does not exist (records/updateRecord, deleteRecord; defensive): The record N does not exist in 'T'.
-- Add a relationship on a field pair that already has one (relationships/addRelationship): A relationship between these fields already exists.
-- Relationship on a table or field that does not exist (relationships/addRelationship; defensive): The table 'X' does not exist. / The field 'F' does not exist in 'T'.
-- Edit or delete a relationship id that does not exist (relationships/editRelationship, deleteRelationship; defensive): The relationship 'ID' does not exist.
 - Delete a table from the navigation pane (ui/commands deleteQuestion, Yes/No): Do you want to permanently delete the table 'X'?
 - Delete a query from the navigation pane (ui/commands deleteQuestion, Yes/No): Do you want to permanently delete the query 'X'?
 - Delete a table that one saved query uses (ui/commands deleteQuestion, appended to the delete question): The query 'Q' uses this table and will also be deleted.
 - Delete a table that several saved queries use (ui/commands deleteQuestion, appended to the delete question): The queries 'Q1', 'Q2' use this table and will also be deleted.
 - Delete a query that another query uses as a source (workspace/deleteQuery): The query 'X' is used by the query 'Y'. Delete that query first.
 - Rename or delete a query that does not exist (workspace/renameQuery, deleteQuery; defensive): The query 'X' does not exist.
+
+### Shell
+
 - Title of every message box (ui/Dialog, store errorDialog): Database Practice
+- Ribbon, accessible name of the whole ribbon and of its tab list (ui/Ribbon): Ribbon
+- File tab save command (ui/Ribbon): Save (group caption: Save)
 - Close a query tab with unsaved design changes (ui/commands closeDocument, Yes/No/Cancel; mirrors the exact table wording): Do you want to save changes to the design of query 'Query1'?
-- Datasheet column header menu button, accessible name (ui/datasheet/Datasheet; the button shows ▾): Sort options for <field>
-- Datasheet sort menu, accessible name (ui/datasheet/Datasheet): Sort <field>
-- Datasheet record selector right-click menu item (ui/datasheet/Datasheet; Access's own label): Delete Record
-- Datasheet record selector right-click menu, accessible name (ui/datasheet/Datasheet): Record
-- Datasheet column sort menu items (ui/datasheet/Datasheet; wording from the plan): Sort A to Z / Sort Z to A
-- Datasheet keyboard shortcuts, exposed only as aria-keyshortcuts (no visible text; ui/datasheet/Datasheet): Alt+ArrowDown opens the current column's sort menu; Shift+Space selects the current record; Shift+F10 or the Menu key opens the record menu (Delete Record) once a record is selected
+- Ctrl+S anywhere in the window (ui/Shell; no visible text): saves the active table or query design, as File → Save does
+
+### Table Design
+
 - Switch an unsaved table design to Datasheet view (ui/design/TableDesign canSwitchView, Yes/No): You must save the table first. Do you want to save it now?
 - Save a table design with no fields (ui/design/TableDesign): You must add at least one field.
 - Field name already used in the table, case-insensitive (ui/design/TableDesign): Field names must be unique.
@@ -49,13 +45,38 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Field name over 64 characters (ui/design/TableDesign): A field name can be no longer than 64 characters.
 - Field name with a forbidden character (ui/design/TableDesign): A field name cannot contain a period (.), exclamation mark (!), square brackets ([ ]) or a grave accent (`).
 - Save an existing table design that would lose data (ui/design/TableDesign, Yes/No; each planDesign warning on its own bullet line without its own "Some data may be lost." start): Some data may be lost. / • <warning> / Do you want to continue anyway?
+- Delete a field that holds data (planDesign warning): You are about to permanently delete the field 'X' and all the data in it.
+- Delete a field that is in a relationship (planDesign blocker): The field 'X' is part of a relationship. Delete the relationship first.
+- Shrink a field size so values are cut off or removed (planDesign warning): Some data may be lost. The size of the field 'X' is smaller than before, so N value(s) will be cut off or removed.
+- Change a field's data type and some values can't be converted (planDesign warning): Some data may be lost. N value(s) in 'X' can't be converted to <type name> and will be deleted.
+- Change a field to or from AutoNumber while the table has records (planDesign blocker): The field 'X' can't be changed to or from AutoNumber while the table has records.
+- Design change for a table that does not exist (planDesign/applyDesign; defensive): The table 'X' does not exist.
 - Save As box for a new table (ui/SaveAsDialog; title, label, buttons): Save As / Table Name: / OK, Cancel
-- File tab save command (ui/Ribbon): Save (group caption: Save)
 - Table Design contextual ribbon tab (ui/design/TableDesign): tab "Table Design"; group "Views" with "View"; group "Tools" with "Primary Key", "Insert Rows", "Delete Rows"
 - Table Design row selector right-click menu (ui/design/TableDesign; accessible name "Field"): Primary Key / Insert Rows / Delete Rows
 - Table Design grid (ui/design/TableDesign): accessible name "Fields of <table>"; column headers "Field Name", "Data Type"; data type names Short Text, Long Text, Number, Currency, Date/Time, Yes/No, AutoNumber; screen-reader text "Primary key" on a key row's selector
 - Table Design lower pane title, also its accessible name (ui/design/TableDesign; Access's own label): Field Properties
-- Table Design keyboard shortcuts, exposed only as aria-keyshortcuts (ui/design/TableDesign): Shift+Space selects the current row; Shift+ArrowUp/Down extends the selection; Shift+F10 or the Menu key opens the row menu; Ctrl+S saves
+- Table Design keyboard shortcuts, exposed only as aria-keyshortcuts (ui/design/TableDesign): Shift+Space selects the current row; Shift+ArrowUp/Down extends the selection; Shift+F10 or the Menu key opens the row menu; Ctrl+S saves; Tab from a Field Name goes to that row's Data Type
+
+### Datasheet
+
+- Edit an AutoNumber field in a record (records/updateRecord): You can't change this field because it is an AutoNumber.
+- Primary key field left blank (records/insertRecord, updateRecord): Index or primary key cannot contain a Null value.
+- Record operation on a table that does not exist (records/insertRecord, updateRecord, deleteRecord; defensive): The table 'X' does not exist.
+- Record operation on a field that does not exist (records/validateField, updateRecord; defensive): The field 'F' does not exist in 'T'.
+- Update or delete a record number that does not exist (records/updateRecord, deleteRecord; defensive): The record N does not exist in 'T'.
+- Datasheet column header menu button, accessible name (ui/datasheet/Datasheet; the button shows ▾): Sort options for <field>
+- Datasheet sort menu, accessible name (ui/datasheet/Datasheet): Sort <field>
+- Datasheet column sort menu items (ui/datasheet/Datasheet; wording from the plan): Sort A to Z / Sort Z to A
+- Datasheet record selector right-click menu item (ui/datasheet/Datasheet; Access's own label): Delete Record
+- Datasheet record selector right-click menu, accessible name (ui/datasheet/Datasheet): Record
+- Datasheet keyboard shortcuts, exposed only as aria-keyshortcuts (no visible text; ui/datasheet/Datasheet): Alt+ArrowDown opens the current column's sort menu; Shift+Space selects the current record; Shift+F10 or the Menu key opens the record menu (Delete Record) once a record is selected
+
+### Relationships
+
+- Add a relationship on a field pair that already has one (relationships/addRelationship): A relationship between these fields already exists.
+- Relationship on a table or field that does not exist (relationships/addRelationship; defensive): The table 'X' does not exist. / The field 'F' does not exist in 'T'.
+- Edit or delete a relationship id that does not exist (relationships/editRelationship, deleteRelationship; defensive): The relationship 'ID' does not exist.
 - Relationships contextual ribbon tab (ui/relationships/RelationshipsWindow): tab "Relationship Design"; group "Relationships" with "Show Table", "Edit Relationships"
 - Relationship line, accessible name (ui/relationships/RelationshipsWindow): Relationship between <oneTable>.<oneField> and <manyTable>.<manyField>
 - Relationships window table box field list, accessible name (ui/relationships/RelationshipsWindow; the box itself is named by the table): <table> fields
@@ -65,6 +86,9 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Edit Relationships box (ui/relationships/EditRelationshipsDialog): title "Edit Relationships"; column headings "Table/Query:", "Related Table/Query:"; field list names "Table/Query field", "Related Table/Query field" (screen-reader only); "Enforce Referential Integrity", "Cascade Update Related Fields", "Cascade Delete Related Records"; "Relationship Type:" with "One-To-One" / "One-To-Many"; buttons "Create" (new) or "OK" (existing), "Cancel"
 - Edit Relationships with the same table chosen on both sides (ui/relationships/EditRelationshipsDialog; shown in the box, Create/OK disabled): Choose two different tables.
 - Relationships window keyboard shortcuts, exposed only as aria-keyshortcuts (ui/relationships/RelationshipsWindow): arrow keys move a focused table box (10px, Shift for 1px); Enter on a field opens Edit Relationships with that field and the next shown table; Enter on a line edits it; Delete removes the selected line
+
+### Query Design
+
 - Join fields of different data types in Query Design (ui/query/QueryDesign; drag or Join to Field box; Plan 1 type-mismatch wording): You can't join fields of different data types.
 - Delete a join line in Query Design (ui/query/QueryDesign; double-click or Delete on the line, Yes/No): Are you sure you want to delete the join?
 - Save a query that uses itself as a source, directly or through another query (workspace/queries saveQuery; defensive, Show Table never offers such a query): Circular reference caused by 'Q'.
@@ -77,24 +101,37 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Query Design source box field menu (ui/query/QueryDesign; right-click or Shift+F10 on a field; accessible name "<table>.<field>"): Add to Grid / Join to Field…
 - Join to Field box (ui/query/JoinDialog; keyboard route to a join): title "Join to Field"; label "Join <table>.<field> to:"; buttons OK, Cancel
 - Query Design join line, accessible name (ui/query/QueryDesign; the SVG layer is "Join lines"): Join between <table>.<field> and <table>.<field>
-- Query Design keyboard shortcuts, exposed only as aria-keyshortcuts (ui/query/QueryDesign, QueryGrid): Enter on a field adds it to the grid; Shift+F10 on a field opens its menu; Delete on a focused source box removes it; arrow keys move a focused box (10px, Shift for 1px); Delete on a focused join line deletes it; on a column selector Delete deletes the column, Insert inserts one, Ctrl+ArrowLeft/Right moves it, ArrowLeft/Right selects the next one, Shift+F10 opens the column menu; ArrowDown (or Alt+ArrowDown) in a Field cell opens the field list; Ctrl+S saves
+- Query Design keyboard shortcuts, exposed only as aria-keyshortcuts (ui/query/QueryDesign, QueryGrid): Enter on a field adds it to the grid; Shift+F10 on a field opens its menu; Delete on a focused source box removes it; arrow keys move a focused box (10px, Shift for 1px); Delete on a focused join line deletes it; on a column selector Delete deletes the column, Insert inserts one, Ctrl+ArrowLeft/Right moves it, ArrowLeft/Right selects the next one, Shift+F10 opens the column menu; ArrowDown (or Alt+ArrowDown) in a Field cell opens the field list; Ctrl+S saves; Ctrl+Enter runs the query
+
+### Running queries
+
 - A query fails at run time for a reason Plan 1 has no Access wording for (workspace/queryRun executeQuery; an unknown function instead gives Access's "Undefined function 'X' in expression."): The query could not be run.
 - Enter Parameter Value box (ui/query/ParameterDialog): all the prompts in one box, each prompt text as the label of its own box, in order of first appearance, buttons OK, Cancel (Access asks one prompt per box, one after another). Check Access.
 - Query results datasheet (ui/query/QueryResults): grid accessible name is the query name; record selectors named "Record 1", "Record 2"…; navigator "Record: <n> of <count>" ("Record: 0 of 0" with no rows); a Yes/No column shows read-only check boxes named after the column
-- SQL view (ui/query/SqlView): read-only box, accessible name "SQL"; a query that does not compile shows its message in the box instead of SQL
-- Query Design keyboard shortcut, exposed only as aria-keyshortcuts (ui/query/QueryDesign): Ctrl+Enter runs the query
 - Query results keyboard (ui/query/QueryResults): arrow keys, Home/End, Ctrl+Home/End, PageUp/PageDown (10 rows), Tab/Shift+Tab move the current cell; Ctrl+S saves an unsaved query draft (Save As "Query Name" for a new one)
 - Refreshing a parameter query's results (ui/query/QueryResults): when the datasheet is shown again after the data changed, it re-runs with the answers already given instead of asking again (Access asks again on Refresh/Requery). Check Access.
+- SQL view (ui/query/SqlView): read-only box, accessible name "SQL"; a query that does not compile shows its message in the box instead of SQL
 
 ## Check in real Access
+
+Wording to confirm against UK Access:
+
+- Duplicate field name in Table Design (ui/design/TableDesign): the simulator says "Field names must be unique."; check Access's exact message.
+- Deleting a table that is in a relationship (workspace/deleteTable, NavPane): the simulator says "To delete this table, you must first delete its relationships to other tables in the Relationships window."; check Access's exact message. The simulator also shows the refusal straight away without asking "Do you want to permanently delete…?" first; check Access's order.
+- Field size reduced on an existing table (ui/design/TableDesign, planDesign): the simulator says "Some data may be lost. The size of the field 'X' is smaller than before, so N value(s) will be cut off or removed." followed by "Do you want to continue anyway?"; check Access's exact warning.
+- No destination field (query/compile, when a query has no field to output, for example every column has Show unticked): the simulator says "Query must have at least one destination field."; check the exact text UK Access shows.
+- Drag-to-join type mismatch (ui/query/QueryDesign): the simulator says "You can't join fields of different data types."; check Access's wording when fields of different types are joined.
+- Enter Parameter Value prompts (ui/query/ParameterDialog): the order in which Access asks the prompts (order of first appearance in the grid, left to right then top to bottom, or the order in the SQL), and that it asks one prompt per box.
+
+Behaviour noted while building, with the simulator's choice:
 
 - Renaming a field: does Access rewrite [Field] references inside calculated-field text in queries? design.ts leaves them alone.
 - Type change conversions (design.ts): Yes/No to Number and Number to Yes/No are not converted (values become Null); check what Access does.
 - Renaming an object that is open in a tab (NavPane): the simulator allows it and renames the tab; Access may refuse to rename an open object. Check.
-- Deleting a table that is in a relationship (NavPane): the simulator shows the refusal straight away without asking "Do you want to permanently delete…?" first; check Access's order.
 - Navigation pane order (NavPane): objects are listed alphabetically (case-insensitive) within Tables and Queries; check this matches Access's default "Sort by Name".
 - Escape in a Yes/No message box (Dialog): answers No (Cancel when there is one, OK when it is the only button); check Access.
 - Datasheet record navigator on the new-record row (ui/datasheet/Datasheet): shows "Record: 11 of 10" on the blank new row of a 10-record table, and "Record: 11 of 11" once typing has started; check Access's numbers.
+- Datasheet new-record row, Esc and Tab (ui/datasheet/Datasheet): the first Esc abandons the cell being typed, a second Esc abandons the whole new record; Tab from the last field saves the record and moves to the next new-record row; Tab from the last field of an untouched new-record row goes back to its first field without saving anything. Check Access.
 - Datasheet sort labels (ui/datasheet/Datasheet): every column offers "Sort A to Z" / "Sort Z to A"; Access says "Sort Smallest to Largest" for numbers and "Sort Oldest to Newest" for dates. Check whether to match.
 - Datasheet new-record row (ui/datasheet/Datasheet): the AutoNumber cell shows "(AutoNumber)" (per the plan) and default values are not shown; Access shows "(New)" and the field defaults. Check.
 - Table Design primary-key question (ui/design/TableDesign): asked only on a new table's first save (after Save As), not when saving an existing table that has no key. Yes with no selected rows adds an AutoNumber "ID" at the top (or keys an existing AutoNumber "ID"; if a non-AutoNumber "ID" exists the new field is "ID1"). Check Access.
@@ -110,3 +147,25 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Query Design grid (ui/query/QueryGrid): Sort, Show and Total controls appear only in columns with a field; a column set to Where has Show unticked and disabled (controller ruling); 8 columns are shown at least; the Field list shows bare field names with one source and Table.Field with several. Check Access.
 - New query close prompt (ui/commands closeDocument): a new query asks "Do you want to save changes to the design of query 'Query1'?" even when nothing has been added yet. Check whether Access closes an empty new query silently.
 - Query results, calculated columns (query/exprType, format/display): a calculated date (date ± days, Min/Max of a date, Date()) shows as dd/mm/yyyy (plus the time when it has one) and a calculated Yes/No shows Yes/No; calculated numbers, including arithmetic on Currency fields and Sum/Avg/Min/Max of Currency, show as plain numbers with no £. Check Access (it may show a calculated Date/Time in General Date form and Currency aggregates with £).
+
+## Behaviours to check in real Access
+
+One line each, from the Plan 2 build notes. Lines marked "(above)" have more detail in the
+previous section.
+
+- Navigation pane order: alphabetical within Tables and Queries (above).
+- The no-primary-key question is asked only for a new table, never when saving an existing table without a key (above).
+- Join field type families: Number/AutoNumber/Currency together, Short/Long Text together; Yes/No does not join Number (above).
+- Double-click on a join line deletes it; Access opens Join Properties (above).
+- Parameter prompts: one box with every prompt, where Access shows one box per prompt.
+- Parameter answers are reused when the results re-run after a data change; Access asks again.
+- Shift+Space in a Table Design Field Name cell selects the row instead of typing a space.
+- A datasheet sort re-applies after a record is saved, so the edited record can jump to a new place.
+- The General Date format shows 00:00:00 for a value at midnight; Access hides a midnight time.
+- Show Table never adds a second copy of a table (Access adds tblBooks_1) (above).
+- A brand-new, empty query asks to be saved on close (above).
+- A record that cannot be saved when its tab is closed is lost without a prompt.
+- Lookup (Combo Box) is offered only for Short Text and Number fields.
+- Changing a field's type keeps its default value and validation rule without re-checking them.
+- Escape does not cancel a field drag in the Relationships window.
+- Renaming a field does not rewrite references to it in queries built on other queries.
