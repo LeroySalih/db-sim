@@ -475,5 +475,54 @@ describe('datasheet', () => {
       await ok(user)
       expect(stored('tblMembers')).toEqual(before.filter((_, i) => i !== 2))
     })
+
+    /** Probe, a new Table1 with a field (unsaved), then tblMembers with 'Zoe' typed but not saved. */
+    async function pendingWithDirtyTable1(model: DatabaseModel) {
+      const user = userEvent.setup()
+      render(<App initialWorkspace={newWorkspace(model, starterLibrary.data)} />)
+      await user.click(screen.getByRole('tab', { name: 'Database Tools' }))
+      await user.click(screen.getByRole('button', { name: 'Relationships' }))
+      await user.click(screen.getByRole('tab', { name: 'Create' }))
+      await user.click(screen.getByRole('button', { name: 'Table Design' }))
+      await user.type(screen.getAllByRole('textbox', { name: 'Field Name' })[0], 'Code')
+      await user.tab()
+      const item = within(screen.getByRole('list', { name: 'Tables' })).getByText('tblMembers').closest('li') as HTMLElement
+      await user.dblClick(item)
+      await user.click(cell(10, 'FirstName'))
+      await user.keyboard('Zoe')
+      return user
+    }
+    const qryMembers = {
+      name: 'qryMembers',
+      sources: ['tblMembers'],
+      joins: [],
+      columns: [{ field: 'tblMembers.*', table: 'tblMembers', show: true, criteria: [''] }],
+      totals: false,
+    }
+
+    it('closing another dirty tab commits the datasheet first; Cancel there still leaves the record saved', async () => {
+      const user = await pendingWithDirtyTable1({ ...starterLibrary.model, queries: [qryMembers] })
+      await user.click(screen.getByRole('button', { name: 'Close Table1' }))
+      const q = await dialog()
+      expect(q).toHaveTextContent("Do you want to save changes to the design of table 'Table1'?")
+      await user.click(within(q).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(stored('tblMembers')).toHaveLength(11))
+      const item = within(screen.getByRole('list', { name: 'Queries' })).getByText('qryMembers').closest('li') as HTMLElement
+      await user.dblClick(item)
+      const results = await screen.findByRole('grid', { name: 'qryMembers' })
+      expect(await within(results).findByText('Zoe')).toBeInTheDocument()
+    })
+
+    it('closing another tab is blocked when the datasheet record can’t be saved', async () => {
+      const m = withField('tblMembers', 'Surname', { required: true })
+      const user = await pendingWithDirtyTable1(m)
+      await user.click(screen.getByRole('button', { name: 'Close Table1' }))
+      expect(await dialog()).toHaveTextContent(REQUIRED)
+      await ok(user)
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(tab('tblMembers')).toHaveAttribute('aria-selected', 'true')
+      expect(tab('Table1')).toBeInTheDocument()
+      expect(stored('tblMembers')).toHaveLength(10)
+    })
   })
 })

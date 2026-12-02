@@ -595,5 +595,38 @@ describe('table design', () => {
       await answer(user, 'No')
       expect(savedTable('tblBooks')?.fields.map((f) => f.name)).toContain('Genre')
     })
+
+    it('a saved field named like a built-in object key (constructor) keeps its data across a remount', async () => {
+      const model: DatabaseModel = {
+        tables: [{ name: 'tblX', fields: [{ name: 'ID', type: 'Number' }, { name: 'constructor', type: 'ShortText' }], primaryKey: ['ID'] }],
+        relationships: [],
+        queries: [],
+      }
+      const user = setup(model, { tblX: [{ ID: 1, constructor: 'a' }, { ID: 2, constructor: 'b' }] })
+      await openDesign(user, 'tblX')
+      await typeName(user, 0, 'Key')
+      const docId = appApi.state.docs.find((d) => d.kind === 'table' && d.name === 'tblX')!.id
+      act(() => appApi.dispatch({ type: 'setView', id: docId, view: 'datasheet' }))
+      act(() => appApi.dispatch({ type: 'setView', id: docId, view: 'design' }))
+      await save(user)
+      await waitFor(() => expect(savedTable('tblX')?.fields[0].name).toBe('Key'))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(saved().data.tblX.map((r) => r.constructor)).toEqual(['a', 'b'])
+    })
+
+    it('closing a design whose typed name is refused keeps the tab, without the close-anyway question', async () => {
+      const user = setup()
+      await newTable(user)
+      await typeName(user, 0, 'Title')
+      await user.type(nameInput(1), 'Title') // a duplicate, still being typed
+      fireEvent.click(screen.getByRole('button', { name: 'Close Table1' })) // no blur: the close commits it
+      const err = await dialog()
+      expect(err).toHaveTextContent('Field names must be unique.')
+      await answer(user, 'OK')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await new Promise((r) => setTimeout(r, 30))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.getByRole('tab', { name: 'Table1' })).toBeInTheDocument()
+    })
   })
 })

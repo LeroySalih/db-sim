@@ -67,6 +67,12 @@ test('a blank Yes/No is No, never Null (Access stores 0 for an untouched box)', 
   expect(validateValue(db, { name: 'InStock', type: 'YesNo', required: true }, '  ')).toEqual({ ok: true, value: false })
 })
 
+test('a blank Yes/No is checked against the validation rule as No', () => {
+  const f: Field = { name: 'Agreed', type: 'YesNo', validationRule: '=Yes', validationText: 'Tick the box.' }
+  expect(validateValue(db, f, '')).toEqual({ ok: false, message: 'Tick the box.' })
+  expect(validateValue(db, { ...f, validationRule: '=No' }, '')).toEqual({ ok: true, value: false })
+})
+
 test('number sizes round and range-check', () => {
   const byte: Field = { name: 'B', type: 'Number', fieldSize: 'Byte' }
   expect(validateValue(db, byte, '256')).toEqual({ ok: false, message: INVALID })

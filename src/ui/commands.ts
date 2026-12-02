@@ -148,7 +148,10 @@ export function useCommands() {
     if (!getState().docs.some((d) => d.id === id)) return
     const committed = host.handlersOf(id).commit?.() ?? true
     if (committed !== true && !(await committed)) {
-      if (getState().activeId !== id) dispatch({ type: 'activate', id })
+      // Only a view that can drop what it couldn't save (the datasheet) offers to close anyway; any
+      // other refusal (e.g. a refused field name) has shown its message and keeps the tab open.
+      if (!host.handlersOf(id).discard) return
+      if (getState().activeId !== id && !(await activate(id))) return
       const anyway = await confirm({ title: APP_TITLE, message: CLOSE_ANYWAY_QUESTION, buttons: YES_NO, kind: 'warning' })
       if (anyway !== 'yes') return
       host.handlersOf(id).discard?.()
@@ -156,7 +159,8 @@ export function useCommands() {
     const doc = getState().docs.find((d) => d.id === id)
     if (!doc) return
     if (doc.kind !== 'relationships' && hasUnsavedDesign(doc)) {
-      if (getState().activeId !== id) dispatch({ type: 'activate', id })
+      // Bringing it to the front leaves the active document, which commits first (or stays put).
+      if (getState().activeId !== id && !(await activate(id))) return
       const answer = await confirm({
         title: APP_TITLE,
         message: `Do you want to save changes to the design of ${doc.kind} '${doc.name}'?`,

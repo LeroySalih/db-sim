@@ -260,3 +260,13 @@ describe('C3: Yes/No values are never Null after a design change', () => {
     expect((await apply(ws, e)).data.t.map((r) => r.V)).toEqual([true, false, false, false])
   })
 })
+
+describe('field names that are also object keys', () => {
+  it('a field called constructor keeps its data when another field is renamed', async () => {
+    const ws = tableWs([{ name: 'ID', type: 'Number' }, { name: 'constructor', type: 'ShortText' }], [{ ID: 1, constructor: 'a' }], ['ID'])
+    const e = edit(ws, 't', (f) => f.map((x) => (x.name === 'ID' ? { ...x, name: 'Key' } : x)), { renames: { ID: 'Key' } })
+    expect((await planDesign(ws, e)).warnings).toEqual([])
+    expect((await apply(ws, e)).data.t).toEqual([{ Key: 1, constructor: 'a' }])
+  })
+})
+

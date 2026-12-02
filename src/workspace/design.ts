@@ -70,11 +70,13 @@ async function compute(ws: Workspace, edit: DesignEdit): Promise<{ plan: DesignP
   const edited = edit.edited.fields
 
   // Pair each edited field with its old counterpart (if any).
+  // Own keys only: a field may be called e.g. "constructor", which every object has.
+  const renameOf = (n: string): string | undefined => (Object.hasOwn(edit.renames, n) ? edit.renames[n] : undefined)
   const renamedFrom = (name: string): string | undefined => Object.keys(edit.renames).find((o) => edit.renames[o] === name && oldByName.has(o))
   const oldOf = (f: Field): Field | undefined => {
     const from = renamedFrom(f.name)
     if (from !== undefined) return oldByName.get(from)
-    return oldByName.has(f.name) && !(f.name in edit.renames && edit.renames[f.name] !== f.name) ? oldByName.get(f.name) : undefined
+    return oldByName.has(f.name) && !(renameOf(f.name) !== undefined && renameOf(f.name) !== f.name) ? oldByName.get(f.name) : undefined
   }
   const pairs = edited.map((f) => ({ field: f, prev: oldOf(f) }))
   const kept = new Set(pairs.flatMap((p) => (p.prev ? [p.prev.name] : [])))
@@ -178,10 +180,10 @@ async function compute(ws: Workspace, edit: DesignEdit): Promise<{ plan: DesignP
   })
 
   // Primary key and unique index checks.
-  const mappedOldKey = old.primaryKey.map((n) => edit.renames[n] ?? n)
+  const mappedOldKey = old.primaryKey.map((n) => renameOf(n) ?? n)
   // A key still named by an old (renamed) field follows the rename.
   const names = new Set(edited.map((f) => f.name))
-  const key = edit.edited.primaryKey.map((n) => (names.has(n) ? n : (edit.renames[n] ?? n)))
+  const key = edit.edited.primaryKey.map((n) => (names.has(n) ? n : (renameOf(n) ?? n)))
   const keyChanged = key.length !== mappedOldKey.length || key.some((k, i) => k !== mappedOldKey[i])
   const dupes = (names: string[], allowNull: boolean): boolean => {
     const seen = new Set<string>()
@@ -206,8 +208,8 @@ async function compute(ws: Workspace, edit: DesignEdit): Promise<{ plan: DesignP
   if (duplicate) blockers.push(DUPLICATE_KEY_MESSAGE)
 
   // Dependent model changes for renames.
-  const rn = (n: string) => edit.renames[n] ?? n
-  const isRenamed = (n: string) => n in edit.renames && edit.renames[n] !== n && oldByName.has(n)
+  const rn = (n: string) => renameOf(n) ?? n
+  const isRenamed = (n: string) => renameOf(n) !== undefined && renameOf(n) !== n && oldByName.has(n)
   const rels: Relationship[] = ws.model.relationships.map((r) => ({
     ...r,
     oneField: r.oneTable === edit.table && isRenamed(r.oneField) ? rn(r.oneField) : r.oneField,

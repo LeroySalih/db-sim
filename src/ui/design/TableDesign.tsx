@@ -115,7 +115,7 @@ function fromTable(table: Table, saved: Table | undefined, renames: Record<strin
   const origOf = (name: string): string | undefined => {
     const from = renamedFrom.get(name)
     if (from !== undefined) return savedNames.has(from) ? from : undefined
-    return savedNames.has(name) && !(name in renames) ? name : undefined
+    return savedNames.has(name) && !Object.hasOwn(renames, name) ? name : undefined
   }
   const rows = table.fields.map((f) => ({ uid: newUid(), field: f, orig: origOf(f.name) }))
   return { rows, key: rows.filter((r) => table.primaryKey.includes(r.field.name)).map((r) => r.uid) }
