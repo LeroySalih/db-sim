@@ -50,7 +50,8 @@ function assertSafe(html: string) {
 
 const TOO_MANY_TAGS = 'The text is too complicated: it has more than 2000 tags (opening and closing).'
 const TOO_DEEP = 'The text is too complicated: it has more than 100 nested or unclosed elements.'
-const TOO_MANY_DISALLOWED = 'The text is too complicated: it has more than 200 comments or tags that are removed with their content (script, style, svg, form controls …).'
+const TOO_MANY_DISALLOWED = 'The text is too complicated: it has more than 200 tags that are removed with their content (script, style, svg, form controls …).'
+const TOO_MANY_ATTRIBUTES = 'The text is too complicated: a tag has more than 100 attributes.'
 const TOO_MANY_OUTPUT_TAGS = 'The text is too complicated: it would make more than 2000 tags (each stray </p> or </br> makes a new element).'
 const UNCLOSED_FORMATTING = 'The text is too complicated: too many unclosed formatting tags (<em>, <b> …). Close each one, e.g. <em>text</em>.'
 const TOO_MUCH_NESTING = 'The text is too complicated: too much of it is inside deeply nested elements. Use fewer levels of nesting (close each element when it ends).'
@@ -456,7 +457,7 @@ describe('sanitizeLessonHtml: limits', () => {
 
   it('has the documented limits', () => {
     expect(SANITIZE_LIMITS).toEqual({ maxChars: 102400, maxTags: 2000, maxElements: 2000, maxDepth: 100,
-      maxNestingWork: 40000, maxDisallowedTags: 200, maxImages: 100, maxClassTokens: 8, maxClassChars: 200 })
+      maxNestingWork: 40000, maxDisallowedTags: 200, maxAttributes: 100, maxUrlChars: 2000, maxRemovedEntries: 50, maxImages: 100, maxClassTokens: 8, maxClassChars: 200 })
   })
 
   // Length.
@@ -517,7 +518,8 @@ describe('sanitizeLessonHtml: limits', () => {
 
   // Removals are the slow part, so tags lessons can't use, comments and images are limited.
   refused('201 script elements', '<script>x</script>'.repeat(201), TOO_MANY_DISALLOWED)
-  refused('201 comments', '<!-- c -->'.repeat(201), TOO_MANY_DISALLOWED)
+  // Round 5: comments and <!…> conditionals are left out without copying anything, so they don't count.
+  accepted('201 comments', '<p>a</p>' + '<!-- c -->'.repeat(201), '<p>a</p>', ['comment'])
   accepted('200 script elements', '<p>a</p>' + '<script>x</script>'.repeat(200), '<p>a</p>', ['<script> element'])
   // Unwrapped tags (their text is kept) do not count: they are cheap since round 4.
   accepted('<hr>x × 1,500', '<hr>x'.repeat(1500), 'x'.repeat(1500), ['<hr> element'])
@@ -660,5 +662,102 @@ describe('sanitizeLessonHtml: a bare "&" is not a character reference', () => {
   })
   it('refuses 30,000 bare "&" because the output (150,007 characters) would not fit in 100 KB', () => {
     expect(sanitizeLessonHtml('<p>' + '&'.repeat(30_000) + '</p>')).toEqual({ html: '', removed: [], error: 'The text is too long after cleaning (150,007 characters; the limit is 102,400). Shorten it.' })
+  })
+})
+
+// Round 5: a quadratic trim regex on links (C1), unbounded attribute lists (I1), and minor fixes.
+describe('sanitizeLessonHtml: review fix round 5', () => {
+  const WATCHDOG = 10_000
+  const timed = (html: string) => {
+    const t0 = performance.now()
+    const r = sanitizeLessonHtml(html)
+    return { r, ms: performance.now() - t0 }
+  }
+  describe('links with long runs of spaces or control characters (C1)', () => {
+    const pads = [' ', '\u0001', ' \u0009', '\u000b']
+    for (const pad of pads) {
+      // Measured 2 ms idle (scripts/sanitize-search.ts; it was 28 s). The bound here is generous because the
+      // full suite runs in parallel; a quadratic regex would still take seconds.
+      it(`refuses a link padded with ${JSON.stringify(pad)} × 100,000 quickly`, () => {
+        const { r, ms } = timed(`<a href="https://e.x/a${pad.repeat(Math.floor(100_000 / pad.length))}b">x</a>`)
+        expect(ms).toBeLessThan(1_000)
+        expect(r.error).toBeUndefined()
+        expect(r.html).toBe('<a rel="noopener noreferrer">x</a>')
+        expect(r.removed[0]).toMatch(/^link href too long: https:\/\/e\.x\/a/)
+      }, WATCHDOG)
+    }
+    it('refuses spaces or control characters inside a short link', () => {
+      expect(sanitizeLessonHtml('<a href="https://e.x/a b">x</a>')).toEqual({
+        html: '<a rel="noopener noreferrer">x</a>', removed: ['link href not allowed: https://e.x/a b (spaces or control characters inside)'],
+      })
+      expect(sanitizeLessonHtml('<a href="https://e.x/a&#1;b">x</a>').removed).toEqual(['link href not allowed: https://e.x/a\\u0001b (spaces or control characters inside)'])
+      // Tabs and newlines inside are removed (as a browser does) and leading/trailing spaces trimmed.
+      expect(sanitizeLessonHtml('<a href="  https://e.x/a\tb  ">x</a>').html).toBe('<a href="https://e.x/ab" rel="noopener noreferrer">x</a>')
+    })
+    it('limits links to 2,000 characters', () => {
+      const ok = 'https://e.x/' + 'a'.repeat(2000 - 12)
+      expect(sanitizeLessonHtml(`<a href="${ok}">x</a>`).removed).toEqual([])
+      expect(sanitizeLessonHtml(`<a href="${ok}a">x</a>`).removed).toEqual([`link href too long: ${(ok + 'a').slice(0, 60)}… (at most 2000 characters)`])
+    })
+    it('refuses a long image file name', () => {
+      const r = sanitizeLessonHtml(`<img src="lesson-assets/${'a'.repeat(3000)}.png">`)
+      expect(r.html).toBe('')
+      expect(r.removed[0]).toMatch(/^img src too long: lesson-assets\/a+… \(at most 2000 characters\)$/)
+    })
+  })
+
+  describe('attribute lists (I1)', () => {
+    const attrs = (n: number) => Array.from({ length: n }, (_, i) => `a${i}`).join(' ')
+    it('refuses 14,000 attributes on one tag before parsing', () => {
+      for (const tag of ['p', 'a', 'img', 'font', 'script']) {
+        const { r, ms } = timed(`<${tag} ${attrs(14_000)}>x</${tag}>`)
+        expect(r, tag).toEqual({ html: '', removed: [], error: TOO_MANY_ATTRIBUTES })
+        expect(ms).toBeLessThan(2_000)
+      }
+    }, WATCHDOG)
+    it('refuses 101 attributes and accepts 100, counting quoted values with spaces and ">" as one', () => {
+      expect(sanitizeLessonHtml(`<p ${attrs(101)}>x</p>`).error).toBe(TOO_MANY_ATTRIBUTES)
+      const r = sanitizeLessonHtml(`<p ${attrs(99)} title="a > b c d e f">x</p>`)
+      expect(r.error).toBeUndefined()
+      expect(r.html).toBe('<p>x</p>')
+    })
+    it('counts attributes on closing tags too', () => {
+      expect(sanitizeLessonHtml(`<p>x</p ${attrs(101)}>`).error).toBe(TOO_MANY_ATTRIBUTES)
+    })
+    it('a "<" inside a quoted value is not a new tag for attribute counting (the scan stays linear)', () => {
+      const { r, ms } = timed('<p title="' + '<a '.repeat(30_000) + '">x</p>')
+      expect(ms).toBeLessThan(2_000)
+      expect(r.error).toMatch(/^The text is too complicated: /)
+    })
+    it('a run of "<a<a<a" is scanned once', () => {
+      const { r, ms } = timed('<a' + '<a'.repeat(1990) + 'x'.repeat(90_000))
+      expect(ms).toBeLessThan(2_000)
+      expect(r.error).toBeDefined()
+    })
+  })
+
+  describe('minor fixes', () => {
+    it('accepts a Word bullet list of 150 items with <![if]> conditionals (M1)', () => {
+      const item = (k: number) => `<p class="MsoListParagraph"><![if !supportLists]>·&nbsp;<![endif]>Item ${k}<o:p></o:p></p>`
+      const r = sanitizeLessonHtml(Array.from({ length: 150 }, (_, k) => item(k)).join(''))
+      expect(r.error).toBeUndefined()
+      expect(r.html).toContain('<p>· Item 149</p>'.replace(' ', '&nbsp;'))
+    })
+    it('cuts long names in removed and caps the list (M2)', () => {
+      const r = sanitizeLessonHtml('<x' + 'y'.repeat(96_000) + '>z')
+      expect(r.removed.every(e => e.length < 120)).toBe(true)
+      const many = sanitizeLessonHtml(Array.from({ length: 80 }, (_, k) => `<tag${k}>t</tag${k}>`).join(''))
+      expect(many.removed).toHaveLength(50)
+      expect(many.removed[49]).toBe('… and 31 more')
+    })
+    it('keeps a table caption before the table, as a paragraph (M3)', () => {
+      const r = sanitizeLessonHtml('<table><caption>Books</caption><tbody><tr><td>A</td></tr></tbody></table>')
+      expect(r).toEqual({ html: '<p>Books</p><table><tbody><tr><td>A</td></tr></tbody></table>', removed: ['<caption> changed to <p> before the table'] })
+      expect(sanitizeLessonHtml(r.html)).toEqual({ html: r.html, removed: [] })
+    })
+    it('does not count entities in attribute values as nesting work (M5)', () => {
+      const r = sanitizeLessonHtml('<div>'.repeat(50) + `<p title="${'&amp;'.repeat(5_000)}">x</p>` + '</div>'.repeat(50))
+      expect(r.error).toBeUndefined()
+    })
   })
 })

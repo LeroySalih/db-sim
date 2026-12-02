@@ -22,6 +22,7 @@ const rand = () => {
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]
 
 const window = new JSDOM('').window as unknown as Window & typeof globalThis
+const attrList = (n: number) => Array.from({ length: n }, (_, i) => `a${i}="v"`).join(' ')
 const WRAPPERS = ['dl', 'dt', 'dd', 'center', 'font', 'section', 'article', 'header', 'footer', 'nav', 'aside', 'figure', 'small', 'big', 's', 'strike', 'main', 'label', 'o:p']
 const VOCAB = [
   ...WRAPPERS.map(w => `<${w}>`), ...WRAPPERS.map(w => `</${w}>`),
@@ -35,6 +36,9 @@ const VOCAB = [
   '<script>x</script>', '<style>p{}</style>', '<p onclick="a">', '<p class="dialog-backdrop">', '<!-- c -->', '<![if !x]>', '<p is="x-y">',
   '</x>', '</span>', '</td>', '</li>',
   'x', 'text ', 'word &amp;', '&amp;', '&lt;', 'y'.repeat(40), ' ',
+  // Round 5: long runs of spaces/control characters inside links, long attribute lists.
+  '<a href="https://e.x/a' + ' '.repeat(20_000) + 'b">', '<a href="https://e.x/a' + '\u0001'.repeat(5_000) + 'b">', '<a href="  https://e.x/' + 'q'.repeat(1990) + '  ">',
+  '<p ' + attrList(99) + '>', '<p ' + attrList(150) + '>', '<img src="lesson-assets/a.png" ' + attrList(98) + '>', '<p title="' + '&amp;'.repeat(200) + '">',
 ]
 const tagCount = (s: string) => (s.match(/<[a-zA-Z/!?]/g) ?? []).length
 
@@ -149,6 +153,11 @@ const KNOWN: [string, string][] = [
   ['<p> + "< " × 51,000 (output > 100 KB)', '<p>' + '< '.repeat(51000)],
   ['26 nested tables', '<table><tr><td>'.repeat(26) + 'x'],
   ['five 6 × 20 tables', table620.repeat(5)],
+  ['<a href> with 100,000 spaces inside (review 4, C1)', '<a href="https://e.x/a' + ' '.repeat(100_000) + 'b">x</a>'],
+  ['<a href> with 100,000 \\u0001 inside', '<a href="https://e.x/a' + '\u0001'.repeat(100_000) + 'b">x</a>'],
+  ['<p> with 14,000 attributes (review 4, I1)', '<p ' + Array.from({ length: 14_000 }, (_, i) => `a${i}`).join(' ') + '>x</p>'],
+  ['<p> with 100 attributes × 100', ('<p ' + attrList(100) + '>x</p>').repeat(100)],
+  ['Word list, 150 items with <![if]>', Array.from({ length: 150 }, (_, k) => `<p class="MsoListParagraph"><![if !supportLists]>·&nbsp;<![endif]>Item ${k}<o:p></o:p></p>`).join('')],
 ]
 console.log('\nKnown shapes (median of 3)')
 console.log('| input | chars | ms | DOMPurify elements | created | result |')

@@ -39,8 +39,14 @@ export const SANITIZE_LIMITS = {
    * (jsdom in particular) walks the ancestors on every insertion, so deep content costs depth × nodes.
    */
   maxNestingWork: 40_000,
-  /** Opening tags of elements dropped with their content (script, style, svg, form controls …), comments and <!…>/<?…>. */
+  /** Opening tags of elements dropped with their content (script, style, svg, form controls …). Comments and <!…> do not count: the pre-pass leaves them out without copying anything. */
   maxDisallowedTags: 200,
+  /** Attributes on one tag (Word and Google Docs pastes use a handful; the DOM handles long lists slowly). */
+  maxAttributes: 100,
+  /** Length of a link (href) or an image file name (src other than a data: image). */
+  maxUrlChars: 2000,
+  /** Entries in `removed` (the rest are summarised in one last entry). */
+  maxRemovedEntries: 50,
   maxImages: 100,
   maxClassTokens: 8,
   maxClassChars: 200,
@@ -111,7 +117,8 @@ const ERR = {
   tooManyTags: `The text is too complicated: it has more than ${SANITIZE_LIMITS.maxTags} tags (opening and closing).`,
   tooDeep: `The text is too complicated: it has more than ${SANITIZE_LIMITS.maxDepth} nested or unclosed elements.`,
   unsupported: "This environment's DOM can't be used for sanitising.",
-  tooManyDisallowed: `The text is too complicated: it has more than ${SANITIZE_LIMITS.maxDisallowedTags} comments or tags that are removed with their content (script, style, svg, form controls …).`,
+  tooManyDisallowed: `The text is too complicated: it has more than ${SANITIZE_LIMITS.maxDisallowedTags} tags that are removed with their content (script, style, svg, form controls …).`,
+  tooManyAttributes: `The text is too complicated: a tag has more than ${SANITIZE_LIMITS.maxAttributes} attributes.`,
   tooMuchNesting: 'The text is too complicated: too much of it is inside deeply nested elements. Use fewer levels of nesting (close each element when it ends).',
   unclosedFormatting: 'The text is too complicated: too many unclosed formatting tags (<em>, <b> …). Close each one, e.g. <em>text</em>.',
   tooManyOutputTags: `The text is too complicated: it would make more than ${SANITIZE_LIMITS.maxTags} tags (each stray </p> or </br> makes a new element).`,
@@ -127,10 +134,29 @@ const short = (v: string) => {
   return t.replace(/[\u0000-\u001f\u007f]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
 }
 
-/** The URL a browser would see: tabs and newlines removed, leading/trailing controls and spaces trimmed, scheme lowercased. */
+/**
+ * The URL a browser would see: tabs and newlines removed, leading/trailing controls and spaces
+ * trimmed (with an index loop: a regex such as /[\u0000- ]+$/ backtracks quadratically on a long
+ * run of spaces in the middle), scheme lowercased.
+ */
 function cleanHref(v: string): string {
-  const s = v.replace(/[\t\n\r]/g, '').replace(/^[\u0000- ]+|[\u0000- ]+$/g, '')
-  return s.replace(/^[a-z][a-z0-9+.-]*:/i, m => m.toLowerCase())
+  const s = v.replace(/[\t\n\r]/g, '')
+  let a = 0
+  let b = s.length
+  while (a < b && s.charCodeAt(a) <= 0x20) a++
+  while (b > a && s.charCodeAt(b - 1) <= 0x20) b--
+  return s.slice(a, b).replace(/^[a-z][a-z0-9+.-]*:/i, m => m.toLowerCase())
+}
+
+/** Why a link is refused, or null when it is allowed (then `cleanHref(v)` is the value to keep). */
+function hrefProblem(v: string): string | null {
+  if (v.length > SANITIZE_LIMITS.maxUrlChars) return `link href too long: ${short(v)} (at most ${SANITIZE_LIMITS.maxUrlChars} characters)`
+  const href = cleanHref(v)
+  for (let k = 0; k < href.length; k++) {
+    const c = href.charCodeAt(k)
+    if (c <= 0x20 || c === 0x7f) return `link href not allowed: ${short(v)} (spaces or control characters inside)`
+  }
+  return SAFE_HREF.test(href) ? null : `link href not allowed: ${short(v)}`
 }
 
 /** Why an img src is refused, or null when it is allowed. */
@@ -140,8 +166,44 @@ function srcProblem(v: string): string | null {
     if (v.length > MAX_DATA_IMAGE_CHARS) return `image too large: use add_image (a data: image may have at most ${MAX_DATA_IMAGE_CHARS} characters; this one has ${v.length})`
     return null
   }
+  if (v.length > SANITIZE_LIMITS.maxUrlChars) return `img src too long: ${short(v)} (at most ${SANITIZE_LIMITS.maxUrlChars} characters)`
   if (!SAFE_ASSET.test(v) || v.includes('..')) return `img src not allowed: ${short(v)}`
   return null
+}
+
+/** "<name> element", with a long name cut short. */
+const elementNote = (name: string) => `<${short(name)}> element`
+
+const isSpace = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f'
+
+/**
+ * Counts the attributes of the tag whose name ends at `from`, the way the HTML tokenizer reads them
+ * (names, `=`, quoted or unquoted values) up to the closing '>'. Returns where the tag ends, or -1
+ * when it has more than maxAttributes attributes.
+ */
+function countAttributes(s: string, from: number): number {
+  const n = s.length
+  let k = from
+  let count = 0
+  while (k < n) {
+    const ch = s[k]
+    if (ch === '>') return k + 1
+    if (isSpace(ch) || ch === '/') { k++; continue }
+    if (++count > SANITIZE_LIMITS.maxAttributes) return -1
+    while (k < n && !isSpace(s[k]) && s[k] !== '/' && s[k] !== '>' && s[k] !== '=') k++
+    let m = k
+    while (m < n && isSpace(s[m])) m++
+    if (s[m] === '=') {
+      m++
+      while (m < n && isSpace(s[m])) m++
+      const q = s[m]
+      if (q === '"' || q === "'") { const e = s.indexOf(q, m + 1); m = e < 0 ? n : e + 1 }
+      else while (m < n && !isSpace(s[m]) && s[m] !== '>') m++
+      k = m
+    } else if (m === k) k++ // a lone '=' or similar: always move on
+    else k = m
+  }
+  return n
 }
 
 /**
@@ -160,7 +222,7 @@ const isCharRef = (s: string, at: number) => /[#a-zA-Z]/.test(s[at + 1] ?? '')
 function scan(s: string): { error?: string; names: Set<string> } {
   const names = new Set<string>()
   const stack: string[] = []
-  const nameRe = /([a-zA-Z][^\s/>]*)/y
+  const nameRe = /([a-zA-Z][^\s/><]*)/y // not '<': a run of '<a<a<a' must not be re-scanned for every tag
   let tags = 0
   // The parser re-opens formatting elements (<b>, <em>, …) that were closed by an outer closer but not
   // by their own ("off the stack" here) before the next start tag or text: so every later opening tag
@@ -176,6 +238,9 @@ function scan(s: string): { error?: string; names: Set<string> } {
   let images = 0
   let work = 0
   let lastTagEnd = 0
+  // Where the last counted attribute list ended: a '<' inside it (in a quoted value) is still a tag
+  // for the counts above, but its own attributes are not scanned again (keeps the scan linear).
+  let attrScanEnd = 0
   for (let j = s.indexOf('<'); j >= 0; j = s.indexOf('<', j + 1)) {
     const c = s[j + 1]
     if (c === undefined) break
@@ -185,18 +250,22 @@ function scan(s: string): { error?: string; names: Set<string> } {
     const depth = 1 + stack.length + unclosedFormatting
     for (let e = s.indexOf('&', lastTagEnd); e >= 0 && e < j; e = s.indexOf('&', e + 1)) if (isCharRef(s, e)) work += depth
     work += depth
-    lastTagEnd = j + 1
+    lastTagEnd = Math.max(lastTagEnd, j + 1)
     if (work > SANITIZE_LIMITS.maxNestingWork) return { error: ERR.tooMuchNesting, names }
     if (++tags > SANITIZE_LIMITS.maxTags) return { error: ERR.tooManyTags, names }
-    if (c === '!' || c === '?') {
-      if (++disallowed > SANITIZE_LIMITS.maxDisallowedTags) return { error: ERR.tooManyDisallowed, names }
-      continue
-    }
+    if (c === '!' || c === '?') continue
     nameRe.lastIndex = close ? j + 2 : j + 1
     const m = nameRe.exec(s)
     if (!m) continue
     const name = m[1].toLowerCase()
     names.add(name)
+    if (j >= attrScanEnd) {
+      const end = countAttributes(s, nameRe.lastIndex)
+      if (end < 0) return { error: ERR.tooManyAttributes, names }
+      attrScanEnd = end
+      // Character references in attribute values are not text insertions: skip them for nesting work.
+      lastTagEnd = Math.max(lastTagEnd, end)
+    }
     if (!close && DROP.has(name) && ++disallowed > SANITIZE_LIMITS.maxDisallowedTags) return { error: ERR.tooManyDisallowed, names }
     if (!close && name === 'img' && ++images > SANITIZE_LIMITS.maxImages) return { error: ERR.tooManyImages, names }
     const at = close ? stack.lastIndexOf(name) : -1
@@ -310,20 +379,29 @@ function prepass(body: Element, notes: string[], stats?: SanitizeStats): Element
     const el = node as Element
     const name = el.localName.toLowerCase()
     let target: Node = parent
-    if (el.namespaceURI !== HTML_NS || DROP.has(name)) { notes.push(`<${name}> element`); continue }
+    if (el.namespaceURI !== HTML_NS || DROP.has(name)) { notes.push(elementNote(name)); continue }
+    // A table's <caption> would end up after the table once unwrapped: keep it before it, as a paragraph.
+    if (name === 'caption' && parent.nodeType === 1 && (parent as Element).localName === 'table' && parent.parentNode) {
+      const p = doc.createElement('p')
+      parent.parentNode.insertBefore(p, parent)
+      notes.push('<caption> changed to <p> before the table')
+      if (stats) stats.createdNodes++
+      for (let ch = el.lastChild; ch; ch = ch.previousSibling) stack.push([ch, p])
+      continue
+    }
     // Google Docs wraps a whole paste in <b style="font-weight:normal" id="docs-internal-guid-…">: unwrap it, not bold it.
     const docsWrapper = name === 'b' && (el.getAttribute('id') ?? '').startsWith('docs-internal-guid')
     if (!docsWrapper && (TAG_SET.has(name) || RENAME[name])) {
       const fresh = doc.createElement(RENAME[name] ?? name)
       for (const a of Array.from(el.attributes)) {
-        try { fresh.setAttribute(a.name, a.value) } catch { notes.push(`${a.name.toLowerCase()} attribute`) }
+        try { fresh.setAttribute(a.name, a.value) } catch { notes.push(`${short(a.name.toLowerCase())} attribute`) }
       }
       if (RENAME[name]) notes.push(`<${name}> changed to <${RENAME[name]}>`)
       parent.appendChild(fresh)
       if (stats) stats.createdNodes++
       target = fresh
     } else {
-      notes.push(`<${name}> element`) // unwrapped: its children go into the parent's copy
+      notes.push(elementNote(name)) // unwrapped: its children go into the parent's copy
     }
     for (let ch = el.lastChild; ch; ch = ch.previousSibling) stack.push([ch, target])
   }
@@ -370,9 +448,9 @@ function purifyOnce(html: string, win: WindowLike, stats?: SanitizeStats, parsed
       if (kept.length) data.attrValue = kept.join(' ')
       else { data.keepAttr = false; if (tokens.length) note(node, name, '') }
     } else if (tag === 'a' && name === 'href') {
-      const href = cleanHref(v)
-      if (SAFE_HREF.test(href)) data.attrValue = href
-      else { data.keepAttr = false; note(node, name, `link href not allowed: ${short(v)}`) }
+      const problem = hrefProblem(v)
+      if (problem === null) data.attrValue = cleanHref(v)
+      else { data.keepAttr = false; note(node, name, problem) }
     } else if (tag === 'a' && name === 'target') {
       if (v.toLowerCase() === '_blank') data.attrValue = '_blank'
       else { data.keepAttr = false; note(node, name, `target attribute not allowed: ${short(v)}`) }
@@ -403,7 +481,7 @@ function purifyOnce(html: string, win: WindowLike, stats?: SanitizeStats, parsed
       const lc = node.nodeName.toLowerCase()
       // The parser's document wrapper and FORCE_BODY's marker: reported from the scan if the input had them.
       if (lc === 'html' || lc === 'head' || lc === 'body' || lc === 'remove') continue
-      removed.push(node.nodeType === 1 ? `<${lc}> element`
+      removed.push(node.nodeType === 1 ? elementNote(lc)
         : node.nodeType === 8 ? 'comment'
         : node.nodeType === 4 ? 'CDATA section'
         : node.nodeType === 7 ? 'processing instruction'
@@ -412,7 +490,7 @@ function purifyOnce(html: string, win: WindowLike, stats?: SanitizeStats, parsed
       const name = r.attribute?.name.toLowerCase()
       const reason = name ? reasons.get(r.from)?.get(name) : undefined
       if (reason === '') continue
-      removed.push(reason ?? `${name || 'an'} attribute`)
+      removed.push(reason ?? `${name ? short(name) : 'an'} attribute`)
     }
   }
   return { html: out, removed: [...removed, ...extra] }
@@ -500,11 +578,13 @@ export function sanitizeLessonHtml(html: string, opts: SanitizeOptions = {}): Sa
 
     // Tags the parser dropped before DOMPurify saw them (<frameset>, a second <body>, …) or that sat
     // inside a removed element (<circle> in <svg>): report each disallowed tag name the input used.
-    const reported = new Set(removed)
+    const mentioned = new Set(removed.map(e => /^<([^>]+)>/.exec(e)?.[1]).filter(Boolean))
     for (const name of scanned.names) {
-      if (!TAG_SET.has(name) && !RENAME[name] && /^[a-z][a-z0-9-]*$/.test(name) && !reported.has(`<${name}> element`)) removed.push(`<${name}> element`)
+      if (!TAG_SET.has(name) && !RENAME[name] && /^[a-z][a-z0-9-]*$/.test(name) && !mentioned.has(short(name))) removed.push(elementNote(name))
     }
-    const unique = [...new Set(removed)]
+    let unique = [...new Set(removed)]
+    const cap = SANITIZE_LIMITS.maxRemovedEntries
+    if (unique.length > cap) unique = [...unique.slice(0, cap - 1), `… and ${unique.length - cap + 1} more`]
     if (current === '' && unique.length === 0 && html.trim() !== '') return fail(ERR.nothingKept)
     return { html: current, removed: unique }
   } catch {
