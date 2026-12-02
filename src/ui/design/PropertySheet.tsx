@@ -5,7 +5,7 @@
 // `onChange`, TableDesign's single change path. Text properties are edited locally and committed
 // when the control is left (or on Enter); drop-downs commit at once. A Validation Rule is checked
 // before it is committed; one that cannot be used is reported and stays editable, uncommitted.
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { errorDialog, useApp } from '../../app/store'
 import { AccessDb } from '../../engine/database'
 import type { DataType, Field, Indexed, NumberSize } from '../../model/types'
@@ -116,6 +116,8 @@ export interface FieldPropertySheetProps {
   onChange: (field: Field) => void
   /** The Table Design document this sheet belongs to (it only asks questions while it is active). */
   docId: string
+  /** Gives the host a function that commits any text typed but not yet committed (false: refused). */
+  registerFlush?: (flush: (() => Promise<boolean>) | null) => void
 }
 
 type Tab = 'general' | 'lookup'
@@ -124,7 +126,7 @@ const TABS: [Tab, string][] = [
   ['lookup', 'Lookup'],
 ]
 
-export function PropertySheet({ field, onChange, docId }: FieldPropertySheetProps) {
+export function PropertySheet({ field, onChange, docId, registerFlush }: FieldPropertySheetProps) {
   const [tab, setTab] = useState<Tab>('general')
   const base = useId()
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ general: null, lookup: null })
@@ -163,17 +165,19 @@ export function PropertySheet({ field, onChange, docId }: FieldPropertySheetProp
       </div>
       <div role="tabpanel" id={`${base}-panel-${tab}`} aria-labelledby={`${base}-tab-${tab}`} className="ps-panel">
         {/* Keyed by field name: text typed but not committed belongs to its field. */}
-        <Panel key={`${field.name}/${tab}`} tab={tab} field={field} onChange={onChange} docId={docId} />
+        <Panel key={`${field.name}/${tab}`} tab={tab} field={field} onChange={onChange} docId={docId} registerFlush={registerFlush} />
       </div>
     </div>
   )
 }
 
-function Panel({ tab, field, onChange, docId }: FieldPropertySheetProps & { field: Field; tab: Tab }) {
+function Panel({ tab, field, onChange, docId, registerFlush }: FieldPropertySheetProps & { field: Field; tab: Tab }) {
   const { state, confirm } = useApp()
   const isActive = useIsActiveDoc(docId)
   const ids = useId()
   const [edits, setEdits] = useState<Record<string, string>>({})
+  const editsRef = useRef(edits)
+  editsRef.current = edits
   const fieldRef = useRef(field)
   fieldRef.current = field
   const modelRef = useRef(state.ws.model)
@@ -187,6 +191,7 @@ function Panel({ tab, field, onChange, docId }: FieldPropertySheetProps & { fiel
   const apply = (change: (f: Field) => void) => {
     const next: Field = { ...fieldRef.current }
     change(next)
+    fieldRef.current = next // several changes in a row (a flush) build on each other
     onChange(next)
   }
   const endEdit = (key: string) =>
@@ -217,11 +222,15 @@ function Panel({ tab, field, onChange, docId }: FieldPropertySheetProps & { fiel
     })
   }
 
-  const setRule = async (text: string) => {
+  /** Checks and commits a rule. Resolves false when it was refused (`force`: even if hidden or already refused). */
+  const setRule = async (text: string, force = false): Promise<boolean> => {
     const rule = text.trim()
-    if (rule === (fieldRef.current.validationRule ?? '')) return endEdit('validationRule')
+    if (rule === (fieldRef.current.validationRule ?? '')) {
+      endEdit('validationRule')
+      return true
+    }
     if (rule !== '') {
-      if (!activeRef.current || refused.current === rule) return
+      if (!force && (!activeRef.current || refused.current === rule)) return false
       const db = await AccessDb.create(modelRef.current, {})
       let problem: string | null
       try {
@@ -232,7 +241,7 @@ function Panel({ tab, field, onChange, docId }: FieldPropertySheetProps & { fiel
       if (problem !== null) {
         refused.current = rule
         await confirm(errorDialog(`This validation rule can't be used: ${problem}`))
-        return
+        return false
       }
     }
     refused.current = null
@@ -241,6 +250,7 @@ function Panel({ tab, field, onChange, docId }: FieldPropertySheetProps & { fiel
       if (rule === '') delete f.validationRule
       else f.validationRule = rule
     })
+    return true
   }
 
   const setRowSource = (text: string) => {
@@ -251,6 +261,24 @@ function Panel({ tab, field, onChange, docId }: FieldPropertySheetProps & { fiel
       f.lookupValues = values
     })
   }
+
+  /** Commits everything typed but not yet committed, before the table is saved. */
+  const flush = async (): Promise<boolean> => {
+    for (const [key, text] of Object.entries(editsRef.current)) {
+      if (key === 'validationRule') {
+        if (!(await setRule(text, true))) return false
+      } else if (key === 'fieldSize') setSize(text)
+      else if (key === 'rowSource') setRowSource(text)
+      else setText(key as 'format' | 'inputMask' | 'defaultValue' | 'validationText', text)
+    }
+    return true
+  }
+  const flushRef = useRef(flush)
+  flushRef.current = flush
+  useEffect(() => {
+    registerFlush?.(() => flushRef.current())
+    return () => registerFlush?.(null)
+  }, [registerFlush])
 
   // ---- controls ----
 
@@ -266,7 +294,7 @@ function Panel({ tab, field, onChange, docId }: FieldPropertySheetProps & { fiel
     )
   }
 
-  const textInput = (key: string, id: string, committed: string, commit: (text: string) => void | Promise<void>, type = 'text') => (
+  const textInput = (key: string, id: string, committed: string, commit: (text: string) => unknown, type = 'text') => (
     <input
       id={id}
       type={type}

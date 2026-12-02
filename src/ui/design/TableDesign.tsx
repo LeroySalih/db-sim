@@ -10,7 +10,7 @@
 // Field properties sit below the grid (PropertySheet is the default; tests may pass
 // `renderPropertySheet`). The sheet gets the current row's field and an `onChange(field)` that
 // replaces that field in the design (its name stays the row's name).
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { APP_TITLE, errorDialog, useApp } from '../../app/store'
 import type { DataType, Field, Table } from '../../model/types'
 import { applyDesign, planDesign, type DesignEdit } from '../../workspace/design'
@@ -177,6 +177,12 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
 
   const [saveAs, setSaveAs] = useState<{ initial: string; resolve: (name: string | null) => void } | null>(null)
   const gridRef = useRef<HTMLTableElement>(null)
+  /** The property sheet's "commit what is typed" function; saving runs it first. */
+  const flushRef = useRef<(() => Promise<boolean>) | null>(null)
+  const registerFlush = useCallback((f: (() => Promise<boolean>) | null) => {
+    flushRef.current = f
+  }, [])
+  const flushPending = async () => (flushRef.current ? flushRef.current() : true)
 
   // With no unsaved changes, follow the saved design (e.g. after a save or a rename elsewhere).
   useEffect(() => {
@@ -388,6 +394,7 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
     if (saving.current) return false
     saving.current = true
     try {
+      if (!(await flushPending())) return false
       if (!(await commitName())) return false
       if (!dirty.current && !isNew.current) return true
       if (!uiRef.current.design.rows.some(named)) {
@@ -403,6 +410,7 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
   /** Before leaving Design view: unsaved changes must be saved first. */
   async function canSwitchView(view: string): Promise<boolean> {
     if (view === 'design') return true
+    if (!(await flushPending())) return false
     if (!(await commitName())) return false
     if (!dirty.current && !isNew.current) return true
     const answer = await confirm({ title: APP_TITLE, message: SAVE_FIRST_QUESTION, buttons: YES_NO, kind: 'question' })
@@ -616,7 +624,7 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
       </div>
       <section className="td-properties" aria-label="Field Properties" data-slot="property-sheet">
         <div className="td-properties-title">Field Properties</div>
-        {(renderPropertySheet ?? ((p) => <PropertySheet {...p} docId={doc.id} />))({
+        {(renderPropertySheet ?? ((p) => <PropertySheet {...p} docId={doc.id} registerFlush={registerFlush} />))({
           field: sheetField,
           onChange: (f) => changeField(sheetUid, f),
         })}

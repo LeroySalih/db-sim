@@ -252,8 +252,46 @@ describe('property sheet', () => {
     await pick(user, 2) // move away, the refused text is dropped with the row
     await pick(user, 1)
     expect(prop('Validation Rule')).toHaveValue('')
+    await user.selectOptions(prop('Required'), 'Yes') // something to save
     await save(user, 2)
+    await waitFor(() => expect(savedTable('tblBooks')?.fields[1].required).toBe(true)) // the save happened
     expect(savedTable('tblBooks')?.fields[1].validationRule).toBeUndefined()
+  })
+
+  it('Ctrl+S commits a property still being typed, then saves it', async () => {
+    const user = setup()
+    await openDesign(user, 'tblBooks')
+    await pick(user, 1)
+    await user.click(prop('Default Value'))
+    await user.type(prop('Default Value'), 'Unknown')
+    await user.keyboard('{Control>}s{/Control}')
+    await waitFor(() => expect(savedTable('tblBooks')?.fields[1].defaultValue).toBe('Unknown'))
+  })
+
+  it('Ctrl+S with an unusable rule being typed shows the reason and saves nothing', async () => {
+    const user = setup()
+    await openDesign(user, 'tblBooks')
+    await pick(user, 1)
+    await user.selectOptions(prop('Required'), 'Yes') // a pending change that must not be saved
+    await user.click(prop('Validation Rule'))
+    await user.type(prop('Validation Rule'), '>= [[Other]')
+    await user.keyboard('{Control>}s{/Control}')
+    const d = await dialog()
+    expect(d).toHaveTextContent("This validation rule can't be used:")
+    await user.click(within(d).getByRole('button', { name: 'OK' }))
+    expect(prop('Validation Rule')).toHaveValue('>= [Other]')
+    expect(savedTable('tblBooks')?.fields[1].required).toBeUndefined()
+    expect(savedTable('tblBooks')?.fields[1].validationRule).toBeUndefined()
+  })
+
+  it('Ctrl+S with a valid rule being typed saves the rule', async () => {
+    const user = setup()
+    await openDesign(user, 'tblBooks')
+    await pick(user, 4)
+    await user.click(prop('Validation Rule'))
+    await user.type(prop('Validation Rule'), '>=0')
+    await user.keyboard('{Control>}s{/Control}')
+    await waitFor(() => expect(savedTable('tblBooks')?.fields[4].validationRule).toBe('>=0'))
   })
 
   it('a valid rule is committed and saved with the table', async () => {
