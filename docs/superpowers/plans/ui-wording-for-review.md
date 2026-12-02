@@ -73,3 +73,5 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Table Design delete rows (ui/design/TableDesign): the data-loss question is asked at Delete Rows time only; saving afterwards does not warn again about those deleted fields. Check Access.
 - Table Design (ui/design/TableDesign): at least 12 rows are shown, blank ones below the fields; Escape on the primary-key question answers Cancel. Check Access.
 - Datasheet keyboard (ui/datasheet/Datasheet): Shift+Space selects the record (Access's key). Alt+Down opening the column sort menu is the simulator's choice; check whether Access has a keyboard route to the column filter/sort menu.
+- Property sheet validation rule refused (ui/design/PropertySheet): This validation rule can't be used: <reason>. The reason is the engine's own text (e.g. "Unexpected end of expression") and the rule stays editable, uncommitted. Check Access.
+- Property sheet Field Size (ui/design/PropertySheet): an out-of-range size is silently clamped to 1-255 and a non-number reverts; Access shows a message. Check Access.

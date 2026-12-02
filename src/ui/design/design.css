@@ -113,3 +113,73 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* Property sheet (General / Lookup tabs and one row per property). */
+.ps {
+  display: flex;
+  flex-direction: column;
+}
+
+.ps-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 8px 0;
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.ps-tab {
+  padding: 2px 14px;
+  border: var(--border-width) solid transparent;
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ps-tab.active {
+  background: var(--bg);
+  border-color: var(--border);
+  margin-bottom: -1px;
+  padding-bottom: 3px;
+}
+
+.ps-tab:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.ps-panel {
+  padding: 6px 8px;
+}
+
+.ps-row {
+  display: grid;
+  grid-template-columns: 160px minmax(120px, 320px);
+  align-items: center;
+  gap: 8px;
+  padding: 1px 0;
+}
+
+.ps-label {
+  color: var(--text);
+}
+
+.ps-input,
+.ps-select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 1px 4px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.ps-input:focus,
+.ps-select:focus {
+  outline: var(--focus-ring);
+  outline-offset: -1px;
+}

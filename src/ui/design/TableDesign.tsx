@@ -7,9 +7,9 @@
 // document's `draft` so the shell's close prompt appears; a successful save clears it.
 // The workspace is only changed through createTable / applyDesign on the app's op queue.
 //
-// Field properties (Task 10) plug in below the grid: pass `renderPropertySheet`, or render the
-// sheet inside the `data-slot="property-sheet"` section. It gets the current row's field and an
-// `onChange(field)` that replaces that field in the design (its name stays the row's name).
+// Field properties sit below the grid (PropertySheet is the default; tests may pass
+// `renderPropertySheet`). The sheet gets the current row's field and an `onChange(field)` that
+// replaces that field in the design (its name stays the row's name).
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { APP_TITLE, errorDialog, useApp } from '../../app/store'
 import type { DataType, Field, Table } from '../../model/types'
@@ -17,6 +17,7 @@ import { applyDesign, planDesign, type DesignEdit } from '../../workspace/design
 import { checkObjectName, createTable } from '../../workspace/workspace'
 import { DeleteRowsIcon, InsertRowsIcon, KeyIcon, ViewIcon } from '../icons'
 import { SaveAsDialog } from '../SaveAsDialog'
+import { PropertySheet, retypeField } from './PropertySheet'
 import type { ViewProps } from '../Shell'
 import { useDocHandlers, useIsActiveDoc, useRibbonGroups } from '../viewHost'
 import './design.css'
@@ -228,18 +229,17 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
     const d = uiRef.current.design
     const row = d.rows[index]
     if (!named(row) || row.field.type === type) return
-    const field: Field = { ...row.field, type }
-    delete field.fieldSize // sizes belong to a type
+    const field = retypeField(row.field, type) // properties that don't apply to the new type go
     changeDesign({ ...d, rows: d.rows.map((r, i) => (i === index ? { ...r, field } : r)) })
   }
 
-  /** The property sheet's single change path: replaces the current row's field. */
-  const changeField = (field: Field) => {
-    const s = uiRef.current
-    const row = s.design.rows[s.current]
-    if (!named(row)) return
+  /** The property sheet's single change path: replaces the field of the row `uid` (name kept). */
+  const changeField = (uid: string, field: Field) => {
+    const d = uiRef.current.design
+    const row = d.rows.find((r) => r.uid === uid)
+    if (!named(row)) return // e.g. the row was deleted while a check was running
     const next = { ...row, field: { ...field, name: row.field.name } }
-    changeDesign({ ...s.design, rows: s.design.rows.map((r, i) => (i === s.current ? next : r)) })
+    changeDesign({ ...d, rows: d.rows.map((r) => (r.uid === uid ? next : r)) })
   }
 
   // ---- selection ----
@@ -313,9 +313,11 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
     }
     const ids = new Set(doomed.map((r) => r.uid))
     const d = uiRef.current.design
+    const rows = d.rows.filter((r) => !ids.has(r.uid))
+    // The cursor row must still exist, or the property sheet and Primary Key aim at the wrong row.
     changeDesign(
-      { rows: d.rows.filter((r) => !ids.has(r.uid)), key: d.key.filter((k) => !ids.has(k)) },
-      { selection: [], anchor: null },
+      { rows, key: d.key.filter((k) => !ids.has(k)) },
+      { selection: [], anchor: null, current: Math.max(0, Math.min(uiRef.current.current, rows.length - 1)) },
     )
   }
 
@@ -510,6 +512,7 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
   const rows = ui.design.rows
   const currentRow = rows[ui.current]
   const sheetField = named(currentRow) ? currentRow.field : null
+  const sheetUid = currentRow?.uid ?? ''
 
   return (
     <div data-testid="doc-body" data-doc-kind="table" data-doc-view="design" className="table-design" onKeyDown={onRootKeyDown}>
@@ -613,7 +616,10 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
       </div>
       <section className="td-properties" aria-label="Field Properties" data-slot="property-sheet">
         <div className="td-properties-title">Field Properties</div>
-        {renderPropertySheet?.({ field: sheetField, onChange: changeField })}
+        {(renderPropertySheet ?? ((p) => <PropertySheet {...p} docId={doc.id} />))({
+          field: sheetField,
+          onChange: (f) => changeField(sheetUid, f),
+        })}
       </section>
       {saveAs && (
         <SaveAsDialog
