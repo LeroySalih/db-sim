@@ -138,6 +138,26 @@ Each value is typed through a Short Text field with this mask; the result says w
 | 66 | `9999` | Input Mask | (not autocorrected) | `1234` accepted; `123` accepted; `(blank)` accepted |  |  |
 | 67 | `00/00/0000` | Input Mask | (not autocorrected) | `15/01/2026` accepted (stored `15012026`); `15012026` accepted; `1/1/2026` rejected |  |  |
 
+## Reports
+
+Each row is a report a pupil might make, built by the simulator's report engine on the visible data (A4, the Report Wizard's layout). Make the same report in Access (Report Wizard, then Design view for the Control Source) and compare what Print Preview shows. Form behaviour is interactive; it is listed in ui-wording-for-review.md ("Plan 4 wrap-up").
+
+| # | Report | Control Source or setting | Result on the visible data | Note | Real Access result |
+|---|---|---|---|---|---|
+| 68 | Report Wizard on tblBooks: Title, Author, Genre, Price; grouped by Genre; sorted by Title; Sum of Price and Count rows; Stepped, portrait |  | 2 pages; Group Footer Sum of Price: Adventure £42.74, Biography £45.47, Cooking £41.47…; Report Footer: Sum £422.53, Count 40 | Task 18. Compare the totals and the number of pages (A4). |  |
+| 69 | The same report, Landscape | `Page Setup → Landscape` | 3 pages | Pagination (Group Headers keep with their first row). |  |
+| 70 | The same report, Summary Only: Detail height 0 | `Detail Height 0` | 1 page | Summary report: headers may end a page here. |  |
+| 71 | A text box in the Report Footer of the grouped report | `=Avg([Price])` | Shows £10.56 | No Format set: the simulator shows Currency with £. |  |
+| 72 | A text box in the Report Footer | `=Count([Published])` | Shows 40 | Count of a field skips Nulls; Count(*) counts every row. |  |
+| 73 | A text box in the Detail section (a total in the wrong section) | `=Sum([Price])` | Shows £42.74; £42.74; £42.74; … (37 more) | Task 18 misconception: the simulator totals the row's group; check what Access shows. |  |
+| 74 | A text box in the Page Footer | `=Sum([Price])` | Refused in Design view: Totals such as Sum and Count can only be used in a Group Header or Footer, the Report Header or Footer, or the Detail section. | Access shows #Error for a total in a page section; the simulator refuses it in Design view. |  |
+| 75 | A calculated text box in the Detail section, Format Currency | `=[Price]*1.2` | Shows £9.59; £12.00; £11.10; … (37 more) | Task 19. |  |
+| 76 | A text box in the Detail section with the table named | `=[tblBooks].[Price]` | Shows £7.99; £10.00; £9.25; … (37 more) |  |  |
+| 77 | A text box in the Detail section with a wrong table name | `=[Nope].[Price]` | Refused in Design view: Can't find the field 'Nope.Price' referred to in your expression. | Access accepts the typing and shows #Name? or asks for a parameter. |  |
+| 78 | A text box in the Report Header | `=Date()` | Shows 15/01/2026 | Date() is fixed at 15/01/2026 for this list. |  |
+| 79 | Report on tblMembers sorted by Email ascending (Report Wizard, Sort field 1: Email) |  | First Emails: (blank); (blank); (blank); … (37 more) | Null sort order: the 4 Null emails come first ascending, then the 2 empty ones (both print blank), then the rest A to Z. |  |
+| 80 | Create → Report (quick report) on tblBooks |  | landscape ("The report was made landscape so every column fits."); 2 pages | Access keeps portrait and lets the columns run off the page. |  |
+
 ## Also check
 
 The "Check in real Access" and "Behaviours to check in real Access" sections of ui-wording-for-review.md list wording and interface behaviour to compare; they are not repeated here.

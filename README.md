@@ -26,8 +26,19 @@ checked against the learner's database structure and query results.
 - **Queries**: Query Design with Show Table (tables and saved queries), join lines, the design
   grid (Field, Table, Total, Sort, Show, Criteria, or), calculated fields and totals; Run shows the
   results datasheet; parameter prompts ask for values; SQL view shows the query's SQL (read-only).
-- **Guided tasks**: 15 tasks on a school library database (data entry, table design,
-  validation, input masks, lookups, relationships and queries). A sidebar shows the task, its
+- **Forms**: Create → Form (a quick form), Form Wizard (Columnar or Tabular) and Form Design.
+  Form View has record navigation, New and Delete, entry through the same validation as the
+  datasheet, combo boxes, check boxes and calculated text boxes; a form on a query is read-only.
+  Form Design has a field list (double-click or drag), a toolbox (label, text box, check box,
+  combo box), moving and resizing with the mouse or keyboard, a property sheet and font
+  formatting, one-level undo and Save As.
+- **Reports**: Create → Report (a quick report), Report Wizard (fields, up to two grouping
+  levels, up to two sorts, Sum/Avg/Min/Max and Count rows, Stepped or Block, portrait or
+  landscape) and Report Design (bands, field list, Group, Sort, and Total pane, Page Setup).
+  Print Preview shows A4 pages with page navigation, zoom and Print (every page on its own
+  sheet).
+- **Guided tasks**: 19 tasks on a school library database (data entry, table design,
+  validation, input masks, lookups, relationships, queries, forms and reports). A sidebar shows the task, its
   hints one at a time, Check with feedback on each part, Reset task, and Export / Import of
   progress. Each task keeps its own copy of the pupil's work, saved in the browser (IndexedDB).
 
@@ -38,7 +49,12 @@ checked against the learner's database structure and query results.
   authoring lint and the check that the teacher's review documents are up to date.
 - `npm run e2e` runs the end-to-end workflows in a real browser (Chromium, 1280×720). It starts
   the development server itself, or reuses one already running on port 5173. The first time,
-  install the browser with `npx playwright install chromium`.
+  install the browser with `npx playwright install chromium`. The specs are in `e2e/`:
+  `workflows` (tables, relationships, queries), `tasks` (the task sidebar and saving),
+  `forms-reports` (wizards, Form View entry, both designers, Print Preview, tasks 17 and 18,
+  reload and Export/Import), `print` (print media: only the pages, one A4 sheet each, checked by
+  printing to PDF) and `layout` (everything reachable at 1280×720).
+  `npm run e2e -- forms-reports` runs one spec.
 - `npm run docs:review` regenerates the teacher's review documents (see below) from the task
   files and the engine. Run it after changing a task, a fixture or the engine, and commit the
   result: `npm test` fails while they are out of date.
@@ -63,14 +79,16 @@ Production builds ignore `?start=` and always open the tasks.
   the visible rows). Its header lists the boundary rows and edge cases.
 - `src/tasks/snapshot.ts`: helpers that make each task's start database from the library
   (`baseSnapshot`, `withoutPrimaryKeys`, `withoutField`, `withFieldChanged`, `withoutRelationships`, …).
-- `src/tasks/batchA.ts` (tasks 1-5), `batchB.ts` (6-9), `batchC.ts` (10-15): the task
+- `src/tasks/batchA.ts` (tasks 1-5), `batchB.ts` (6-9), `batchC.ts` (10-15), `batchD.ts`
+  (16-19, forms and reports): the task
   definitions (`TaskDef` in `src/tasks/types.ts`): id, number, title, skill, instructions
   (`**bold**` allowed), exactly 3 hints, the start snapshot, the checks and a teacher-facing
   `reference` note. `src/tasks/index.ts` puts them in order as the task set.
 - Checks (`src/checks/types.ts`): `tableExists`, `field`, `primaryKey`, `validationRule` (tested
   by behaviour with values that should pass and fail), `record`, `recordCount`, `noInvalidData`,
   `relationship`, `query` (the pupil's saved query against reference SQL on both datasets) and
-  `queryStructure` (fields shown, sort, calculated field name, parameter prompt). A check may give
+  `queryStructure` (fields shown, sort, calculated field name, parameter prompt), `form` and
+  `report` (see "Adding a form or report check" below). A check may give
   its own `failMessage`; otherwise the checker writes one. Reference SQL must follow the contract
   in `src/checks/types.ts` (Yes/No as -1/0, `ACC_*` functions, `COLLATE NOCASE` for text).
 - `src/tasks/run.ts` runs a task's checks; `src/tasks/session.ts` holds progress; `src/storage`
@@ -93,13 +111,39 @@ Production builds ignore `?start=` and always open the tasks.
    are result columns.
 5. Run `npm run docs:review` and send the teacher the updated task-content document.
 
+### Adding a form or report check
+
+Form and report checks are in `src/checks/formReportChecks.ts` (shapes in `src/checks/types.ts`).
+Give either the object's name (`form` / `report`) or only its `source`: then every saved form or
+report on that table or query is tried and the check passes if any one does.
+
+- `kind: 'form'`: `fields` (bound controls, in this order: header, Detail, footer, then top to
+  bottom and left to right; other fields may be there too), `controlKinds` (e.g.
+  `{ Genre: 'combobox' }`), `captions` (a label containing the text, optionally in the header),
+  `defaultView` (`single` or `continuous`), `style` (`bold`, `minFontSize` in the Font Size box's
+  units, `align`, on a field's bound control or a label containing the text) and `records`
+  (a record that must then be in the table, e.g. one typed in Form View).
+- `kind: 'report'`: `groupBy` (field, level, direction, header and footer), `sortedBy`,
+  `titleText` (a Report Header label), `aggregates` (a text box such as `=Sum([Price])` in a
+  band: `{ groupFooter: 0 }` or `'reportFooter'`), `calculated` (a Detail expression and its
+  label), `orientation`, `fitsPage`, and `result`: totals worked out on the visible and hidden
+  data, each compared with its `referenceSql` (one number; no SQLite `ROUND`), so a total typed in
+  as a number fails.
+- Fixtures go in `tests/tasks/fixtures/batchD.ts`: build forms and reports with the wizards'
+  generators (`generateForm`, `generateReport`), then change them as a pupil would in Design
+  view. Wrong fixtures give the whole failing message, and the misconception where there is one
+  (`typed-total`, `total-in-wrong-band`, `group-without-header`, `no-sort-after-group`).
+- The real-browser side (wizards, Form View, designers, Print Preview) is covered by
+  `e2e/forms-reports.spec.ts`; add a workflow there for a new kind of form or report task.
+
 ## What the teacher should review
 
 - `docs/superpowers/plans/task-content-for-review.md`: every task's instructions, hints and
   checks in plain English, the reference SQL, and the exact feedback each prepared wrong answer
   gets. Generated.
 - `docs/superpowers/plans/access-test-list.md`: sample criteria and expressions with what the
-  simulator does on the visible data, and an empty "Real Access result" column to fill in from
-  real Access. Generated.
+  simulator does on the visible data, then sample reports (totals, pages, Control Sources, Null
+  sort order) as the report engine builds them, and an empty "Real Access result" column to fill
+  in from real Access. Generated.
 - `docs/superpowers/plans/ui-wording-for-review.md`: every message the simulator drafts (rather
   than copies from Access), and behaviours to check in real Access.

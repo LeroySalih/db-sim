@@ -10,7 +10,11 @@ import { runChecks } from '../src/checks/runChecks'
 import type { Check, CheckResult, PupilState, TotalBand } from '../src/checks/types'
 import { autocorrectCriteria } from '../src/dialect/autocorrect'
 import { formatColumn } from '../src/format/display'
-import type { CellValue, DataType, Dataset, Field, GridColumn, QueryDef } from '../src/model/types'
+import type { CellValue, DataType, Dataset, Field, GridColumn, QueryDef, ReportControl, ReportDef } from '../src/model/types'
+import { buildReport } from '../src/reports/build'
+import { checkControlSource } from '../src/reports/edit'
+import { generateReport, generateReportWithNotes, type GenerateReportOptions } from '../src/reports/generate'
+import type { RenderedReport } from '../src/reports/types'
 import { taskSet } from '../src/tasks'
 import { taskHiddenData, taskLibraryModel, taskVisibleData } from '../src/tasks/library'
 import { startWorkspace } from '../src/tasks/snapshot'
@@ -561,6 +565,128 @@ const HOW_TO_USE = [
   'that differs goes back to the developer as a bug or a wording change.',
 ]
 
+// ---- reports: built with the report engine on the visible task data ---------------------------
+
+interface ReportSample {
+  /** What to make in Access. */
+  what: string
+  /** The Control Source typed, or the setting changed ('' when the report is the wizard's own). */
+  input: string
+  /** The report as the simulator builds it, or a refusal (the Control Source check's message). */
+  run: (ws: ReturnType<typeof newWorkspace>) => Promise<string>
+  note?: string
+}
+
+const GENRE_REPORT: GenerateReportOptions = {
+  name: 'rptBooksByGenre',
+  source: 'tblBooks',
+  fields: ['Title', 'Author', 'Genre', 'Price'],
+  groups: ['Genre'],
+  sort: [{ field: 'Title', dir: 'asc' }],
+  summaries: [{ field: 'Price', kinds: ['Sum', 'Count'] }],
+  layout: 'stepped',
+  orientation: 'portrait',
+  title: 'Books by genre',
+}
+
+const SAMPLE_CONTROL = 'smp'
+/** The printed texts of control `id`, every page in order. */
+const textsOf = (r: RenderedReport, id: string) => r.pages.flatMap((p) => p.bands.flatMap((b) => b.controls.filter((c) => c.id === id).map((c) => c.text)))
+const firstThree = (texts: string[]) => `${texts.slice(0, 3).join('; ')}${texts.length > 3 ? `; … (${texts.length - 3} more)` : ''}`
+
+async function built(ws: ReturnType<typeof newWorkspace>, def: ReportDef): Promise<RenderedReport | string> {
+  const r = await buildReport(ws, def, {}, { now: TEST_LIST_TODAY })
+  return r.ok ? r.report : `Error: ${r.message}`
+}
+
+/** The wizard's grouped report with one more text box `source` in `band` (Detail, a footer, a header). */
+async function withControl(ws: ReturnType<typeof newWorkspace>, band: 'detail' | 'reportFooter' | 'reportHeader' | 'pageFooter', source: string, format?: string): Promise<string> {
+  const def = generateReport(GENRE_REPORT, ws)
+  const check = checkControlSource(source, { source: def.source, fields: taskLibraryModel.tables.find((t) => t.name === 'tblBooks')!.fields.map((f) => f.name), prompts: [], band })
+  if (!check.ok) return `Refused in Design view: ${check.message}`
+  const ctl: ReportControl = { id: SAMPLE_CONTROL, kind: 'textbox', name: 'txtSample', source: check.source, rect: { x: 560, y: 0, w: 120, h: 20 }, ...(format ? { style: { format } } : {}) }
+  const target = def[band]
+  target.controls.push(ctl)
+  if (target.height < 20) target.height = 20
+  const r = await built(ws, def)
+  if (typeof r === 'string') return r
+  const texts = textsOf(r, SAMPLE_CONTROL)
+  return texts.length ? `Shows ${firstThree(texts)}` : 'Not printed'
+}
+
+const REPORT_SAMPLES: ReportSample[] = [
+  {
+    what: 'Report Wizard on tblBooks: Title, Author, Genre, Price; grouped by Genre; sorted by Title; Sum of Price and Count rows; Stepped, portrait',
+    input: '',
+    run: async (ws) => {
+      const def = generateReport(GENRE_REPORT, ws)
+      const r = await built(ws, def)
+      if (typeof r === 'string') return r
+      const id = (re: RegExp, band: ReportDef['groupFooters'][number] | ReportDef['reportFooter']) => band?.controls.find((c) => re.test(c.source ?? ''))?.id ?? ''
+      const header = def.groupHeaders[0]!.controls.find((c) => c.source === 'Genre')!.id
+      const genres = textsOf(r, header)
+      const sums = textsOf(r, id(/^=Sum/, def.groupFooters[0]))
+      const pairs = genres.slice(0, 3).map((g, i) => `${g} ${sums[i]}`)
+      return `${r.pages.length} page${r.pages.length === 1 ? '' : 's'}; Group Footer Sum of Price: ${pairs.join(', ')}…; Report Footer: Sum ${textsOf(r, id(/^=Sum/, def.reportFooter))[0]}, Count ${textsOf(r, id(/^=Count/, def.reportFooter))[0]}`
+    },
+    note: 'Task 18. Compare the totals and the number of pages (A4).',
+  },
+  {
+    what: 'The same report, Landscape',
+    input: 'Page Setup → Landscape',
+    run: async (ws) => {
+      const r = await built(ws, generateReport({ ...GENRE_REPORT, orientation: 'landscape' }, ws))
+      return typeof r === 'string' ? r : `${r.pages.length} pages`
+    },
+    note: 'Pagination (Group Headers keep with their first row).',
+  },
+  {
+    what: 'The same report, Summary Only: Detail height 0',
+    input: 'Detail Height 0',
+    run: async (ws) => {
+      const def = generateReport(GENRE_REPORT, ws)
+      def.detail = { height: 0, controls: [] }
+      const r = await built(ws, def)
+      return typeof r === 'string' ? r : `${r.pages.length} page${r.pages.length === 1 ? '' : 's'}`
+    },
+    note: 'Summary report: headers may end a page here.',
+  },
+  { what: 'A text box in the Report Footer of the grouped report', input: '=Avg([Price])', run: (ws) => withControl(ws, 'reportFooter', '=Avg([Price])'), note: 'No Format set: the simulator shows Currency with £.' },
+  { what: 'A text box in the Report Footer', input: '=Count([Published])', run: (ws) => withControl(ws, 'reportFooter', '=Count([Published])'), note: 'Count of a field skips Nulls; Count(*) counts every row.' },
+  { what: 'A text box in the Detail section (a total in the wrong section)', input: '=Sum([Price])', run: (ws) => withControl(ws, 'detail', '=Sum([Price])'), note: "Task 18 misconception: the simulator totals the row's group; check what Access shows." },
+  { what: 'A text box in the Page Footer', input: '=Sum([Price])', run: (ws) => withControl(ws, 'pageFooter', '=Sum([Price])'), note: 'Access shows #Error for a total in a page section; the simulator refuses it in Design view.' },
+  { what: 'A calculated text box in the Detail section, Format Currency', input: '=[Price]*1.2', run: (ws) => withControl(ws, 'detail', '=[Price]*1.2', 'Currency'), note: 'Task 19.' },
+  { what: 'A text box in the Detail section with the table named', input: '=[tblBooks].[Price]', run: (ws) => withControl(ws, 'detail', '=[tblBooks].[Price]') },
+  { what: 'A text box in the Detail section with a wrong table name', input: '=[Nope].[Price]', run: (ws) => withControl(ws, 'detail', '=[Nope].[Price]'), note: 'Access accepts the typing and shows #Name? or asks for a parameter.' },
+  { what: 'A text box in the Report Header', input: '=Date()', run: (ws) => withControl(ws, 'reportHeader', '=Date()'), note: `Date() is fixed at ${TEST_LIST_TODAY.toLocaleDateString('en-GB')} for this list.` },
+  {
+    what: 'Report on tblMembers sorted by Email ascending (Report Wizard, Sort field 1: Email)',
+    input: '',
+    run: async (ws) => {
+      const def = generateReport({ name: 'rptMembers', source: 'tblMembers', fields: ['FirstName', 'Email'], groups: [], sort: [{ field: 'Email', dir: 'asc' }], summaries: [], layout: 'stepped', orientation: 'portrait' }, ws)
+      const r = await built(ws, def)
+      if (typeof r === 'string') return r
+      const email = def.detail.controls.find((c) => c.source === 'Email')!.id
+      return `First Emails: ${firstThree(textsOf(r, email).map((t) => (t === '' ? '(blank)' : t)))}`
+    },
+    note: 'Null sort order: the 4 Null emails come first ascending, then the 2 empty ones (both print blank), then the rest A to Z.',
+  },
+  {
+    what: 'Create → Report (quick report) on tblBooks',
+    input: '',
+    run: async (ws) => {
+      const all = taskLibraryModel.tables.find((t) => t.name === 'tblBooks')!.fields.map((f) => f.name)
+      const { def, notes } = generateReportWithNotes({ name: 'tblBooks1', source: 'tblBooks', fields: all, groups: [], sort: [], summaries: [], layout: 'stepped', orientation: 'portrait', title: 'tblBooks' }, ws)
+      const r = await built(ws, def)
+      return `${def.page.orientation}${notes.length ? ` ("${notes.join(' ')}")` : ''}${typeof r === 'string' ? `; ${r}` : `; ${r.pages.length} pages`}`
+    },
+    note: 'Access keeps portrait and lets the columns run off the page.',
+  },
+]
+
+/** Number of report rows in the Access test list. */
+export const REPORT_SAMPLE_COUNT = REPORT_SAMPLES.length
+
 export async function buildAccessTestListDoc(): Promise<string> {
   const out: string[] = [
     '# Access test list',
@@ -584,6 +710,20 @@ export async function buildAccessTestListDoc(): Promise<string> {
     }
     out.push('')
   }
+  out.push(
+    '## Reports',
+    '',
+    'Each row is a report a pupil might make, built by the simulator\'s report engine on the visible data (A4, the Report Wizard\'s layout). Make the same report in Access (Report Wizard, then Design view for the Control Source) and compare what Print Preview shows. Form behaviour is interactive; it is listed in ui-wording-for-review.md ("Plan 4 wrap-up").',
+    '',
+    '| # | Report | Control Source or setting | Result on the visible data | Note | Real Access result |',
+    '|---|---|---|---|---|---|',
+  )
+  for (const r of REPORT_SAMPLES) {
+    const ws = newWorkspace(structuredClone(taskLibraryModel), structuredClone(taskVisibleData))
+    n++
+    out.push(`| ${n} | ${td(r.what)} | ${td(r.input ? code(r.input) : '')} | ${td(await r.run(ws))} | ${td(r.note ?? '')} |  |`)
+  }
+  out.push('')
   out.push(
     '## Also check',
     '',
