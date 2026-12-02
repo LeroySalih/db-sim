@@ -5,6 +5,7 @@ import type { Store } from './schema'
 export * from './schema'
 export { createMemoryStore } from './memory'
 export { buildExport, parseImport } from './exportImport'
+export { browserWriterLock, WRITER_LOCK_NAME, type AcquireWriterLock, type WriterLock } from './writerLock'
 
 /** IndexedDB when it exists and a test write+delete succeeds; otherwise memory with available:false. */
 export async function openStore(): Promise<Store> {
