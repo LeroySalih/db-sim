@@ -134,6 +134,27 @@ should never reach.
 - Import, different task set (storage/schema): That progress is for a different set of tasks, so it cannot be used here.
 - Import, wrong shape (storage/schema): That file is damaged or incomplete, so it can't be used.
 
+### Task sidebar
+
+- Header (ui/tasks/TaskSidebar): "Task N of 15" and progress "3 of 15 done"; task list items read "Task 2: Set the primary key" (", done" added for screen readers when passed, a ✓ shown).
+- Buttons (ui/tasks/TaskSidebar): Check, Hint, Reset task, More; the More menu has Export progress, Import progress…, Reset everything. Collapse toggle: "Hide task sidebar" / "Show task sidebar" (the rail shows "Task N").
+- Hint count (ui/tasks/TaskSidebar): Hint 2 of 3
+- Loading (ui/tasks/TaskProvider): Loading your work…
+- While checking (ui/tasks/TaskSidebar): Checking…
+- Check with an unsaved design (ui/tasks/TaskProvider): Save your work first, then press Check.
+- Check summary (ui/tasks/CheckResults): All checks passed ✓ / N of M checks passed; with any unsure result also: Some parts couldn't be checked.
+- Unsure check (ui/tasks/CheckResults): We couldn't check this part: <reason>
+- Result marks (ui/tasks/CheckResults, read by screen readers): Passed (✓), Not yet (✗), Couldn't check (?)
+- Switching task with an unsaved design (ui/tasks/TaskProvider, Yes/No): You have unsaved changes in this task. Switch anyway?
+- Reset task (ui/tasks/TaskProvider, Yes/Cancel): Reset this task? Your changes to this task will be lost.
+- Reset everything (ui/tasks/TaskProvider, Yes/Cancel): Reset everything? Your work and progress in every task will be lost.
+- Import over existing progress (ui/tasks/TaskProvider, Yes/Cancel): Replace your current progress with the progress in this file? Your current work will be lost.
+- Import done (ui/tasks/TaskProvider): Progress imported.
+- Import refused (ui/tasks/TaskProvider): Progress not imported. <reason from the list above>
+- Storage unavailable banner (ui/tasks/TaskProvider): Your progress can't be saved in this browser (private browsing?). Use Export progress to keep your work.
+- Save failed warning (ui/tasks/TaskProvider): We couldn't save your latest changes.
+- Export file name (ui/tasks/TaskProvider): database-practice-progress.json
+
 ## Check in real Access
 
 Wording to confirm against UK Access:

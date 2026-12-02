@@ -1,0 +1,281 @@
+/* Task sidebar (Plan 3). Colours come from theme.css. */
+
+.ts {
+  width: 280px;
+  box-sizing: border-box;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 12px;
+  color: var(--text);
+  font-size: var(--font-size);
+}
+
+.ts.ts-collapsed {
+  width: 32px;
+  padding: 0;
+}
+
+.ts button:focus-visible,
+.ts input:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.ts-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ts-head-buttons {
+  display: flex;
+  gap: 4px;
+}
+
+.ts-count {
+  font-weight: 600;
+}
+
+.ts-progress {
+  color: var(--text-muted);
+}
+
+.ts-toggle {
+  font: inherit;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--text);
+  cursor: pointer;
+  padding: 2px 8px;
+}
+
+.ts-toggle:hover {
+  background: var(--bg-hover);
+}
+
+.ts-rail {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  background: var(--bg-nav);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.ts-rail-label {
+  writing-mode: vertical-rl;
+  color: var(--text-muted);
+}
+
+.ts-banner {
+  margin: 0;
+  padding: 6px 8px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+
+.ts-banner-warn,
+.ts-banner-error {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+
+.ts-banner-info {
+  color: var(--success);
+  background: var(--success-bg);
+  border-color: var(--success);
+}
+
+.ts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 148px;
+  flex: none;
+  overflow: auto;
+  border: var(--border-width) solid var(--border);
+  background: var(--bg);
+}
+
+.ts-list-item {
+  font: inherit;
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 6px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ts-list-item:hover {
+  background: var(--bg-hover);
+}
+
+.ts-list-item[aria-current='true'] {
+  background: var(--bg-selected);
+  font-weight: 600;
+}
+
+.ts-list-num {
+  min-width: 1.6em;
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.ts-list-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts-list-tick {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.ts-task p {
+  margin: 0 0 6px;
+  line-height: 1.4;
+}
+
+.ts-title {
+  font-size: 1.1em;
+  margin: 4px 0 6px;
+}
+
+.ts-hints {
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+}
+
+.ts-hints ol {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.ts-hint-count {
+  font-weight: 600;
+}
+
+.ts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ts-btn {
+  font: inherit;
+  padding: 4px 10px;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ts-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.ts-btn:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.ts-btn-primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: var(--accent);
+}
+
+.ts-btn-primary:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.1);
+}
+
+.ts-checking {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.ts-results p {
+  margin: 0 0 4px;
+}
+
+.ts-summary {
+  font-weight: 600;
+}
+
+.ts-summary-pass {
+  color: var(--success);
+}
+
+.ts-result-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ts-result {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.ts-mark {
+  font-weight: 700;
+  min-width: 1em;
+}
+
+.ts-result-pass .ts-mark {
+  color: var(--success);
+}
+
+.ts-result-fail .ts-mark {
+  color: var(--danger);
+}
+
+.ts-result-unsure .ts-mark {
+  color: var(--text-muted);
+}
+
+.ts-misconceptions {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  color: var(--text-muted);
+}
+
+/* The import file picker is opened from the More menu; it stays out of view. */
+.ts-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ts-loading {
+  padding: 16px;
+  font-family: var(--font-sans);
+}
