@@ -55,17 +55,40 @@ export const MAX_ORPHAN_TASKS = 500
 /** An id that may name a kept task record that is not in the task set (never "__proto__" and the like). */
 export const isOrphanTaskId = (id: string) => /^[A-Za-z0-9][A-Za-z0-9:_-]{0,99}$/.test(id) && id !== 'constructor' && id !== 'prototype'
 
-const byTimestamp = <T extends { timestamp: string }>(a: T, b: T) => (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0)
+/** A kept record of a task not in the set may be at most this long as JSON (2 MB); a larger one is dropped. */
+export const MAX_ORPHAN_TASK_CHARS = 2 * 1024 * 1024
 
-/** The newest MAX_ORPHAN_EVENTS events, in time order (stable for equal times). */
-export function boundOrphanEvents(events: AttemptEvent[]): AttemptEvent[] {
-  return [...events].sort(byTimestamp).slice(-MAX_ORPHAN_EVENTS)
+/** An ISO time as a number; anything unparsable counts as the oldest. */
+export const timeOf = (iso: unknown): number => {
+  const n = typeof iso === 'string' ? Date.parse(iso) : NaN
+  return Number.isFinite(n) ? n : -Infinity
 }
 
-/** At most MAX_ORPHAN_TASKS records with safe ids, the most recently changed; a plain object of own keys. */
+// Drafted wording (docs/superpowers/plans/ui-wording-for-review.md, "Lessons in the app"; development console only).
+const orphanTooLarge = (id: string) => `Saved work for ${id} (a lesson not in this build) was too large to keep (over 2 MB) and was dropped.`
+
+/**
+ * At most MAX_ORPHAN_TASKS records with safe ids and at most MAX_ORPHAN_TASK_CHARS of JSON each, the
+ * most recently changed; a plain object of own keys.
+ */
 export function boundOrphanTasks(tasks: Iterable<[string, SavedTask]>): Record<string, SavedTask> {
-  const list = [...tasks].filter(([id, t]) => isOrphanTaskId(id) && t.taskId === id)
-  list.sort((a, b) => (a[1].lastModified < b[1].lastModified ? -1 : a[1].lastModified > b[1].lastModified ? 1 : 0))
+  const list = [...tasks].filter(([id, t]) => {
+    if (!isOrphanTaskId(id) || t.taskId !== id) return false
+    let size = Infinity
+    try {
+      size = JSON.stringify(t).length
+    } catch {
+      /* not JSON: dropped */
+    }
+    if (size <= MAX_ORPHAN_TASK_CHARS) return true
+    if (import.meta.env?.DEV) console.warn(orphanTooLarge(id))
+    return false
+  })
+  // Stable: equal or unparsable times keep their order.
+  list.sort((a, b) => {
+    const d = timeOf(a[1].lastModified) - timeOf(b[1].lastModified)
+    return Number.isNaN(d) ? 0 : d
+  })
   return Object.fromEntries(list.slice(-MAX_ORPHAN_TASKS))
 }
 
@@ -156,7 +179,9 @@ export function validateProgress(x: unknown, taskSet: TaskSet): ProgressResult {
     }
     const all = x.events.map(cleanEvent).filter((e): e is AttemptEvent => e !== null)
     // Events of tasks not in the set are kept too (bounded): they belong to a lesson that may come back.
-    const events = [...all.filter((e) => known.has(e.taskId)), ...boundOrphanEvents(all.filter((e) => !known.has(e.taskId)))]
+    // Order is kept; beyond MAX_ORPHAN_EVENTS the oldest (first) events of unknown tasks are dropped.
+    let drop = Math.max(0, all.filter((e) => !known.has(e.taskId)).length - MAX_ORPHAN_EVENTS)
+    const events = all.filter((e) => known.has(e.taskId) || drop-- <= 0)
     const cur = isStr(x.currentTaskId) && known.has(x.currentTaskId) ? x.currentTaskId : null
     const progress: SavedProgress = { schemaVersion: 1, taskSetId: x.taskSetId, taskSetVersion: x.taskSetVersion, tasks, events, currentTaskId: cur }
     if (orphans.length) progress.orphanTasks = boundOrphanTasks(orphans)

@@ -1,6 +1,6 @@
 // Headless task session: pure, serialisable state and transitions. No React, no storage, no clock
 // (callers pass `now` as an ISO string). Every function returns a new session; inputs are never mutated.
-import { boundOrphanEvents, boundOrphanTasks, cleanSavedTask, type SavedProgress, type SavedTask } from '../storage/schema'
+import { boundOrphanTasks, cleanSavedTask, MAX_ORPHAN_EVENTS, timeOf, type SavedProgress, type SavedTask } from '../storage/schema'
 import type { Workspace } from '../workspace/types'
 import type { TaskRun } from './run'
 import { startWorkspace } from './snapshot'
@@ -29,6 +29,8 @@ export interface TaskSession {
    * lesson comes back. Reset everything clears them.
    */
   orphanEvents: AttemptEvent[]
+  /** For each orphan event, how many of `events` came before it (so saving restores the exact order). */
+  orphanEventSlots: number[]
   orphanTasks: Record<string, SavedTask>
 }
 
@@ -65,9 +67,19 @@ export function newSession(taskSet: TaskSet, saved?: SavedProgress | null): Task
     if (ticks.length) st.selfChecks = ticks
     tasks[task.id] = st
   }
-  const known = (id: string | null | undefined): id is string => !!id && id in tasks
   const ids = new Set(taskSet.tasks.map((t) => t.id))
-  const allEvents = structuredClone(saved?.events ?? [])
+  const known = (id: string | null | undefined): id is string => typeof id === 'string' && ids.has(id)
+  const events: AttemptEvent[] = []
+  const orphanEvents: AttemptEvent[] = []
+  const orphanEventSlots: number[] = []
+  for (const e of structuredClone(saved?.events ?? [])) {
+    if (ids.has(e.taskId)) events.push(e)
+    else {
+      orphanEvents.push(e)
+      orphanEventSlots.push(events.length)
+    }
+  }
+  const drop = Math.max(0, orphanEvents.length - MAX_ORPHAN_EVENTS)
   // Saved records of unknown tasks: from the store's load (in `tasks`) or from validateProgress (`orphanTasks`).
   const orphanEntries: [string, SavedTask][] = []
   for (const source of [saved?.tasks, saved?.orphanTasks]) {
@@ -81,20 +93,24 @@ export function newSession(taskSet: TaskSet, saved?: SavedProgress | null): Task
     taskSetId: taskSet.id,
     currentTaskId: known(saved?.currentTaskId) ? saved.currentTaskId : taskSet.tasks[0].id,
     tasks,
-    events: allEvents.filter((e) => ids.has(e.taskId)),
-    orphanEvents: boundOrphanEvents(allEvents.filter((e) => !ids.has(e.taskId))),
+    events,
+    orphanEvents: orphanEvents.slice(drop),
+    orphanEventSlots: orphanEventSlots.slice(drop),
     orphanTasks: boundOrphanTasks(orphanEntries),
   }
 }
 
+/** The task's state; never an inherited property such as "toString". */
+const stateOf = (s: TaskSession, id: string): TaskState | undefined => (Object.hasOwn(s.tasks, id) ? s.tasks[id] : undefined)
+
 function withTask(s: TaskSession, id: string, patch: Partial<TaskState>): TaskSession {
-  const cur = s.tasks[id]
+  const cur = stateOf(s, id)
   if (!cur) return s
   return { ...s, tasks: { ...s.tasks, [id]: { ...cur, ...patch } } }
 }
 
 export function selectTask(s: TaskSession, id: string): TaskSession {
-  return id in s.tasks ? { ...s, currentTaskId: id } : s
+  return stateOf(s, id) ? { ...s, currentTaskId: id } : s
 }
 
 export function updateWorkspace(s: TaskSession, id: string, ws: Workspace, now: string): TaskSession {
@@ -103,7 +119,7 @@ export function updateWorkspace(s: TaskSession, id: string, ws: Workspace, now: 
 
 /** Reveals one more hint, up to task.hints.length. */
 export function showNextHint(s: TaskSession, id: string, task: TaskDef): TaskSession {
-  const cur = s.tasks[id]
+  const cur = stateOf(s, id)
   if (!cur || cur.hintsShown >= task.hints.length) return s
   return withTask(s, id, { hintsShown: cur.hintsShown + 1 })
 }
@@ -113,7 +129,7 @@ export function showNextHint(s: TaskSession, id: string, task: TaskDef): TaskSes
  * criterion, an unknown id, no change) returns the session unchanged.
  */
 export function setSelfCheck(s: TaskSession, id: string, criterionId: string, ticked: boolean, taskSet: TaskSet): TaskSession {
-  const cur = s.tasks[id]
+  const cur = stateOf(s, id)
   const task = taskSet.tasks.find((t) => t.id === id)
   if (!cur || !task || !selfCheckIds(task).has(criterionId)) return s
   const had = cur.selfChecks ?? []
@@ -123,7 +139,7 @@ export function setSelfCheck(s: TaskSession, id: string, criterionId: string, ti
 
 /** Appends the event. `passed` becomes true on the first passing attempt and stays true. */
 export function recordAttempt(s: TaskSession, id: string, run: TaskRun, now: string): TaskSession {
-  const cur = s.tasks[id]
+  const cur = stateOf(s, id)
   if (!cur) return s
   const next = { ...s, events: [...s.events, structuredClone(run.event)] }
   if (run.allPassed && !cur.passed) return withTask(next, id, { passed: true, passedAt: now })
@@ -143,18 +159,33 @@ const eventKey = (e: AttemptEvent) => JSON.stringify([e.taskId, e.timestamp, e.p
 
 /**
  * `into` with the orphans of `from` added (Import keeps the progress of hidden lessons the pupil cannot
- * see to replace): `into`'s own record wins for the same task, and identical events are kept once.
+ * see to replace). For the same task the record changed LATER wins (a tie, or an unparsable time, keeps
+ * `from`'s: the pupil's own session). Identical events are kept once; each source keeps its own order.
  */
 export function mergeOrphans(into: TaskSession, from: TaskSession): TaskSession {
   const tasks = new Map(Object.entries(from.orphanTasks))
-  for (const [id, t] of Object.entries(into.orphanTasks)) tasks.set(id, t)
+  for (const [id, t] of Object.entries(into.orphanTasks)) {
+    const mine = tasks.get(id)
+    if (!mine || timeOf(t.lastModified) > timeOf(mine.lastModified)) tasks.set(id, t)
+  }
   for (const id of Object.keys(into.tasks)) tasks.delete(id)
   const seen = new Set(into.orphanEvents.map(eventKey))
-  const extra = from.orphanEvents.filter((e) => !(e.taskId in into.tasks) && !seen.has(eventKey(e)))
+  const pairs: [AttemptEvent, number][] = into.orphanEvents.map((e, i) => [e, into.orphanEventSlots?.[i] ?? 0])
+  for (const e of from.orphanEvents) {
+    if (Object.hasOwn(into.tasks, e.taskId) || seen.has(eventKey(e))) continue
+    seen.add(eventKey(e))
+    // Placed among `into`'s events by time when the times can be read, else after them.
+    const t = timeOf(e.timestamp)
+    const slot = t === -Infinity ? into.events.length : into.events.filter((k) => timeOf(k.timestamp) <= t).length
+    pairs.push([e, slot])
+  }
+  const ordered = pairs.map((p, i) => ({ p, i })).sort((a, b) => a.p[1] - b.p[1] || a.i - b.i).map((x) => x.p)
+  const kept = ordered.slice(Math.max(0, ordered.length - MAX_ORPHAN_EVENTS))
   return {
     ...into,
     orphanTasks: boundOrphanTasks(structuredClone([...tasks.entries()])),
-    orphanEvents: boundOrphanEvents(structuredClone([...into.orphanEvents, ...extra])),
+    orphanEvents: structuredClone(kept.map((p) => p[0])),
+    orphanEventSlots: kept.map((p) => p[1]),
   }
 }
 
@@ -164,14 +195,14 @@ export function resetAll(_s: TaskSession, taskSet: TaskSet): TaskSession {
 }
 
 export function progressOf(s: TaskSession, taskSet: TaskSet): { passed: number; total: number } {
-  return { passed: taskSet.tasks.filter((t) => s.tasks[t.id]?.passed).length, total: taskSet.tasks.length }
+  return { passed: taskSet.tasks.filter((t) => stateOf(s, t.id)?.passed).length, total: taskSet.tasks.length }
 }
 
 /** Saves tasks the pupil has worked on (touched, hinted, passed or ticked); untouched ones restart from the snapshot. */
 export function toSavedProgress(s: TaskSession, taskSet: TaskSet): SavedProgress {
   const tasks: Record<string, SavedTask> = {}
   for (const task of taskSet.tasks) {
-    const t = s.tasks[task.id]
+    const t = stateOf(s, task.id)
     const ticks = t?.selfChecks ?? []
     if (!t || !(t.touched || t.hintsShown > 0 || t.passed || ticks.length > 0)) continue
     const out: SavedTask = {
@@ -185,10 +216,15 @@ export function toSavedProgress(s: TaskSession, taskSet: TaskSet): SavedProgress
   const known = new Set(taskSet.tasks.map((t) => t.id))
   const orphans = Object.entries(s.orphanTasks ?? {}).filter(([id]) => !known.has(id))
   const allTasks = orphans.length ? { ...Object.fromEntries(structuredClone(orphans)), ...tasks } : tasks
+  // Each orphan event goes back where it was: after the same number of known events (new attempts follow).
   const orphanEvents = s.orphanEvents ?? []
-  const events = orphanEvents.length
-    ? [...structuredClone(orphanEvents), ...structuredClone(s.events)].sort((a, b) => (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0))
-    : structuredClone(s.events)
+  const events: AttemptEvent[] = []
+  let j = 0
+  for (let i = 0; i <= s.events.length; i++) {
+    while (j < orphanEvents.length && (s.orphanEventSlots?.[j] ?? 0) <= i) events.push(structuredClone(orphanEvents[j++]))
+    if (i < s.events.length) events.push(structuredClone(s.events[i]))
+  }
+  while (j < orphanEvents.length) events.push(structuredClone(orphanEvents[j++]))
   return {
     schemaVersion: 1,
     taskSetId: taskSet.id,

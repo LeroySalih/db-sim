@@ -11,7 +11,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildTaskSet, loadContent } from '../../src/content/load'
 import { SANITIZE_LIMITS } from '../../src/content/sanitize'
-import { createMemoryStore, openStore, type SavedTask, type Store } from '../../src/storage'
+import { buildExport, createMemoryStore, MAX_IMPORT_CHARS, openStore, REASON_TOO_LARGE, type SavedTask, type Store } from '../../src/storage'
 import { builtInTaskSet } from '../../src/tasks'
 import { startWorkspace } from '../../src/tasks/snapshot'
 import type { TaskDef, TaskSet } from '../../src/tasks/types'
@@ -530,5 +530,53 @@ describe('lessons: review fixes', () => {
       expect(screen.getByRole('img', { name: 'Design view' })).toHaveAttribute('src', want)
       unmount()
     }
+  })
+})
+
+describe('lessons: review fixes round 2 (import and hidden lessons)', () => {
+  const hiddenSet = () => buildTaskSet(builtInTaskSet, loadContent({ ...units, '/content/units/proto/lessons/tostring.json': protoLesson() }))
+  const record = (ts: TaskSet, lastModified: string, hintsShown: number): SavedTask => ({
+    taskId: LESSON, workspace: startWorkspace(lessonTask(ts)), hintsShown, passed: true, lastModified, selfChecks: ['explain'],
+  })
+  const backup = (hidden: TaskSet, rec: SavedTask) =>
+    buildExport({ schemaVersion: 1, taskSetId: hidden.id, taskSetVersion: hidden.version, tasks: { [LESSON]: rec }, events: [], currentTaskId: 't01' })
+  const dialog = () => screen.findByRole('dialog', { name: 'Database Practice' })
+
+  async function importInto(older: boolean) {
+    const full = makeSet()
+    const hidden = hiddenSet()
+    const store = createMemoryStore(true)
+    // Only hidden-lesson work is saved (the lesson is unpublished now).
+    await store.saveTask(record(full, '2026-12-02T12:00:00.000Z', 1))
+    await store.saveMeta({ currentTaskId: 't01', events: [], taskSetId: hidden.id, taskSetVersion: hidden.version })
+    const { user } = await mount(hidden, store)
+    const file = new File([backup(hidden, record(full, older ? '2026-11-01T12:00:00.000Z' : '2026-12-03T12:00:00.000Z', 0))], 'p.json', { type: 'application/json' })
+    await user.upload(sb().getByLabelText('Import progress file'), file)
+    // The usual question appears: hidden-lesson work counts as progress.
+    const d = await dialog()
+    expect(d).toHaveTextContent('Replace your current progress with the progress in this file?')
+    await user.click(within(d).getByRole('button', { name: 'Yes' }))
+    await sb().findByText('Progress imported.')
+    await waitFor(async () => expect((await store.load())?.tasks[LESSON]).toBeDefined())
+    return (await store.load())!.tasks[LESSON]
+  }
+
+  it('an OLDER backup does not replace newer work on a hidden lesson', async () => {
+    expect((await importInto(true)).hintsShown).toBe(1)
+  })
+
+  it('a NEWER backup does replace it', async () => {
+    expect((await importInto(false)).hintsShown).toBe(0)
+  })
+
+  it('a file over 25 MB is refused before it is read', async () => {
+    const ts = makeSet()
+    const { user } = await mount(ts, createMemoryStore(true))
+    const file = new File(['{}'], 'huge.json', { type: 'application/json' })
+    Object.defineProperty(file, 'size', { value: MAX_IMPORT_CHARS + 1 })
+    const text = vi.spyOn(file, 'text')
+    await user.upload(sb().getByLabelText('Import progress file'), file)
+    expect(await sb().findByText(`Progress not imported. ${REASON_TOO_LARGE}`)).toBeInTheDocument()
+    expect(text).not.toHaveBeenCalled()
   })
 })

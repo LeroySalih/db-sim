@@ -4,6 +4,10 @@ import type { TaskSet } from '../tasks/types'
 
 export const APP_ID = 'database-practice'
 
+/** A progress file larger than this (25 MB) is refused before it is read. */
+export const MAX_IMPORT_CHARS = 25 * 1024 * 1024
+export const REASON_TOO_LARGE = "That file is too large to be a progress file, so it can't be used."
+
 export function buildExport(progress: SavedProgress): string {
   return JSON.stringify(
     { app: APP_ID, exportedAt: new Date().toISOString(), ...progress, schemaVersion: SCHEMA_VERSION },
@@ -13,6 +17,7 @@ export function buildExport(progress: SavedProgress): string {
 }
 
 export function parseImport(text: string, taskSet: TaskSet): ProgressResult {
+  if (text.length > MAX_IMPORT_CHARS) return { ok: false, reason: REASON_TOO_LARGE }
   let raw: unknown
   try {
     raw = JSON.parse(text)

@@ -1,10 +1,11 @@
 // Plan 5 Task 5 fix round 1: progress for a lesson that is not in the task set right now (unpublished
 // or deleted) is never lost: its saved task record and its attempt events are kept verbatim by every
 // save and by export/import, but never shown or counted. Reset everything clears them.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildTaskSet, loadContent } from '../../src/content/load'
 import { buildExport, parseImport, validateProgress, type SavedProgress, type SavedTask } from '../../src/storage'
-import { MAX_ORPHAN_EVENTS, MAX_ORPHAN_TASKS } from '../../src/storage/schema'
+import { MAX_ORPHAN_EVENTS, MAX_ORPHAN_TASK_CHARS, MAX_ORPHAN_TASKS } from '../../src/storage/schema'
+import { MAX_IMPORT_CHARS, REASON_TOO_LARGE } from '../../src/storage/exportImport'
 import { builtInTaskSet } from '../../src/tasks'
 import type { TaskRun } from '../../src/tasks/run'
 import { mergeOrphans, newSession, progressOf, recordAttempt, resetAll, setSelfCheck, showNextHint, toSavedProgress, updateWorkspace } from '../../src/tasks/session'
@@ -92,7 +93,7 @@ describe('progress for lessons not in the task set', () => {
     expect(Object.keys(toSavedProgress(again, hidden).tasks)).toContain(ID)
   })
 
-  it('importing a file keeps the orphans already in the session (the file wins for the same task)', () => {
+  it('importing a file keeps the orphans already in the session (a later record from the file wins)', () => {
     const hidden = withoutLesson()
     const current = newSession(hidden, pupilProgress())
     const imported = newSession(hidden, null)
@@ -101,7 +102,7 @@ describe('progress for lessons not in the task set', () => {
     expect(merged.orphanEvents).toHaveLength(1)
     // No duplicates when both have the same event.
     expect(mergeOrphans(current, current).orphanEvents).toHaveLength(1)
-    const other: SavedTask = { ...current.orphanTasks[ID], hintsShown: 1 }
+    const other: SavedTask = { ...current.orphanTasks[ID], hintsShown: 1, lastModified: '2027-01-01T00:00:00.000Z' }
     const fromFile = { ...imported, orphanTasks: { [ID]: other } }
     expect(mergeOrphans(fromFile, current).orphanTasks[ID].hintsShown).toBe(1)
   })
@@ -153,5 +154,82 @@ describe('progress for lessons not in the task set', () => {
     expect(s.orphanEvents).toHaveLength(MAX_ORPHAN_EVENTS)
     expect(s.orphanEvents[0].timestamp).toBe(new Date(Date.UTC(2026, 0, 1, 0, 0, 100)).toISOString()) // the 100 oldest are dropped
     expect(s.orphanEvents.every((e) => typeof e.taskSetId === 'string' && Array.isArray(e.failedCheckIds))).toBe(true)
+  })
+})
+
+describe('hidden lessons: review round 2', () => {
+  const hidden = withoutLesson
+  const sessionWith = (lastModified: string, hintsShown: number) => {
+    const s = newSession(hidden(), pupilProgress())
+    return { ...s, orphanTasks: { [ID]: { ...s.orphanTasks[ID], lastModified, hintsShown } } }
+  }
+
+  it('import of an OLDER backup does not replace newer hidden work; a NEWER one does; a tie keeps the session\'s', () => {
+    const current = sessionWith('2026-12-02T12:00:00.000Z', 3)
+    const older = sessionWith('2026-11-01T12:00:00.000Z', 1)
+    const newer = sessionWith('2026-12-03T12:00:00.000Z', 2)
+    const tie = sessionWith('2026-12-02T12:00:00.000Z', 9)
+    const junk = sessionWith('not a date', 7)
+    expect(mergeOrphans(older, current).orphanTasks[ID].hintsShown).toBe(3)
+    expect(mergeOrphans(newer, current).orphanTasks[ID].hintsShown).toBe(2)
+    expect(mergeOrphans(tie, current).orphanTasks[ID].hintsShown).toBe(3)
+    expect(mergeOrphans(junk, current).orphanTasks[ID].hintsShown).toBe(3) // unparsable = oldest
+    expect(mergeOrphans(current, junk).orphanTasks[ID].hintsShown).toBe(3)
+  })
+
+  it('ids such as toString and hasOwnProperty: no inherited-property surprises', () => {
+    const ts = hidden()
+    const saved = pupilProgress()
+    const ws = saved.tasks[ID].workspace
+    saved.currentTaskId = 'toString'
+    saved.tasks.toString = { taskId: 'toString', workspace: ws, hintsShown: 0, passed: true, lastModified: NOW } as never
+    saved.tasks.hasOwnProperty = { taskId: 'hasOwnProperty', workspace: ws, hintsShown: 0, passed: true, lastModified: NOW } as never
+    saved.events.push(event('toString', true, LATER), event('hasOwnProperty', false, LATER))
+    const s = newSession(ts, JSON.parse(JSON.stringify(saved)))
+    expect(s.currentTaskId).toBe('t01') // a corrupt currentTaskId is not accepted
+    expect(Object.keys(s.orphanTasks).sort()).toEqual([ID, 'hasOwnProperty', 'toString'].sort())
+    expect(s.orphanEvents.map((e) => e.taskId)).toEqual([ID, 'toString', 'hasOwnProperty'])
+    const m = mergeOrphans(newSession(ts, null), s)
+    expect(m.orphanEvents.map((e) => e.taskId)).toEqual([ID, 'toString', 'hasOwnProperty'])
+    const out = toSavedProgress(s, ts)
+    expect(Object.hasOwn(out.tasks, 'toString')).toBe(true)
+    expect(out.events.map((e) => e.taskId)).toEqual([ID, 't01', 'toString', 'hasOwnProperty'])
+    // Session transitions do not treat inherited names as tasks.
+    expect(showNextHint(s, 'toString', ts.tasks[0])).toBe(s)
+  })
+
+  it('event order is kept: equal or unparsable timestamps are not reordered', () => {
+    const ts = hidden()
+    const saved = pupilProgress()
+    saved.events = [event('t01', false, 'zzz'), event(ID, true, 'aaa'), event('t02', false, 'mmm'), event(ID, false, 'bbb')]
+    const s = newSession(ts, saved)
+    expect(toSavedProgress(s, ts).events.map((e) => e.timestamp)).toEqual(['zzz', 'aaa', 'mmm', 'bbb'])
+    const same = pupilProgress()
+    same.events = [event(ID, true, NOW), event('t01', false, NOW), event(ID, false, NOW), event('t02', true, NOW)]
+    const s2 = newSession(ts, same)
+    expect(toSavedProgress(s2, ts).events.map((e) => [e.taskId, e.passed])).toEqual([[ID, true], ['t01', false], [ID, false], ['t02', true]])
+    // Valid times interleave by time, each source keeping its own order.
+    const mixed = pupilProgress()
+    mixed.events = [event('t01', false, '2026-01-01T00:00:01.000Z'), event(ID, true, '2026-01-01T00:00:02.000Z'), event('t01', true, '2026-01-01T00:00:03.000Z')]
+    const v = validateProgress(JSON.parse(JSON.stringify(mixed)), ts)
+    if (!v.ok) throw new Error(v.reason)
+    expect(toSavedProgress(newSession(ts, v.progress), ts).events.map((e) => e.timestamp.slice(-6))).toEqual(['1.000Z', '2.000Z', '3.000Z'])
+  })
+
+  it('an orphan record over 2 MB is dropped with a development warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const saved = pupilProgress()
+    const big = structuredClone(saved.tasks[ID])
+    big.workspace.data.tblMembers[0].FirstName = 'x'.repeat(MAX_ORPHAN_TASK_CHARS + 1)
+    saved.tasks[ID] = big
+    const s = newSession(hidden(), saved)
+    expect(s.orphanTasks).toEqual({})
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(ID))
+    warn.mockRestore()
+  })
+
+  it('a progress file over 25 MB is refused', () => {
+    const text = ' '.repeat(MAX_IMPORT_CHARS + 1)
+    expect(parseImport(text, hidden())).toEqual({ ok: false, reason: REASON_TOO_LARGE })
   })
 })

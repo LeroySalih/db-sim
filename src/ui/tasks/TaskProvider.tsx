@@ -10,7 +10,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { APP_TITLE } from '../../app/store'
 import { hasUnsavedDesign, type AppState, type DialogSpec } from '../../app/state'
-import { buildExport, createMemoryStore, openStore, parseImport, type AcquireWriterLock, type Store } from '../../storage'
+import { buildExport, createMemoryStore, MAX_IMPORT_CHARS, openStore, parseImport, REASON_TOO_LARGE, type AcquireWriterLock, type Store } from '../../storage'
 import { runTaskChecks, type TaskRun } from '../../tasks/run'
 import {
   mergeOrphans,
@@ -135,6 +135,8 @@ function downloadExport(text: string) {
 
 /** Whether the session holds anything an import would overwrite. */
 function hasProgress(s: TaskSession): boolean {
+  // Work on lessons that are hidden right now counts too (an import could otherwise replace it unasked).
+  if (s.orphanEvents.length > 0 || Object.keys(s.orphanTasks).length > 0) return true
   return s.events.length > 0 || Object.values(s.tasks).some((t) => t.touched || t.passed || t.hintsShown > 0 || (t.selfChecks?.length ?? 0) > 0)
 }
 
@@ -365,7 +367,7 @@ function LoadedTasks({
       // The report belongs to the task in its own key (the same as the live one, checked above).
       const taskId = key.slice(0, key.lastIndexOf(':'))
       const s = sessionRef.current
-      if (!(taskId in s.tasks) || s.tasks[taskId].workspace === ws) return
+      if (!Object.hasOwn(s.tasks, taskId) || s.tasks[taskId].workspace === ws) return
       setSession(updateWorkspace(s, taskId, ws, nowIso()), false)
       markDirty(taskId)
       scheduleSave()
@@ -408,7 +410,7 @@ function LoadedTasks({
     (id: string) =>
       exclusive(false, async () => {
         const s = sessionRef.current
-        if (id === s.currentTaskId || !(id in s.tasks)) return false
+        if (id === s.currentTaskId || !Object.hasOwn(s.tasks, id)) return false
         const app = appRef.current
         if (app) {
           if (!(await commitApp(app))) return false
@@ -558,6 +560,11 @@ function LoadedTasks({
   const importProgress = useCallback(
     (file: File) =>
       exclusive(false, async () => {
+        // Too large to be a progress file: refused before reading it.
+        if (file.size > MAX_IMPORT_CHARS) {
+          setNotice({ kind: 'error', text: importFailed(REASON_TOO_LARGE) })
+          return false
+        }
         let text: string
         try {
           text = await readFile(file)
