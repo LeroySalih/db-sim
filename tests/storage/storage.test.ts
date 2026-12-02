@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createMemoryStore } from '../../src/storage/memory'
 import { openIdbStore } from '../../src/storage/idb'
 import { openStore } from '../../src/storage'
@@ -60,6 +60,19 @@ describe.each(makers)('store contract: %s', (_name, make) => {
 })
 
 describe('indexeddb specifics', () => {
+  it('writes commit straight away (a page being left aborts transactions waiting to auto-commit)', async () => {
+    const store = await openIdbStore('database-practice-test-' + dbCount++)
+    const commit = vi.spyOn(IDBTransaction.prototype, 'commit')
+    try {
+      await store.saveTask(task('a'))
+      await store.saveMeta({ currentTaskId: 'a', events: [] })
+      await store.clearTask('a')
+      expect(commit).toHaveBeenCalledTimes(3)
+    } finally {
+      commit.mockRestore()
+    }
+  })
+
   it('a failing write rejects with a readable error and leaves older data intact', async () => {
     const name = 'database-practice-test-fail'
     const good = await openIdbStore(name)

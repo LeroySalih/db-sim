@@ -293,6 +293,22 @@ describe('task sidebar', () => {
     expect(JSON.stringify(file)).toContain('"Year":12')
   })
 
+  it('a save starts every write at once (on pagehide there is no later turn to start the next one)', async () => {
+    // Regression (found in Chromium): a reload straight after an edit lost the work, because the
+    // flush awaited each write before starting the next.
+    const { store } = spyStore()
+    const started: string[] = []
+    const hang = () => new Promise<void>(() => {})
+    const hanging: Store = {
+      ...store,
+      saveTask: async (t) => (started.push(`task:${t.taskId}`), hang()),
+      saveMeta: async () => (started.push('meta'), hang()),
+    }
+    const { user } = await mount(hanging)
+    await user.click(sb().getByRole('button', { name: /^Hint/ }))
+    await waitFor(() => expect(started).toEqual(expect.arrayContaining(['task:t01', 'meta'])))
+  })
+
   it('Reset everything clears progress after confirmation', async () => {
     const { store } = spyStore()
     const t02 = taskById('t02')!

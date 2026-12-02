@@ -27,6 +27,9 @@ function req<T>(r: IDBRequest<T>): Promise<T> {
   })
 }
 
+// Writes call `tx.commit()` straight after queueing their request: a page being reloaded or closed
+// (the `pagehide` flush) aborts transactions that are still waiting to auto-commit, and loses the work.
+
 function done(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve()
@@ -113,18 +116,21 @@ export function openIdbStore(name: string = DB_NAME): Promise<IdbStore> {
           guard('save your work', async () => {
             const tx = db.transaction(TASKS, 'readwrite')
             tx.objectStore(TASKS).put(JSON.parse(JSON.stringify(t)), t.taskId)
+            tx.commit?.()
             await done(tx)
           }),
         saveMeta: (m) =>
           guard('save your progress', async () => {
             const tx = db.transaction(META, 'readwrite')
             tx.objectStore(META).put(JSON.parse(JSON.stringify(m)), META_KEY)
+            tx.commit?.()
             await done(tx)
           }),
         clearTask: (id) =>
           guard('remove saved work', async () => {
             const tx = db.transaction(TASKS, 'readwrite')
             tx.objectStore(TASKS).delete(id)
+            tx.commit?.()
             await done(tx)
           }),
         clearAll: () =>

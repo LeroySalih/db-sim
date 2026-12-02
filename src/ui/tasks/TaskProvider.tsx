@@ -217,12 +217,15 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
       const s = sessionRef.current
       const saved = toSavedProgress(s, taskSet)
       try {
-        for (const id of ids) {
-          const t = saved.tasks[id]
-          if (t) await store.saveTask(t)
-          else await store.clearTask(id)
-        }
-        await store.saveMeta({ currentTaskId: s.currentTaskId, events: s.events, taskSetId: taskSet.id, taskSetVersion: taskSet.version })
+        // Every write starts now, in this task: when the page is being left (pagehide) there is no
+        // later turn in which to start the next one.
+        await Promise.all([
+          ...ids.map((id) => {
+            const t = saved.tasks[id]
+            return t ? store.saveTask(t) : store.clearTask(id)
+          }),
+          store.saveMeta({ currentTaskId: s.currentTaskId, events: s.events, taskSetId: taskSet.id, taskSetVersion: taskSet.version }),
+        ])
         setSaveFailed(false)
       } catch {
         for (const id of ids) dirty.current.add(id)
