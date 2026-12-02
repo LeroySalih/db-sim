@@ -192,8 +192,8 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
   const [saveAs, setSaveAs] = useState<{ initial: string; resolve: (name: string | null) => void } | null>(null)
   const gridRef = useRef<HTMLTableElement>(null)
   /** The property sheet's "commit what is typed" function; saving runs it first. */
-  const flushRef = useRef<(() => Promise<boolean>) | null>(null)
-  const registerFlush = useCallback((f: (() => Promise<boolean>) | null) => {
+  const flushRef = useRef<(() => Promise<boolean> | boolean) | null>(null)
+  const registerFlush = useCallback((f: (() => Promise<boolean> | boolean) | null) => {
     flushRef.current = f
   }, [])
   const flushPending = async () => (flushRef.current ? flushRef.current() : true)
@@ -460,7 +460,11 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
   }
 
   /** Leaving the document (another tab, closing it): the property or name being typed goes into the draft. */
-  const commit = async () => (await flushPending()) && (await commitName())
+  const commit = (): boolean | Promise<boolean> => {
+    const flushed = flushRef.current ? flushRef.current() : true
+    if (flushed === true && !uiRef.current.editing) return true // nothing being typed
+    return (async () => (await flushed) && (await commitName()))()
+  }
 
   useDocHandlers(doc.id, { onSave: save, canSwitchView, commit })
 

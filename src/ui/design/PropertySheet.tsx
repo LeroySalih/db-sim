@@ -117,7 +117,7 @@ export interface FieldPropertySheetProps {
   /** The Table Design document this sheet belongs to (it only asks questions while it is active). */
   docId: string
   /** Gives the host a function that commits any text typed but not yet committed (false: refused). */
-  registerFlush?: (flush: (() => Promise<boolean>) | null) => void
+  registerFlush?: (flush: (() => Promise<boolean> | boolean) | null) => void
 }
 
 type Tab = 'general' | 'lookup'
@@ -263,7 +263,8 @@ function Panel({ tab, field, onChange, docId, registerFlush }: FieldPropertyShee
   }
 
   /** Commits everything typed but not yet committed, before the table is saved. */
-  const flush = async (): Promise<boolean> => {
+  const flush = (): Promise<boolean> | boolean => (Object.keys(editsRef.current).length === 0 ? true : flushEdits())
+  const flushEdits = async (): Promise<boolean> => {
     for (const [key, text] of Object.entries(editsRef.current)) {
       if (key === 'validationRule') {
         if (!(await setRule(text, true))) return false

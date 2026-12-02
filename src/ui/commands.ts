@@ -36,6 +36,11 @@ export function deleteQuestion(kind: ObjectKind, name: string, dependentQueries:
 /** Drafted wording: closing a tab whose record breaks a rule (Access's own text names the product). */
 export const CLOSE_ANYWAY_QUESTION = "This record can't be saved. Close anyway and lose your changes?"
 
+/** Runs `then` on a result straight away when it is already known, else once it resolves. */
+function after<T>(r: boolean | Promise<boolean>, then: (ok: boolean) => T): T | Promise<T> {
+  return typeof r === 'boolean' ? then(r) : r.then(then)
+}
+
 export function useCommands() {
   const { state, getState, dispatch, run, confirm } = useApp()
   const host = useViewHost()
@@ -46,22 +51,33 @@ export function useCommands() {
    * being typed (a datasheet saves its record). Resolves false, staying put, when it can't (the
    * message has already been shown).
    */
-  const leaveActive = () => host.commitActive()
+  // A plain boolean when nothing was pending, so the change happens within the same click or key
+  // event (as before commits existed); a promise when something had to be saved first.
+  const leaveActive = (): boolean | Promise<boolean> => {
+    const id = getState().activeId
+    const commit = id === null ? undefined : host.handlersOf(id).commit
+    return commit ? commit() : true
+  }
 
   /** Makes `id` the active document. Resolves false when it stays where it is. */
-  const activate = async (id: string): Promise<boolean> => {
-    if (getState().activeId === id) return true
-    if (!(await leaveActive())) return false
-    if (!getState().docs.some((d) => d.id === id)) return false
-    dispatch({ type: 'activate', id })
-    return true
+  const activate = (id: string): Promise<boolean> => {
+    if (getState().activeId === id) return Promise.resolve(true)
+    return Promise.resolve(
+      after(leaveActive(), (ok) => {
+        if (!ok || !getState().docs.some((d) => d.id === id)) return false
+        dispatch({ type: 'activate', id })
+        return true
+      }),
+    )
   }
 
   /** Opens a new document in its own tab (after the active one has committed). */
-  const openNew = async (make: () => Doc) => {
-    if (!(await leaveActive())) return
-    dispatch({ type: 'openDoc', doc: make() })
-  }
+  const openNew = (make: () => Doc): Promise<void> =>
+    Promise.resolve(
+      after(leaveActive(), (ok) => {
+        if (ok) dispatch({ type: 'openDoc', doc: make() })
+      }),
+    )
 
   /**
    * Opens a table or query. An open document is brought to the front; if it shows another view,
@@ -91,7 +107,8 @@ export function useCommands() {
       dispatch({ type: 'setView', id: existing.id, view: want })
       return
     }
-    if (!(await leaveActive())) return
+    const left = leaveActive()
+    if (left !== true && !(await left)) return
     if (kind === 'table') {
       dispatch({ type: 'openDoc', doc: tableDoc(name, want === 'design' ? 'design' : 'datasheet') })
       return
@@ -123,8 +140,8 @@ export function useCommands() {
    */
   const closeDocument = async (id: string) => {
     if (!getState().docs.some((d) => d.id === id)) return
-    const handlers = host.handlersOf(id)
-    if (handlers.commit && !(await handlers.commit())) {
+    const committed = host.handlersOf(id).commit?.() ?? true
+    if (committed !== true && !(await committed)) {
       if (getState().activeId !== id) dispatch({ type: 'activate', id })
       const anyway = await confirm({ title: APP_TITLE, message: CLOSE_ANYWAY_QUESTION, buttons: YES_NO, kind: 'warning' })
       if (anyway !== 'yes') return

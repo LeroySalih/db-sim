@@ -522,10 +522,13 @@ export function Datasheet({ doc }: ViewProps) {
   }
 
   /** Saves the cell and record being typed, after anything already queued. False: it stays in edit. */
-  const commit = () =>
-    new Promise<boolean>((resolve) => {
+  const commit = (): boolean | Promise<boolean> => {
+    const s = ui.current
+    if (pending.current === 0 && !s.editor && !s.dirty) return true // nothing to save
+    return new Promise<boolean>((resolve) => {
       enqueue(async () => resolve((await commitCell()) && (await commitRecord())))
     })
+  }
   /** Set when the pupil closes the tab anyway: the unmount must not try to save again. */
   const discarded = useRef(false)
 

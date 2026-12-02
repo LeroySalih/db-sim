@@ -444,8 +444,9 @@ describe('query design', () => {
     await user.keyboard('>10')
     await user.click(ribbonButton('Run'))
     await waitFor(() => expect(columns()[0].criteria).toEqual(['>10']))
-    const body = screen.getAllByTestId('doc-body').find((b) => b.getAttribute('data-doc-kind') === 'query')
-    await waitFor(() => expect(body?.getAttribute('data-doc-view')).toBe('datasheet'))
+    // Look the body up each time: switching view mounts a new one (a stale element never changes).
+    const body = () => screen.getAllByTestId('doc-body').find((b) => b.getAttribute('data-doc-kind') === 'query')
+    await waitFor(() => expect(body()?.getAttribute('data-doc-view')).toBe('datasheet'))
   })
 
   it('a hidden query tab ignores Ctrl+S', async () => {
