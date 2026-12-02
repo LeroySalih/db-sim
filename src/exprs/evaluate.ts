@@ -17,7 +17,7 @@ import { AccessError, emitSqlite, type Scope } from '../dialect/toSqlite'
 import { SqlError, type AccessDb } from '../engine/database'
 import type { CellValue, DataType } from '../model/types'
 import { inferType } from '../query/exprType'
-import { bindAnswers, type RecordSource } from './recordSource'
+import type { RecordSource } from './recordSource'
 
 // Drafted wording (see docs/superpowers/plans/ui-wording-for-review.md).
 export const INVALID_SYNTAX = 'The expression you entered contains invalid syntax.'
@@ -26,9 +26,11 @@ export const EVAL_FAILED = 'The expression could not be worked out.'
 
 export interface EvalContext {
   db: AccessDb
+  /**
+   * The record source. Its `params` (the parameter answers bound when it was resolved, Null when
+   * not answered) are the only answers evaluation uses: resolve the source with the answers.
+   */
   rs: RecordSource
-  /** Answers to the source query's parameter prompts (matched case-insensitively). */
-  answers: Record<string, string>
 }
 
 export type EvalResult = { ok: true; value: CellValue } | { ok: false; message: string }
@@ -96,7 +98,7 @@ function compile(ctx: EvalContext, text: string, aggregates: boolean, columnSql:
     const i = columnIndex(rs, ref)
     return i < 0 ? null : (rs.types[i] ?? null)
   })
-  return { sql, type, params: bindAnswers(rs.prompts, rs.paramTypes, ctx.answers) }
+  return { sql, type, params: [...rs.params] }
 }
 
 function messageOf(e: unknown): string {
@@ -133,7 +135,9 @@ export async function evaluateRecordExpr(
       const i = columnIndex(ctx.rs, { name: column })
       if (i < 0) throw new EvalFailure(UNKNOWN_FIELD(column))
       params.push(toSqlValue(value))
-      return `src.${qi(ctx.rs.columns[i])} IS ?${params.length}`
+      // Text matches ignoring case, as Access groups it, also for a saved query's calculated text column.
+      const text = ctx.rs.types[i] === 'ShortText' || ctx.rs.types[i] === 'LongText'
+      return `src.${qi(ctx.rs.columns[i])} IS ?${params.length}${text ? ' COLLATE NOCASE' : ''}`
     })
     const sql = [`SELECT ${c.sql} FROM (\n${ctx.rs.sql}\n) AS src`]
     if (conds.length) sql.push(`WHERE ${conds.join(' AND ')}`)

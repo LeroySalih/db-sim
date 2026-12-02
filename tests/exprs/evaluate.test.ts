@@ -30,12 +30,23 @@ afterEach(() => {
   opened = []
 })
 
+// Parameter answers are bound once, when the record source is resolved (rs.params); evaluation
+// uses those values (Plan 4 Task 2 review ruling (d)).
 async function ctxFor(ws: Workspace, source: string, answers: Record<string, string> = {}): Promise<EvalContext> {
-  const r = resolveRecordSource(ws, source)
+  const r = resolveRecordSource(ws, source, answers)
   if (!r.ok) throw new Error(r.message)
   const db = await openDb(ws)
   opened.push(db)
-  return { db, rs: r.rs, answers }
+  return { db, rs: r.rs }
+}
+
+/** Every row of a Totals (or any) query, run through the ordinary query path. */
+async function queryRows(ws: Workspace, q: QueryDef, answers: Record<string, string> = {}): Promise<CellValue[][]> {
+  const p = prepareQuery(ws, q)
+  if (!p.ok) throw new Error(p.message)
+  const r = await executeQuery(ws, p.cq, answers)
+  if (!r.ok) throw new Error(r.message)
+  return r.result.rows
 }
 
 async function value(p: Promise<{ ok: true; value: CellValue } | { ok: false; message: string }>): Promise<CellValue> {
@@ -265,5 +276,118 @@ describe('aggregates stay out of query grids (existing messages unchanged)', () 
   it('aggregates are rejected in a calculated field', () => {
     const q = query('q', ['tblBooks'], [col('tblBooks', 'Total: Sum([Price])')])
     expect(prepareQuery(ws0(), q)).toEqual({ ok: false, message: "Undefined function 'Sum' in expression." })
+  })
+})
+
+// Plan 4 Task 2 review rulings (a), (b), (d): group predicates cross-checked against real Totals queries.
+describe('group predicates match Totals queries', () => {
+  const B = (BookID: number, Genre: string | null, Price: number | null, InStock: boolean) => ({
+    BookID,
+    Title: `Book ${BookID}`,
+    Author: 'A',
+    Genre,
+    Price,
+    Published: '2020-01-01',
+    InStock,
+  })
+  const books = [
+    B(1, 'Sci-Fi', 5, true),
+    B(2, 'sci-fi', 7.25, false),
+    B(3, 'SCI-FI', 1.1, true),
+    B(4, null, 2.2, true),
+    B(5, null, 3.3, false),
+    B(6, 'Mystery', 0.1, false),
+    B(7, 'Mystery', 0.2, true),
+  ]
+  const wsB = (queries: QueryDef[] = []) => ws0({ tblBooks: books, tblMembers: [], tblLoans: [] }, queries)
+  const byGenre = query('t', ['tblBooks'], [col('tblBooks', 'Genre', { total: 'GroupBy' }), col('tblBooks', 'Price', { total: 'Sum' }), col('tblBooks', 'BookID', { total: 'Count' })], { totals: true })
+
+  it('a group whose key is Null', async () => {
+    const ws = wsB()
+    const rows = await queryRows(ws, byGenre)
+    const nullRow = rows.find((r) => r[0] === null)!
+    const ctx = await ctxFor(ws, 'tblBooks')
+    const where = [{ column: 'Genre', value: null }]
+    expect(await value(evaluateRecordExpr(ctx, 'Sum([Price])', where, 'aggregate'))).toBe(nullRow[1])
+    expect(await value(evaluateRecordExpr(ctx, 'Count(*)', where, 'aggregate'))).toBe(nullRow[2])
+    expect(nullRow[2]).toBe(2)
+  })
+
+  it('a Yes/No group key', async () => {
+    const ws = wsB()
+    const q = query('t', ['tblBooks'], [col('tblBooks', 'InStock', { total: 'GroupBy' }), col('tblBooks', 'Price', { total: 'Sum' })], { totals: true })
+    const rows = await queryRows(ws, q)
+    const ctx = await ctxFor(ws, 'tblBooks')
+    for (const key of [true, false]) {
+      const expected = rows.find((r) => r[0] === key)![1]
+      expect(await value(evaluateRecordExpr(ctx, 'Sum([Price])', [{ column: 'InStock', value: key }], 'aggregate'))).toBe(expected)
+    }
+  })
+
+  it('column names containing a quote or a space', async () => {
+    const odd = {
+      name: 'tblOdd',
+      fields: [
+        { name: 'Item ID', type: 'AutoNumber' as const },
+        { name: `Shelf "A"`, type: 'ShortText' as const },
+        { name: "Bob's Price", type: 'Currency' as const },
+      ],
+      primaryKey: ['Item ID'],
+    }
+    const data = { tblOdd: [
+      { 'Item ID': 1, 'Shelf "A"': 'Top', "Bob's Price": 1.5 },
+      { 'Item ID': 2, 'Shelf "A"': 'top', "Bob's Price": 2.25 },
+      { 'Item ID': 3, 'Shelf "A"': 'Low', "Bob's Price": 4 },
+    ] }
+    const ws = newWorkspace({ tables: [odd], relationships: [], queries: [] }, data)
+    const q = query('t', ['tblOdd'], [col('tblOdd', 'Shelf "A"', { total: 'GroupBy' }), col('tblOdd', "Bob's Price", { total: 'Sum' })], { totals: true })
+    const rows = await queryRows(ws, q)
+    const ctx = await ctxFor(ws, 'tblOdd')
+    const top = rows.find((r) => String(r[0]).toLowerCase() === 'top')!
+    expect(await value(evaluateRecordExpr(ctx, "Sum([Bob's Price])", [{ column: 'Shelf "A"', value: 'TOP' }], 'aggregate'))).toBe(top[1])
+    expect(top[1]).toBeCloseTo(3.75, 10)
+    expect(await value(evaluateRowExpr(ctx, "[Bob's Price]*2", { "Bob's Price": 4 }))).toBe(8)
+  })
+
+  it('a calculated text column of a saved query groups ignoring case, like Access', async () => {
+    const calc = query('qCalc', ['tblBooks'], [col('tblBooks', 'G: [Genre] & ""'), col('tblBooks', 'Price')])
+    const ws = wsB([calc])
+    const rows = await queryRows(ws, byGenre)
+    const sciFi = rows.find((r) => String(r[0]).toLowerCase() === 'sci-fi')!
+    const ctx = await ctxFor(ws, 'qCalc')
+    expect(await value(evaluateRecordExpr(ctx, 'Sum([Price])', [{ column: 'G', value: 'sci-fi' }], 'aggregate'))).toBe(sciFi[1])
+    expect(await value(evaluateRecordExpr(ctx, 'Count(*)', [{ column: 'G', value: 'Sci-Fi' }], 'aggregate'))).toBe(3)
+  })
+
+  it('a missing parameter answer is Null', async () => {
+    const q = query('qByGenre', ['tblBooks'], [col('tblBooks', 'Title'), col('tblBooks', 'Price'), col('tblBooks', 'Genre', { criteria: ['[Which genre?]'] })])
+    const ws = wsB([q])
+    const counted = query('t', ['qByGenre'], [col('qByGenre', 'Title', { total: 'Count' })], { totals: true })
+    const expected = (await queryRows(wsB([q, counted]), counted, {}))[0][0]
+    const ctx = await ctxFor(ws, 'qByGenre', {})
+    expect(await value(evaluateRecordExpr(ctx, 'Count(*)', undefined, 'aggregate'))).toBe(expected)
+    expect(expected).toBe(0)
+    expect(await value(evaluateRecordExpr(ctx, '[Which genre?]', undefined, 'aggregate'))).toBeNull()
+  })
+
+  it('a parameter answer of the wrong type gives the query message', async () => {
+    const q = query('qDear', ['tblBooks'], [col('tblBooks', 'Title'), col('tblBooks', 'Price', { criteria: ['>[Min price?]'] })])
+    const ws = wsB([q])
+    const p = prepareQuery(ws, q)
+    if (!p.ok) throw new Error(p.message)
+    expect(await executeQuery(ws, p.cq, { 'Min price?': 'abc' })).toEqual({ ok: false, message: 'Data type mismatch in criteria expression.' })
+    expect(resolveRecordSource(ws, 'qDear', { 'Min price?': 'abc' })).toEqual({ ok: false, message: 'Data type mismatch in criteria expression.' })
+  })
+
+  it('evaluation binds the answers the record source was resolved with', async () => {
+    const q = query('qByGenre', ['tblBooks'], [col('tblBooks', 'Title'), col('tblBooks', 'Price'), col('tblBooks', 'Genre', { criteria: ['[Which genre?]'] })])
+    const ws = wsB([q])
+    const r = resolveRecordSource(ws, 'qByGenre', { 'which genre?': 'mystery' })
+    if (!r.ok) throw new Error(r.message)
+    const db = await openDb(ws)
+    opened.push(db)
+    const ctx: EvalContext = { db, rs: r.rs }
+    expect(await value(evaluateRecordExpr(ctx, 'Count(*)', undefined, 'aggregate'))).toBe(2)
+    expect(await value(evaluateRecordExpr(ctx, '[Which genre?]', undefined, 'aggregate'))).toBe('mystery')
   })
 })

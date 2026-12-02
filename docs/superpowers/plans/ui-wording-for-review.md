@@ -55,6 +55,12 @@ should never reach.
 - A form or report control expression that does not parse (exprs/evaluate; adapted from Access's own message, which goes on to explain operands and operators): The expression you entered contains invalid syntax.
 - A form or report control expression fails while being worked out for any other reason (exprs/evaluate; defensive): The expression could not be worked out.
 - An aggregate inside another aggregate in a report or form control, e.g. =Sum(Sum([Price])) (dialect/toSqlite; believed to be Access's own wording, see Check in real Access): Cannot have aggregate function in expression (Sum(Sum(Price))).
+- Report preview warning, a section (or a Group Header with its first row) taller than the usable page height (reports/paginate TALL_SECTION): A section is taller than the page.
+- Report preview warning, a control reaching past the right margin of the page (reports/paginate WIDER_THAN_PAGE): This report is wider than the page.
+- Report control that combines a total with a field the section is not grouped on, e.g. =[Title] & Count(*) in a Genre footer; the control shows #Error (reports/build MIXED_TOTAL): The field 'Title' can't be combined with a total in this section.
+- A report fails to build for an unexpected reason (reports/build REPORT_FAILED; defensive): The report could not be built.
+- A report's group or sort field is missing from its source when the rows are read (reports/build; defensive, reportSourceProblem normally catches it first): The field 'F' is not in 'S'.
+- A report control whose expression fails shows Access's own #Error in the control; the reason (one of the messages above) is listed once in the report's warnings (reports/build).
 
 ### Shell
 
@@ -343,3 +349,7 @@ previous section.
 - Form Design: a typed Control Source must be a field of the Record Source or an expression that parses (Access accepts anything and shows #Name? in Form View); the Record Source is chosen from a list of tables and queries only (no SQL statement).
 - Form Design: Ctrl+Z undoes only the last design change (Access keeps many levels); a field from the field list gets a label plus a text box, check box (Yes/No) or combo box (a field with a lookup list, the list copied into the control's Row Source).
 - Form Design: Tab moves through the controls and on out of the canvas (it does not wrap); arrows move the selected controls 4px and Shift+arrows resize them (Access moves by one grid step, Ctrl+arrows by a pixel); section heights are set in the property sheet, not by dragging the section edge.
+- Report totals (Plan 4 Task 7, reports/build): a total in the Detail section runs over the row's innermost group (the whole report when ungrouped); a total in the Page Header/Footer runs over every row (Access shows #Error there). Check both.
+- Report values (reports/build): a bound field in a Group/Report Header shows the first row of the group/report, in a Group/Report Footer the last; in the Page Header the first row on the page, in the Page Footer the last. [Page]/[Pages] work only in the Page Header/Footer (elsewhere they are unknown fields).
+- Report number display (reports/build): with no Format, a Currency field, [Price]*2, and Sum/Avg/Min/Max of a Currency field show £ with 2 decimals; Count and other numbers show up to 10 significant digits. Check Access (query calculated columns show plain numbers, see above).
+- Report pagination (reports/paginate): a Group Header never ends a page (it moves with its first row, nested headers too); a section, or a Group Header with its first row, taller than the page is printed on a page of its own and runs past it, with a warning. Access has Keep Together / Force New Page settings the simulator does not.
