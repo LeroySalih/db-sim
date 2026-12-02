@@ -1,0 +1,120 @@
+import type { AttemptEvent, TaskSet } from '../tasks/types'
+import type { Workspace } from '../workspace/types'
+
+export interface SavedTask {
+  taskId: string
+  workspace: Workspace
+  hintsShown: number
+  passed: boolean
+  passedAt?: string
+  lastModified: string
+}
+
+export interface SavedProgress {
+  schemaVersion: 1
+  taskSetId: string
+  taskSetVersion: number
+  tasks: Record<string, SavedTask>
+  events: AttemptEvent[]
+  currentTaskId: string | null
+}
+
+export interface MetaRecord {
+  currentTaskId: string | null
+  events: AttemptEvent[]
+  /** Optional; lets load() report which task set the saved work belongs to. */
+  taskSetId?: string
+  taskSetVersion?: number
+}
+
+export interface Store {
+  /** false = in-memory fallback (nothing survives a reload). */
+  available: boolean
+  load(): Promise<SavedProgress | null>
+  saveTask(t: SavedTask): Promise<void>
+  saveMeta(m: MetaRecord): Promise<void>
+  clearTask(id: string): Promise<void>
+  clearAll(): Promise<void>
+}
+
+export const SCHEMA_VERSION = 1
+
+export type ProgressResult = { ok: true; progress: SavedProgress } | { ok: false; reason: string }
+
+export const REASON_SHAPE = "That file is damaged or incomplete, so it can't be used."
+export const REASON_NEWER = 'That progress was saved by a newer version of this app. Update the app, then try again.'
+export const REASON_SET = 'That progress is for a different set of tasks, so it cannot be used here.'
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
+const isStr = (x: unknown): x is string => typeof x === 'string'
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+
+export function isWorkspace(w: unknown): w is Workspace {
+  if (!isObj(w)) return false
+  const { model, data, autoCounters, layout } = w
+  if (!isObj(model)) return false
+  for (const key of ['tables', 'relationships', 'queries']) {
+    const arr = model[key]
+    if (!Array.isArray(arr)) return false
+    if (!arr.every((o) => isObj(o) && (key === 'relationships' || isStr(o.name)))) return false
+  }
+  if (!(model.tables as Record<string, unknown>[]).every((t) => Array.isArray(t.fields) && Array.isArray(t.primaryKey))) return false
+  if (!isObj(data)) return false
+  for (const rows of Object.values(data)) {
+    if (!Array.isArray(rows) || !rows.every(isObj)) return false
+  }
+  if (!isObj(autoCounters) || !Object.values(autoCounters).every(isNum)) return false
+  if (!isObj(layout)) return false
+  if (layout.relationships !== undefined && !isObj(layout.relationships)) return false
+  return true
+}
+
+/** A saved task record in the right shape, or null. */
+export function cleanSavedTask(t: unknown): SavedTask | null {
+  if (!isObj(t) || !isStr(t.taskId) || !isWorkspace(t.workspace)) return null
+  if (!isNum(t.hintsShown) || typeof t.passed !== 'boolean' || !isStr(t.lastModified)) return null
+  const out: SavedTask = {
+    taskId: t.taskId, workspace: t.workspace, hintsShown: t.hintsShown, passed: t.passed, lastModified: t.lastModified,
+  }
+  if (isStr(t.passedAt)) out.passedAt = t.passedAt
+  return out
+}
+
+export function cleanEvent(e: unknown): AttemptEvent | null {
+  if (!isObj(e)) return null
+  const strArr = (x: unknown): x is string[] => Array.isArray(x) && x.every(isStr)
+  if (!isStr(e.taskSetId) || !isNum(e.taskSetVersion) || !isStr(e.taskId) || !isStr(e.timestamp)) return null
+  if (typeof e.passed !== 'boolean' || !strArr(e.failedCheckIds) || !strArr(e.unsureCheckIds) || !strArr(e.misconceptionIds)) return null
+  return {
+    taskSetId: e.taskSetId, taskSetVersion: e.taskSetVersion, taskId: e.taskId, timestamp: e.timestamp, passed: e.passed,
+    failedCheckIds: e.failedCheckIds, unsureCheckIds: e.unsureCheckIds, misconceptionIds: e.misconceptionIds,
+  }
+}
+
+/** Never throws. Drops what is unusable; rejects only when the whole thing is wrong. */
+export function validateProgress(x: unknown, taskSet: TaskSet): ProgressResult {
+  try {
+    if (!isObj(x)) return { ok: false, reason: REASON_SHAPE }
+    if (isNum(x.schemaVersion) && x.schemaVersion > SCHEMA_VERSION) return { ok: false, reason: REASON_NEWER }
+    if (x.schemaVersion !== SCHEMA_VERSION) return { ok: false, reason: REASON_SHAPE }
+    if (!isStr(x.taskSetId) || !isNum(x.taskSetVersion) || !isObj(x.tasks) || !Array.isArray(x.events)) {
+      return { ok: false, reason: REASON_SHAPE }
+    }
+    if (x.taskSetId !== taskSet.id) return { ok: false, reason: REASON_SET }
+    const known = new Set(taskSet.tasks.map((t) => t.id))
+    const tasks: Record<string, SavedTask> = {}
+    for (const [id, raw] of Object.entries(x.tasks)) {
+      if (!known.has(id)) continue
+      const t = cleanSavedTask(raw)
+      if (t && t.taskId === id) tasks[id] = t
+    }
+    const events = x.events.map(cleanEvent).filter((e): e is AttemptEvent => e !== null)
+    const cur = isStr(x.currentTaskId) && known.has(x.currentTaskId) ? x.currentTaskId : null
+    return {
+      ok: true,
+      progress: { schemaVersion: 1, taskSetId: x.taskSetId, taskSetVersion: x.taskSetVersion, tasks, events, currentTaskId: cur },
+    }
+  } catch {
+    return { ok: false, reason: REASON_SHAPE }
+  }
+}

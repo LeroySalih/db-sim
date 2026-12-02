@@ -1,0 +1,19 @@
+import { openIdbStore } from './idb'
+import { createMemoryStore } from './memory'
+import type { Store } from './schema'
+
+export * from './schema'
+export { createMemoryStore } from './memory'
+export { buildExport, parseImport } from './exportImport'
+
+/** IndexedDB when it exists and a test write+delete succeeds; otherwise memory with available:false. */
+export async function openStore(): Promise<Store> {
+  try {
+    if (typeof indexedDB === 'undefined' || !indexedDB) return createMemoryStore(false)
+    const s = await openIdbStore()
+    await s.probe()
+    return s
+  } catch {
+    return createMemoryStore(false)
+  }
+}

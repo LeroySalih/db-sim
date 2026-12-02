@@ -124,6 +124,16 @@ should never reach.
 - Refreshing a parameter query's results (ui/query/QueryResults): when the datasheet is shown again after the data changed, it re-runs with the answers already given instead of asking again (Access asks again on Refresh/Requery). Check Access.
 - SQL view (ui/query/SqlView): read-only box, accessible name "SQL"; a query that does not compile shows its message in the box instead of SQL
 
+### Saving and progress files
+
+- Storage failure (storage/idb): Couldn't save your work in this browser's storage (<reason>). Same pattern for "load your saved work", "save your progress", "remove saved work", "open storage".
+- Import, not a progress file (storage/exportImport): That file isn't a progress file. It couldn't be read as saved data.
+- Import, JSON but not an object (storage/exportImport): That file isn't a progress file from this app.
+- Import, another app's file (storage/exportImport): That file is from another app, not from Database Practice, so it was not imported.
+- Import, newer version (storage/schema): That progress was saved by a newer version of this app. Update the app, then try again.
+- Import, different task set (storage/schema): That progress is for a different set of tasks, so it cannot be used here.
+- Import, wrong shape (storage/schema): That file is damaged or incomplete, so it can't be used.
+
 ## Check in real Access
 
 Wording to confirm against UK Access:
