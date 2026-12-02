@@ -154,6 +154,9 @@ should never reach.
 - Storage unavailable banner (ui/tasks/TaskProvider): Your progress can't be saved in this browser (private browsing?). Use Export progress to keep your work.
 - Save failed warning (ui/tasks/TaskProvider): We couldn't save your latest changes.
 - Export file name (ui/tasks/TaskProvider): database-practice-progress.json
+- Accessible names (ui/Shell, ui/tasks): the sidebar region "Task sidebar"; the task list "Tasks"; the results list "Check results"; the hidden file box behind Import progress… "Import progress file". The task layer's questions use the app's message box, titled "Database Practice".
+- Check, Reset task and Export progress first finish the cell being typed (ui/tasks/TaskProvider). If that value is refused, the field's own message shows (for example "The value you entered isn't valid for this field.") and nothing else happens: no question, no reset, no file.
+- Check feedback (src/checks, the messages under each check): drafted by the checker, not by the sidebar. Every message a prepared wrong answer gets is listed, task by task, in task-content-for-review.md (generated). The row and column counts read "returned 1 row" / "shows 1 column" in the singular.
 
 ## Check in real Access
 

@@ -26,20 +26,80 @@ checked against the learner's database structure and query results.
 - **Queries**: Query Design with Show Table (tables and saved queries), join lines, the design
   grid (Field, Table, Total, Sort, Show, Criteria, or), calculated fields and totals; Run shows the
   results datasheet; parameter prompts ask for values; SQL view shows the query's SQL (read-only).
-
-Not built yet: the task sidebar's content, saving work between visits, and the task checks in
-the interface.
+- **Guided tasks**: 15 tasks on a school library database (data entry, table design,
+  validation, input masks, lookups, relationships and queries). A sidebar shows the task, its
+  hints one at a time, Check with feedback on each part, Reset task, and Export / Import of
+  progress. Each task keeps its own copy of the pupil's work, saved in the browser (IndexedDB).
 
 ## Commands
 
-- `npm run dev` starts the development server (http://localhost:5173).
-- `npm test` runs the unit and component test suite.
+- `npm run dev` starts the development server (http://localhost:5173). `/` opens the tasks.
+- `npm test` runs the unit and component tests (Vitest), including the task fixtures, the
+  authoring lint and the check that the teacher's review documents are up to date.
 - `npm run e2e` runs the end-to-end workflows in a real browser (Chromium, 1280×720). It starts
-  the development server itself. The first time, install the browser with
-  `npx playwright install chromium`.
+  the development server itself, or reuses one already running on port 5173. The first time,
+  install the browser with `npx playwright install chromium`.
+- `npm run docs:review` regenerates the teacher's review documents (see below) from the task
+  files and the engine. Run it after changing a task, a fixture or the engine, and commit the
+  result: `npm test` fails while they are out of date.
 - `SCREENSHOTS=1 npm run e2e -- screenshots` refreshes the review screenshots in
   `docs/superpowers/screenshots`.
+- `npm run build` type-checks and builds the production site into `dist/`.
 
-In development builds the address can choose the starting database:
-`http://localhost:5173/?start=library-norelationships` opens the library with no relationships
-(used by the end-to-end tests). Production builds always open the starter library.
+### Development-only start options
+
+In development builds `?start=` opens the plain workspace on a known database, without the task
+sidebar (the Plan 2 end-to-end tests use these):
+
+- `http://localhost:5173/?start=library` opens the small starter library.
+- `http://localhost:5173/?start=library-norelationships` opens it with no relationships.
+
+Production builds ignore `?start=` and always open the tasks.
+
+## How the tasks are built
+
+- `src/tasks/library.ts`: the library scenario: the table design, the **visible** data the
+  pupil sees and the **hidden** data the query checks also run on (to catch answers that only fit
+  the visible rows). Its header lists the boundary rows and edge cases.
+- `src/tasks/snapshot.ts`: helpers that make each task's start database from the library
+  (`baseSnapshot`, `withoutPrimaryKeys`, `withoutField`, `withFieldChanged`, `withoutRelationships`, …).
+- `src/tasks/batchA.ts` (tasks 1-5), `batchB.ts` (6-9), `batchC.ts` (10-15): the task
+  definitions (`TaskDef` in `src/tasks/types.ts`): id, number, title, skill, instructions
+  (`**bold**` allowed), exactly 3 hints, the start snapshot, the checks and a teacher-facing
+  `reference` note. `src/tasks/index.ts` puts them in order as the task set.
+- Checks (`src/checks/types.ts`): `tableExists`, `field`, `primaryKey`, `validationRule` (tested
+  by behaviour with values that should pass and fail), `record`, `recordCount`, `noInvalidData`,
+  `relationship`, `query` (the pupil's saved query against reference SQL on both datasets) and
+  `queryStructure` (fields shown, sort, calculated field name, parameter prompt). A check may give
+  its own `failMessage`; otherwise the checker writes one. Reference SQL must follow the contract
+  in `src/checks/types.ts` (Yes/No as -1/0, `ACC_*` functions, `COLLATE NOCASE` for text).
+- `src/tasks/run.ts` runs a task's checks; `src/tasks/session.ts` holds progress; `src/storage`
+  saves it (IndexedDB, with an in-memory fallback) and reads and writes the progress file;
+  `src/ui/tasks` is the sidebar.
+
+### Adding a task
+
+1. Add a `TaskDef` to the right batch file (or a new batch listed in `src/tasks/index.ts`), with
+   the next id (`t16`) and number. Build its `start` from a snapshot helper.
+2. Write the checks. Give every ordered query check `sortKeys`, and name every saved query and
+   prompt in the instructions exactly as the checks expect them.
+3. Add fixtures in `tests/tasks/fixtures/` (batchA/B for design and data tasks, batchC for
+   queries): one correct answer, any differently written answers that must also pass, and at
+   least two wrong answers with the check they should fail and a fragment of its message (or the
+   misconception it should report). The batch tests run them through the real checker.
+4. Run `npm test`. `tests/tasks/lint.test.ts` checks the whole task set: ids and numbers in order,
+   3 hints, unique check ids, the start builds and does not already pass, bold words name real
+   tables and fields, reference SQL follows the contract and runs on both datasets, and sort keys
+   are result columns.
+5. Run `npm run docs:review` and send the teacher the updated task-content document.
+
+## What the teacher should review
+
+- `docs/superpowers/plans/task-content-for-review.md`: every task's instructions, hints and
+  checks in plain English, the reference SQL, and the exact feedback each prepared wrong answer
+  gets. Generated.
+- `docs/superpowers/plans/access-test-list.md`: sample criteria and expressions with what the
+  simulator does on the visible data, and an empty "Real Access result" column to fill in from
+  real Access. Generated.
+- `docs/superpowers/plans/ui-wording-for-review.md`: every message the simulator drafts (rather
+  than copies from Access), and behaviours to check in real Access.
