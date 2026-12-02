@@ -68,6 +68,18 @@ should never reach.
 - The whole app fails while showing (ui/ErrorBoundary, in place of the app): Something went wrong. Reload the page to start again.
 - Leaving or reloading the page with unsaved work (app/store beforeunload; no text of ours, the browser shows its own "Leave site?" question): (browser's own wording)
 
+### Forms and reports in the shell (Plan 4 Task 3)
+
+- Delete a form from the navigation pane (ui/commands deleteQuestion, Yes/No): Do you want to permanently delete the form 'X'?
+- Delete a report from the navigation pane (ui/commands deleteQuestion, Yes/No): Do you want to permanently delete the report 'X'?
+- Rename a form or report that is open in a tab (ui/commands renameObject): You can't rename the form 'X' while it is open. / You can't rename the report 'X' while it is open.
+- Delete a form or report that is open in a tab (ui/commands deleteObject; shown instead of the delete question): You can't delete the form 'X' while it is open. Close it, and then delete it. / You can't delete the report 'X' while it is open. Close it, and then delete it.
+- Rename or delete a table or query while an open form or report (saved, or an unsaved new design) uses it as its record source (ui/commands inUse): the same "You can't rename/delete the table 'X' while it is open…" wording as above.
+- Placeholder shown in a form or report tab until its real view is built (ui/Shell ObjectPlaceholderView, heading and region name; temporary, replaced in Plan 4 Tasks 5, 6, 9, 10): frmX: Form View / frmX: Design View / rptX: Print Preview / rptX: Design View
+- Create tab groups and commands (ui/Ribbon; Access's own names): Forms: Form, Form Design, Form Wizard; Reports: Report, Report Design, Report Wizard
+- Home → View list for a form / a report (ui/Ribbon; Access's own view names): Form View, Design View / Print Preview, Design View
+- Navigation pane groups (ui/NavPane; Access's own names): Tables, Queries, Forms, Reports
+
 ### Table Design
 
 - Switch an unsaved table design to Datasheet view (ui/design/TableDesign canSwitchView, Yes/No): You must save the table first. Do you want to save it now?
@@ -235,6 +247,11 @@ One line each, from the Plan 2 build notes. Lines marked "(above)" have more det
 previous section.
 
 - Navigation pane order: alphabetical within Tables and Queries (above).
+- Forms and reports in the shell (Plan 4 Task 3): Forms and Reports are alphabetical too; Open/double-click opens a form in Form View and a report in Print Preview (Access 2007+ opens a report in Report View, which the simulator does not have); the report context menu has no Report View/Layout View/Print.
+- A table or query cannot be renamed or deleted while a form or report that uses it is open (saved, or an unsaved new design): the simulator says "You can't rename/delete the table 'X' while it is open…"; Access instead refuses with its own "in use" or lock message. Check the wording.
+- A new, empty form or report (Create → Form Design / Report Design) closes without asking; once anything changes (a control, a record source, a section height, grouping or sorting, orientation) closing asks "Do you want to save changes to the design of form 'Form1'?" (or report 'Report1').
+- Blank designs: Form Design shows only the Detail section; Report Design shows Page Header, Detail and Page Footer (Form/Report Header and Footer hidden), as Access does.
+- Create → Form / Report with nothing selected in the navigation pane: Access greys the button out; the simulator uses the active table or query tab, else (until Plan 4 Tasks 4 and 8) opens a blank design.
 - Report/form control with an unknown field name (exprs/evaluate): the simulator gives "Can't find the field 'X' referred to in your expression." In real Access a report control usually shows #Name? or asks for the name as a parameter; check which, and the exact text of "Cannot have aggregate function in expression (…)." for =Sum(Sum([Price])).
 - Count(*) in a query grid criteria cell or calculated field (query/compile): still a syntax error in the simulator, as before forms and reports; aggregates in a report/form control are evaluated over the group or whole record source.
 - The no-primary-key question is asked only for a new table, never when saving an existing table without a key (above).

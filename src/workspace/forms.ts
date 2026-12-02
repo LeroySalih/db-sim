@@ -104,3 +104,36 @@ function formProblem(ws: Workspace, def: FormDef): string | null {
   }
   return null
 }
+
+/** Section heights of a blank form (pixels): Access's Form Design shows only the Detail section. */
+const BLANK_FORM = { width: 480, detailHeight: 240 }
+
+/**
+ * A blank form design (Create → Form Design): no record source unless given, no controls, the Form
+ * Header and Footer hidden (height 0). The name is a placeholder until the designer saves it.
+ */
+export function emptyForm(source = '', name = ''): FormDef {
+  return {
+    name,
+    source,
+    defaultView: 'single',
+    width: BLANK_FORM.width,
+    header: { height: 0, controls: [] },
+    detail: { height: BLANK_FORM.detailHeight, controls: [] },
+    footer: { height: 0, controls: [] },
+  }
+}
+
+/** True when `def` is still a blank form as `emptyForm()` made it (its name aside). */
+export function isEmptyForm(def: FormDef): boolean {
+  const blank = emptyForm()
+  return (
+    def.source === '' &&
+    def.defaultView === blank.defaultView &&
+    def.width === blank.width &&
+    allControls(def).length === 0 &&
+    def.header.height === blank.header.height &&
+    def.detail.height === blank.detail.height &&
+    def.footer.height === blank.footer.height
+  )
+}

@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import App from '../../src/App'
 import { starterLibrary, starterLibraryNoRelationships } from '../../src/starter/library'
 import { newWorkspace } from '../../src/workspace/workspace'
+import { useApp } from '../../src/app/store'
+import { initialState, newTableDoc, reducer, tableDoc } from '../../src/app/state'
+import { registerView, type ViewProps } from '../../src/ui/Shell'
+import { registerCreateHandler, selectedSource } from '../../src/ui/commands'
+import { useDocHandlers } from '../../src/ui/viewHost'
+import { formDef, reportDef } from '../fixtures/formsReports'
 
 const noRelsWs = () => newWorkspace(starterLibraryNoRelationships.model, starterLibraryNoRelationships.data)
 
@@ -322,8 +328,18 @@ describe('shell', () => {
       const panel = screen.getByRole('tabpanel', { name })
       commands.push(...within(panel).getAllByRole('button').map((b) => b.textContent ?? ''))
     }
-    expect(commands).toEqual(['View', 'Table Design', 'Query Design', 'Relationships'])
-    expect(screen.queryByText(/Form|Report/)).toBeNull()
+    expect(commands).toEqual([
+      'View',
+      'Table Design',
+      'Query Design',
+      'Form',
+      'Form Design',
+      'Form Wizard',
+      'Report',
+      'Report Design',
+      'Report Wizard',
+      'Relationships',
+    ])
   })
 
   it('keyboard: Enter opens a nav item and the context-menu key opens its menu', async () => {
@@ -353,5 +369,433 @@ describe('shell', () => {
     expect(notPrevented).toBe(false) // the browser's own Save Page box must not open
     const box = await screen.findByRole('dialog', { name: 'Save As' })
     expect(within(box).getByRole('textbox', { name: 'Table Name' })).toHaveValue('Table1')
+  })
+})
+
+// ---- forms and reports (Plan 4 Task 3) ---------------------------------------------------------
+
+describe('forms and reports in the shell', () => {
+  const restore: (() => void)[] = []
+  afterEach(() => {
+    while (restore.length) restore.pop()!()
+  })
+
+  const membersForm = formDef({ name: 'frmMembers', source: 'tblMembers', header: { height: 0, controls: [] }, detail: { height: 24, controls: [] } })
+  const wsWithForms = () => {
+    const base = noRelsWs()
+    return {
+      ...base,
+      model: {
+        ...base.model,
+        forms: [formDef(), membersForm],
+        reports: [reportDef({ name: 'rptZebra' }), reportDef()],
+      },
+    }
+  }
+  const formsList = () => screen.getByRole('list', { name: 'Forms' })
+  const reportsList = () => screen.getByRole('list', { name: 'Reports' })
+  const formItem = (name: string) => within(formsList()).getByText(name).closest('li') as HTMLElement
+  const reportItem = (name: string) => within(reportsList()).getByText(name).closest('li') as HTMLElement
+  const createTab = async (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('tab', { name: 'Create' }))
+
+  /** A stub design view: a button changes the draft (a control, or a record source), and Save is refused. */
+  function stubDesign(kind: 'form' | 'report', opts: { allowSwitch?: boolean; allowCommit?: boolean } = {}) {
+    function Stub({ doc }: ViewProps) {
+      const { dispatch } = useApp()
+      useDocHandlers(doc.id, {
+        onSave: () => false,
+        canSwitchView: () => opts.allowSwitch ?? true,
+        commit: () => opts.allowCommit ?? true,
+      })
+      const draft = doc.kind === 'form' || doc.kind === 'report' ? doc.draft : undefined
+      return (
+        <div data-testid="doc-body" data-doc-kind={doc.kind} data-doc-view="design">
+          <button
+            type="button"
+            onClick={() => {
+              if (doc.kind === 'form' && doc.draft) {
+                const label = { id: 'l1', kind: 'label' as const, name: 'lblHi', caption: 'Hi', rect: { x: 0, y: 0, w: 50, h: 20 } }
+                dispatch({ type: 'setDraft', id: doc.id, draft: { ...doc.draft, detail: { ...doc.draft.detail, controls: [label] } } })
+              } else if (doc.kind === 'report' && doc.draft) {
+                dispatch({ type: 'setDraft', id: doc.id, draft: { ...doc.draft, sort: [{ field: 'Title', dir: 'asc' }] } })
+              }
+            }}
+          >
+            Change {kind}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if ((doc.kind === 'form' || doc.kind === 'report') && doc.draft) {
+                dispatch({ type: 'setDraft', id: doc.id, draft: { ...doc.draft, source: 'tblMembers' } as never })
+              }
+            }}
+          >
+            Use tblMembers
+          </button>
+          <span>{draft ? `source:${draft.source}` : 'no draft'}</span>
+        </div>
+      )
+    }
+    restore.push(registerView(`${kind}:design`, Stub))
+  }
+
+  it('the navigation pane lists Forms and Reports groups, sorted by name', () => {
+    setup(wsWithForms())
+    const groups = screen.getAllByRole('list').map((l) => l.getAttribute('aria-label'))
+    expect(groups).toEqual(['Tables', 'Queries', 'Forms', 'Reports'])
+    expect(within(formsList()).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['frmBooks', 'frmMembers'])
+    expect(within(reportsList()).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['rptBooks', 'rptZebra'])
+    expect(screen.getByRole('button', { name: 'Forms' })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('double-click opens a form in Form View and a report in Print Preview', async () => {
+    const user = setup(wsWithForms())
+    await user.dblClick(formItem('frmBooks'))
+    expect(screen.getByRole('tab', { name: 'frmBooks' })).toHaveAttribute('aria-selected', 'true')
+    expect(activeBody()).toHaveAttribute('data-doc-kind', 'form')
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'form')
+    expect(within(activeDocPanel()).getByRole('region', { name: 'frmBooks: Form View' })).toBeInTheDocument()
+    await user.dblClick(reportItem('rptBooks'))
+    expect(screen.getByRole('tab', { name: 'rptBooks' })).toHaveAttribute('aria-selected', 'true')
+    expect(activeBody()).toHaveAttribute('data-doc-kind', 'report')
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'preview')
+    expect(within(activeDocPanel()).getByRole('region', { name: 'rptBooks: Print Preview' })).toBeInTheDocument()
+    // opening again brings the same tab to the front
+    await user.dblClick(formItem('frmBooks'))
+    expect(screen.getAllByRole('tab', { name: 'frmBooks' })).toHaveLength(1)
+    expect(screen.getByRole('tab', { name: 'frmBooks' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('the context menu of a form or report has Open, Design View, Rename, Delete; Design View opens design view', async () => {
+    const user = setup(wsWithForms())
+    await user.pointer({ keys: '[MouseRight]', target: formItem('frmBooks') })
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Open', 'Design View', 'Rename', 'Delete'])
+    await user.click(screen.getByRole('menuitem', { name: 'Design View' }))
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'design')
+    expect(within(activeDocPanel()).getByRole('region', { name: 'frmBooks: Design View' })).toBeInTheDocument()
+    await user.pointer({ keys: '[MouseRight]', target: reportItem('rptBooks') })
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Open', 'Design View', 'Rename', 'Delete'])
+    await user.click(screen.getByRole('menuitem', { name: 'Design View' }))
+    expect(activeBody()).toHaveAttribute('data-doc-kind', 'report')
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'design')
+    // Open on the open report switches it back to Print Preview in the same tab
+    await user.pointer({ keys: '[MouseRight]', target: reportItem('rptBooks') })
+    await user.click(screen.getByRole('menuitem', { name: 'Open' }))
+    await waitFor(() => expect(activeBody()).toHaveAttribute('data-doc-view', 'preview'))
+    expect(screen.getAllByRole('tab', { name: 'rptBooks' })).toHaveLength(1)
+  })
+
+  it('Home → View offers Form View / Design View for a form and Print Preview / Design View for a report', async () => {
+    const user = setup(wsWithForms())
+    await user.dblClick(formItem('frmBooks'))
+    await user.click(screen.getByRole('tab', { name: 'Home' }))
+    await user.click(screen.getByRole('button', { name: 'View' }))
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Form View', 'Design View'])
+    await user.click(screen.getByRole('menuitem', { name: 'Design View' }))
+    await waitFor(() => expect(activeBody()).toHaveAttribute('data-doc-view', 'design'))
+    await user.dblClick(reportItem('rptBooks'))
+    await user.click(screen.getByRole('tab', { name: 'Home' }))
+    await user.click(screen.getByRole('button', { name: 'View' }))
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Print Preview', 'Design View'])
+    await user.click(screen.getByRole('menuitem', { name: 'Design View' }))
+    await waitFor(() => expect(activeBody()).toHaveAttribute('data-doc-view', 'design'))
+  })
+
+  it('a view switch from the navigation pane asks the open design view first (canSwitchView)', async () => {
+    stubDesign('form', { allowSwitch: false })
+    const user = setup(wsWithForms())
+    await user.pointer({ keys: '[MouseRight]', target: formItem('frmBooks') })
+    await user.click(screen.getByRole('menuitem', { name: 'Design View' }))
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'design')
+    await user.dblClick(formItem('frmBooks'))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'design')
+  })
+
+  it('Create has the six form and report commands; Form Design and Report Design open new unsaved drafts', async () => {
+    const user = setup(wsWithForms())
+    await createTab(user)
+    const forms = screen.getByRole('group', { name: 'Forms' })
+    const reports = screen.getByRole('group', { name: 'Reports' })
+    expect(within(forms).getAllByRole('button').map((b) => b.textContent)).toEqual(['Form', 'Form Design', 'Form Wizard'])
+    expect(within(reports).getAllByRole('button').map((b) => b.textContent)).toEqual(['Report', 'Report Design', 'Report Wizard'])
+    await user.click(screen.getByRole('button', { name: 'Form Design' }))
+    expect(screen.getByRole('tab', { name: 'Form1' })).toHaveAttribute('aria-selected', 'true')
+    expect(activeBody()).toHaveAttribute('data-doc-kind', 'form')
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'design')
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Report Design' }))
+    expect(screen.getByRole('tab', { name: 'Report1' })).toHaveAttribute('aria-selected', 'true')
+    expect(activeBody()).toHaveAttribute('data-doc-kind', 'report')
+    // the unsaved drafts are not in the navigation pane
+    expect(within(formsList()).queryByText('Form1')).toBeNull()
+    expect(within(reportsList()).queryByText('Report1')).toBeNull()
+    // until a later task overrides them, Form / Form Wizard / Report / Report Wizard open blank drafts too
+    for (const [name, tab] of [['Form', 'Form2'], ['Form Wizard', 'Form3'], ['Report', 'Report2'], ['Report Wizard', 'Report3']]) {
+      await createTab(user)
+      await user.click(screen.getByRole('button', { name }))
+      expect(await screen.findByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
+    }
+  })
+
+  it('create handlers can be overridden and get the object selected in the navigation pane', async () => {
+    const calls: string[] = []
+    restore.push(registerCreateHandler('form:quick', (ctx) => void calls.push(`form:quick ${ctx.selected?.kind}:${ctx.selected?.name}`)))
+    restore.push(registerCreateHandler('report:wizard', (ctx) => void calls.push(`report:wizard ${ctx.selected?.kind ?? 'none'}`)))
+    const user = setup(wsWithForms())
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Report Wizard' }))
+    await user.click(navItem('tblMembers'))
+    await user.click(screen.getByRole('button', { name: 'Form' }))
+    await waitFor(() => expect(calls).toEqual(['report:wizard none', 'form:quick table:tblMembers']))
+    expect(screen.queryByRole('tab', { name: /Form1|Report1/ })).toBeNull()
+  })
+
+  it('creating a form waits for the active document to commit, and stays when it refuses', async () => {
+    stubDesign('report', { allowCommit: false })
+    const user = setup(wsWithForms())
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Report Design' }))
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Form Design' }))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByRole('tab', { name: 'Form1' })).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Report1' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('closing an unchanged new form or report closes silently; a changed one asks the exact question', async () => {
+    stubDesign('form')
+    stubDesign('report')
+    const user = setup(wsWithForms())
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Form Design' }))
+    await user.click(screen.getByRole('button', { name: 'Close Form1' }))
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Form1' })).toBeNull())
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Form Design' }))
+    await user.click(within(activeDocPanel()).getByRole('button', { name: 'Change form' }))
+    await user.click(screen.getByRole('button', { name: 'Close Form1' }))
+    let dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("Do you want to save changes to the design of form 'Form1'?")
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['Yes', 'No', 'Cancel'])
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('tab', { name: 'Form1' })).toBeInTheDocument()
+    // Yes with a save that fails keeps the tab
+    await user.click(screen.getByRole('button', { name: 'Close Form1' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes' }))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByRole('tab', { name: 'Form1' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close Form1' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'No' }))
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Form1' })).toBeNull())
+
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Report Design' }))
+    await user.click(screen.getByRole('button', { name: 'Close Report1' }))
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Report1' })).toBeNull())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Report Design' }))
+    await user.click(within(activeDocPanel()).getByRole('button', { name: 'Change report' }))
+    await user.click(screen.getByRole('button', { name: 'Close Report1' }))
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("Do you want to save changes to the design of report 'Report1'?")
+    await user.click(within(dialog).getByRole('button', { name: 'No' }))
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Report1' })).toBeNull())
+  })
+
+  it('rename and delete are refused while a form or report is open', async () => {
+    const user = setup(wsWithForms())
+    await user.dblClick(formItem('frmBooks'))
+    await user.pointer({ keys: '[MouseRight]', target: formItem('frmBooks') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = within(formsList()).getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, 'frmStock{Enter}')
+    let dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't rename the form 'frmBooks' while it is open.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    await user.pointer({ keys: '[MouseRight]', target: formItem('frmBooks') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't delete the form 'frmBooks' while it is open. Close it, and then delete it.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+
+    await user.dblClick(reportItem('rptBooks'))
+    await user.pointer({ keys: '[MouseRight]', target: reportItem('rptBooks') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't delete the report 'rptBooks' while it is open. Close it, and then delete it.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    await user.pointer({ keys: '[MouseRight]', target: reportItem('rptBooks') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const rinput = within(reportsList()).getByRole('textbox')
+    await user.clear(rinput)
+    await user.type(rinput, 'rptStock{Enter}')
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't rename the report 'rptBooks' while it is open.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    expect(within(formsList()).getByText('frmBooks')).toBeInTheDocument()
+    expect(within(reportsList()).getByText('rptBooks')).toBeInTheDocument()
+  })
+
+  it('a table cannot be renamed or deleted while an open form uses it, or an open new form draft uses it', async () => {
+    stubDesign('report')
+    const user = setup(wsWithForms())
+    await user.dblClick(formItem('frmMembers'))
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = within(tablesList()).getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, 'tblPeople{Enter}')
+    let dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't rename the table 'tblMembers' while it is open.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    await user.click(screen.getByRole('button', { name: 'Close frmMembers' }))
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'frmMembers' })).toBeNull())
+
+    // an unsaved new report whose record source is tblLoans' neighbour tblMembers
+    await createTab(user)
+    await user.click(screen.getByRole('button', { name: 'Report Design' }))
+    await user.click(within(activeDocPanel()).getByRole('button', { name: 'Use tblMembers' }))
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("You can't delete the table 'tblMembers' while it is open. Close it, and then delete it.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    expect(within(tablesList()).getByText('tblMembers')).toBeInTheDocument()
+  })
+
+  it('deleting a table used by a saved form is refused with the form’s name', async () => {
+    const user = setup(wsWithForms())
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("The table 'tblMembers' is used by the form 'frmMembers'. Delete the form first.")
+    expect(within(dialog).getAllByRole('button').map((b) => b.textContent)).toEqual(['OK'])
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+    expect(within(tablesList()).getByText('tblMembers')).toBeInTheDocument()
+  })
+
+  it('renaming a table updates the record source of a form built on it', async () => {
+    const user = setup(wsWithForms())
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblMembers') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = within(tablesList()).getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, 'tblPeople{Enter}')
+    expect(await within(tablesList()).findByText('tblPeople')).toBeInTheDocument()
+    // the saved form follows: it now keeps tblPeople from being deleted
+    await user.pointer({ keys: '[MouseRight]', target: navItem('tblPeople') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("The table 'tblPeople' is used by the form 'frmMembers'. Delete the form first.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+  })
+
+  it('rename and delete of a closed form and report work, with the delete question', async () => {
+    const user = setup(wsWithForms())
+    await user.pointer({ keys: '[MouseRight]', target: formItem('frmBooks') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = within(formsList()).getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, 'frmStock{Enter}')
+    expect(await within(formsList()).findByText('frmStock')).toBeInTheDocument()
+    // a name taken by an object of another kind is refused
+    await user.pointer({ keys: '[MouseRight]', target: formItem('frmStock') })
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const again = within(formsList()).getByRole('textbox')
+    await user.clear(again)
+    await user.type(again, 'rptBooks{Enter}')
+    let dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("The object 'rptBooks' already exists. Use a different name.")
+    await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+
+    await user.pointer({ keys: '[MouseRight]', target: reportItem('rptZebra') })
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("Do you want to permanently delete the report 'rptZebra'?")
+    await user.click(within(dialog).getByRole('button', { name: 'Yes' }))
+    await waitFor(() => expect(within(reportsList()).queryByText('rptZebra')).toBeNull())
+    expect(within(reportsList()).getByText('rptBooks')).toBeInTheDocument()
+  })
+
+  it('keyboard: arrows move across all four groups; Enter opens; F2 renames; Delete asks to delete', async () => {
+    const user = setup(wsWithForms())
+    navItem('tblMembers').focus()
+    await user.keyboard('{ArrowDown}')
+    expect(formItem('frmBooks')).toHaveFocus()
+    await user.keyboard('{ArrowDown}{ArrowDown}')
+    expect(reportItem('rptBooks')).toHaveFocus()
+    await user.keyboard('{ArrowUp}')
+    expect(formItem('frmMembers')).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('tab', { name: 'frmMembers' })).toHaveAttribute('aria-selected', 'true')
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'form')
+    reportItem('rptBooks').focus()
+    await user.keyboard('{Enter}')
+    expect(activeBody()).toHaveAttribute('data-doc-view', 'preview')
+    reportItem('rptZebra').focus()
+    await user.keyboard('{F2}')
+    expect(within(reportsList()).getByRole('textbox')).toHaveValue('rptZebra')
+    await user.keyboard('{Escape}')
+    reportItem('rptZebra').focus()
+    await user.keyboard('{Delete}')
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent("Do you want to permanently delete the report 'rptZebra'?")
+    await user.click(within(dialog).getByRole('button', { name: 'No' }))
+    formItem('frmBooks').focus()
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Open', 'Design View', 'Rename', 'Delete'])
+    await user.keyboard('{Escape}')
+  })
+})
+
+describe('create handler context', () => {
+  it('selectedSource: the navigation pane selection if it is a table or query that exists, else the active saved table or query', () => {
+    let s = initialState(noRelsWs())
+    expect(selectedSource(s)).toBeNull()
+    s = reducer(s, { type: 'openDoc', doc: tableDoc('tblBooks', 'datasheet') })
+    expect(selectedSource(s)).toEqual({ kind: 'table', name: 'tblBooks' })
+    s = reducer(s, { type: 'selectObject', object: { kind: 'table', name: 'tblMembers' } })
+    expect(selectedSource(s)).toEqual({ kind: 'table', name: 'tblMembers' })
+    s = reducer(s, { type: 'selectObject', object: { kind: 'table', name: 'tblGone' } })
+    expect(selectedSource(s)).toEqual({ kind: 'table', name: 'tblBooks' })
+    s = reducer(s, { type: 'selectObject', object: { kind: 'form', name: 'frmBooks' } })
+    expect(selectedSource(s)).toEqual({ kind: 'table', name: 'tblBooks' })
+    s = reducer(s, { type: 'openDoc', doc: newTableDoc(s) })
+    expect(selectedSource(s)).toBeNull()
+  })
+
+  it('a create handler can show a modal that closes itself, and open what it made through the shell', async () => {
+    const restoreHandler = registerCreateHandler('form:wizard', (ctx) =>
+      ctx.showModal((close) => (
+        <div role="dialog" aria-label="Stub Wizard">
+          <button
+            type="button"
+            onClick={() => {
+              close()
+              void ctx.openObject('table', 'tblLoans', 'design')
+            }}
+          >
+            Finish
+          </button>
+        </div>
+      )),
+    )
+    try {
+      const user = setup()
+      await user.click(screen.getByRole('tab', { name: 'Create' }))
+      await user.click(screen.getByRole('button', { name: 'Form Wizard' }))
+      const wizard = await screen.findByRole('dialog', { name: 'Stub Wizard' })
+      await user.click(within(wizard).getByRole('button', { name: 'Finish' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Stub Wizard' })).toBeNull())
+      expect(await screen.findByRole('tab', { name: 'tblLoans' })).toHaveAttribute('aria-selected', 'true')
+    } finally {
+      restoreHandler()
+    }
   })
 })

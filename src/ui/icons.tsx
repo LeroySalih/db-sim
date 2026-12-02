@@ -113,3 +113,28 @@ export function DialogKindIcon({ kind }: { kind: 'info' | 'warning' | 'error' | 
       )
   }
 }
+
+export const FormIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="currentColor" />
+    <path d="M3.5 4.5h3M3.5 8h3M3.5 11.5h3" stroke="currentColor" />
+    <rect x="7.5" y="3.5" width="5" height="2" fill="none" stroke="currentColor" />
+    <rect x="7.5" y="7" width="5" height="2" fill="none" stroke="currentColor" />
+    <rect x="7.5" y="10.5" width="5" height="2" fill="none" stroke="currentColor" />
+  </svg>
+)
+
+export const ReportIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M3.5 1.5h6l3 3v10h-9z" fill="none" stroke="currentColor" />
+    <path d="M9.5 1.5v3h3" fill="none" stroke="currentColor" />
+    <path d="M5 7h6M5 9h6M5 11h4" stroke="currentColor" />
+  </svg>
+)
+
+export const WizardIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M2 14L11 5" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M11.5 1.5v2M11.5 6.5v2M8 5h2M13 5h2" stroke="currentColor" />
+  </svg>
+)

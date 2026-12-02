@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { libraryModel, visibleData } from '../fixtures/library'
 import { formDef } from '../fixtures/formsReports'
 import { newWorkspace } from '../../src/workspace/workspace'
-import { deleteForm, formSourceProblem, renameForm, saveForm } from '../../src/workspace/forms'
+import { deleteForm, emptyForm, formSourceProblem, isEmptyForm, renameForm, saveForm } from '../../src/workspace/forms'
 import { saveQuery } from '../../src/workspace/queries'
 import { formsOf } from '../../src/model/types'
 import type { DatabaseModel, FormDef, QueryDef } from '../../src/model/types'
@@ -117,5 +117,22 @@ describe('canonical source and damaged data', () => {
     const bad = { name: 'x', source: 'tblBooks' } as unknown as FormDef
     expect(formSourceProblem(ws(), bad)).toBe("The form 'x' is damaged and can't be opened.")
     expect(formSourceProblem(ws(), null as unknown as FormDef)).toBe("The form 'undefined' is damaged and can't be opened.")
+  })
+})
+
+describe('emptyForm', () => {
+  it('is a blank design with only a Detail section showing, and isEmptyForm recognises it', () => {
+    const f = emptyForm()
+    expect(f).toMatchObject({ name: '', source: '', defaultView: 'single', header: { height: 0, controls: [] }, footer: { height: 0, controls: [] } })
+    expect(f.detail.controls).toEqual([])
+    expect(f.detail.height).toBeGreaterThan(0)
+    expect(f.width).toBeGreaterThan(0)
+    expect(emptyForm('tblBooks', 'Form1')).toMatchObject({ name: 'Form1', source: 'tblBooks' })
+    expect(emptyForm()).not.toBe(emptyForm()) // a fresh object each time
+    expect(isEmptyForm(emptyForm('', 'Form7'))).toBe(true)
+    expect(isEmptyForm(emptyForm('tblBooks'))).toBe(false)
+    expect(isEmptyForm(formDef())).toBe(false)
+    expect(isEmptyForm({ ...emptyForm(), defaultView: 'continuous' })).toBe(false)
+    expect(isEmptyForm({ ...emptyForm(), width: 1 })).toBe(false)
   })
 })

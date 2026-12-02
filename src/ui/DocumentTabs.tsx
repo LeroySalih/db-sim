@@ -3,7 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react'
 import { useApp } from '../app/store'
 import { docLabel, type Doc } from '../app/state'
 import { useCommands } from './commands'
-import { CloseIcon, DesignIcon, QueryIcon, RelationshipsIcon, TableIcon } from './icons'
+import { CloseIcon, DesignIcon, FormIcon, QueryIcon, RelationshipsIcon, ReportIcon, TableIcon } from './icons'
 
 const tabId = (doc: Doc) => `doc-tab-${doc.id}`
 const panelId = (doc: Doc) => `doc-panel-${doc.id}`
@@ -11,6 +11,8 @@ const panelId = (doc: Doc) => `doc-panel-${doc.id}`
 function DocIcon({ doc }: { doc: Doc }) {
   if (doc.kind === 'relationships') return <RelationshipsIcon />
   if (doc.view === 'design') return <DesignIcon />
+  if (doc.kind === 'form') return <FormIcon />
+  if (doc.kind === 'report') return <ReportIcon />
   return doc.kind === 'table' ? <TableIcon /> : <QueryIcon />
 }
 

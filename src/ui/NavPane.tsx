@@ -1,20 +1,24 @@
-// Navigation pane: All Objects, grouped into Tables and Queries, with the object right-click menu.
+// Navigation pane: All Objects, grouped into Tables, Queries, Forms and Reports, with the object right-click menu.
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useApp } from '../app/store'
-import type { MenuItem, ObjectKind } from '../app/state'
+import { VIEWS_OF, type MenuItem, type ObjectKind } from '../app/state'
+import { formsOf, reportsOf } from '../model/types'
 import { useCommands } from './commands'
-import { ChevronIcon, QueryIcon, TableIcon } from './icons'
+import { ChevronIcon, FormIcon, QueryIcon, ReportIcon, TableIcon } from './icons'
 
 const byName = (a: string, b: string) => a.toLowerCase().localeCompare(b.toLowerCase())
 const itemKey = (kind: ObjectKind, name: string) => `${kind}:${name}`
+/** The view Open (double-click, Enter) shows: Datasheet, Form View or Print Preview. */
+const openView = (kind: ObjectKind) => VIEWS_OF[kind][0]
 
 export function NavPane() {
   const { state, dispatch } = useApp()
   const cmd = useCommands()
-  const [collapsed, setCollapsed] = useState<Record<ObjectKind, boolean>>({ table: false, query: false })
+  const [collapsed, setCollapsed] = useState<Record<ObjectKind, boolean>>({ table: false, query: false, form: false, report: false })
   const [renaming, setRenaming] = useState<string | null>(null)
   const [focusKey, setFocusKey] = useState<string | null>(null)
   const paneRef = useRef<HTMLElement>(null)
+  const selected = state.navSelection
 
   useEffect(() => {
     if (!focusKey) return
@@ -25,10 +29,12 @@ export function NavPane() {
   const groups: { kind: ObjectKind; label: string; names: string[]; Icon: typeof TableIcon }[] = [
     { kind: 'table', label: 'Tables', names: state.ws.model.tables.map((t) => t.name).sort(byName), Icon: TableIcon },
     { kind: 'query', label: 'Queries', names: state.ws.model.queries.map((q) => q.name).sort(byName), Icon: QueryIcon },
+    { kind: 'form', label: 'Forms', names: formsOf(state.ws.model).map((f) => f.name).sort(byName), Icon: FormIcon },
+    { kind: 'report', label: 'Reports', names: reportsOf(state.ws.model).map((r) => r.name).sort(byName), Icon: ReportIcon },
   ]
 
   const menuItems = (kind: ObjectKind, name: string): MenuItem[] => [
-    { label: 'Open', onSelect: () => cmd.openObject(kind, name, 'datasheet') },
+    { label: 'Open', onSelect: () => cmd.openObject(kind, name, openView(kind)) },
     { label: 'Design View', onSelect: () => cmd.openObject(kind, name, 'design') },
     ...(kind === 'query' ? [{ label: 'SQL View', onSelect: () => cmd.openObject(kind, name, 'sql') }] : []),
     { label: 'Rename', onSelect: () => setRenaming(itemKey(kind, name)) },
@@ -50,7 +56,7 @@ export function NavPane() {
     switch (e.key) {
       case 'Enter':
         e.preventDefault()
-        cmd.openObject(kind, name, 'datasheet')
+        cmd.openObject(kind, name, openView(kind))
         break
       case 'F2':
         e.preventDefault()
@@ -112,8 +118,11 @@ export function NavPane() {
                       key={key}
                       data-object={key}
                       tabIndex={0}
-                      className="nav-item"
-                      onDoubleClick={() => cmd.openObject(kind, name, 'datasheet')}
+                      className={`nav-item${selected?.kind === kind && selected.name === name ? ' selected' : ''}`}
+                      onFocus={(e) => {
+                        if (e.target === e.currentTarget) dispatch({ type: 'selectObject', object: { kind, name } })
+                      }}
+                      onDoubleClick={() => cmd.openObject(kind, name, openView(kind))}
                       onContextMenu={(e) => onContextMenu(e, kind, name)}
                       onKeyDown={(e) => onItemKey(e, kind, name)}
                     >

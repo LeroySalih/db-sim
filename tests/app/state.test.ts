@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { createOpQueue, hasUnsavedDesign, initialState, newQueryDoc, newTableDoc, reducer, relationshipsDoc, tableDoc, type AppState } from '../../src/app/state'
+import {
+  createOpQueue,
+  formDoc,
+  hasUnsavedDesign,
+  initialState,
+  newFormDoc,
+  newQueryDoc,
+  newReportDoc,
+  newTableDoc,
+  reducer,
+  relationshipsDoc,
+  reportDoc,
+  tableDoc,
+  type AppState,
+} from '../../src/app/state'
+import { formDef, reportDef } from '../fixtures/formsReports'
 import { newWorkspace } from '../../src/workspace/workspace'
 import { starterLibrary } from '../../src/starter/library'
 import type { OpResult, Workspace } from '../../src/workspace/types'
@@ -194,3 +209,143 @@ describe('new, unsaved documents (M4, M5)', () => {
   })
 })
 
+
+describe('forms and reports as documents (Plan 4 Task 3)', () => {
+  const withForms = (): AppState => {
+    const ws = ws0()
+    return initialState({ ...ws, model: { ...ws.model, forms: [formDef()], reports: [reportDef()] } })
+  }
+  const names = (s: AppState) => s.docs.map((d) => (d.kind === 'relationships' ? '' : d.name))
+
+  it('openDoc twice activates the existing form or report tab and takes the new view', () => {
+    let s = withForms()
+    s = reducer(s, { type: 'openDoc', doc: formDoc('frmBooks', 'form') })
+    s = reducer(s, { type: 'openDoc', doc: reportDoc('rptBooks', 'preview') })
+    expect(s.docs.map((d) => d.kind)).toEqual(['form', 'report'])
+    s = reducer(s, { type: 'openDoc', doc: formDoc('FRMBOOKS', 'design') })
+    expect(s.docs).toHaveLength(2)
+    expect(s.activeId).toBe(s.docs[0].id)
+    expect(s.docs[0]).toMatchObject({ kind: 'form', name: 'frmBooks', view: 'design' })
+    // a form and a report with the same name are different objects
+    s = reducer(s, { type: 'openDoc', doc: reportDoc('frmBooks', 'preview') })
+    expect(s.docs).toHaveLength(3)
+  })
+
+  it('renameDoc and dropDocs act on forms and reports by kind; ids stay stable', () => {
+    let s = withForms()
+    s = reducer(s, { type: 'openDoc', doc: formDoc('frmBooks', 'form') })
+    s = reducer(s, { type: 'openDoc', doc: reportDoc('rptBooks', 'preview') })
+    const ids = s.docs.map((d) => d.id)
+    s = reducer(s, { type: 'renameDoc', kind: 'form', oldName: 'rptBooks', newName: 'x' }) // wrong kind: nothing
+    expect(names(s)).toEqual(['frmBooks', 'rptBooks'])
+    s = reducer(s, { type: 'renameDoc', kind: 'form', oldName: 'frmBooks', newName: 'frmStock' })
+    s = reducer(s, { type: 'renameDoc', kind: 'report', oldName: 'rptBooks', newName: 'rptStock' })
+    expect(names(s)).toEqual(['frmStock', 'rptStock'])
+    expect(s.docs.map((d) => d.id)).toEqual(ids)
+    s = reducer(s, { type: 'dropDocs', kind: 'form', name: 'frmStock' })
+    expect(names(s)).toEqual(['rptStock'])
+    expect(s.activeId).toBe(ids[1])
+    s = reducer(s, { type: 'dropDocs', kind: 'report', name: 'rptStock' })
+    expect(s.docs).toEqual([])
+  })
+
+  it('setView keeps each kind to its own views', () => {
+    let s = withForms()
+    s = reducer(s, { type: 'openDoc', doc: formDoc('frmBooks', 'form') })
+    s = reducer(s, { type: 'openDoc', doc: reportDoc('rptBooks', 'preview') })
+    s = reducer(s, { type: 'openDoc', doc: tableDoc('tblBooks', 'datasheet') })
+    const [f, r, t] = s.docs.map((d) => d.id)
+    for (const view of ['datasheet', 'sql', 'preview'] as const) s = reducer(s, { type: 'setView', id: f, view })
+    for (const view of ['datasheet', 'sql', 'form'] as const) s = reducer(s, { type: 'setView', id: r, view })
+    for (const view of ['form', 'preview'] as const) s = reducer(s, { type: 'setView', id: t, view })
+    expect(s.docs.map((d) => (d.kind === 'relationships' ? '' : d.view))).toEqual(['form', 'preview', 'datasheet'])
+    s = reducer(s, { type: 'setView', id: f, view: 'design' })
+    s = reducer(s, { type: 'setView', id: r, view: 'design' })
+    expect(s.docs.map((d) => (d.kind === 'relationships' ? '' : d.view))).toEqual(['design', 'design', 'datasheet'])
+    s = reducer(s, { type: 'setView', id: f, view: 'form' })
+    s = reducer(s, { type: 'setView', id: r, view: 'preview' })
+    expect(s.docs.map((d) => (d.kind === 'relationships' ? '' : d.view))).toEqual(['form', 'preview', 'datasheet'])
+  })
+
+  it('a new form is Form1 and a new report Report1, as unsaved drafts with an empty design', () => {
+    let s = withForms()
+    const f = newFormDoc(s)
+    const r = newReportDoc(s)
+    expect(f).toMatchObject({ kind: 'form', name: 'Form1', view: 'design', isNew: true, draft: { name: 'Form1', source: '' } })
+    expect(r).toMatchObject({ kind: 'report', name: 'Report1', view: 'design', isNew: true, draft: { name: 'Report1', source: '' } })
+    expect(hasUnsavedDesign(f)).toBe(false)
+    expect(hasUnsavedDesign(r)).toBe(false)
+    s = reducer(s, { type: 'openDoc', doc: f })
+    s = reducer(s, { type: 'openDoc', doc: r })
+    expect(newFormDoc(s)).toMatchObject({ name: 'Form2' })
+    expect(newReportDoc(s)).toMatchObject({ name: 'Report2' })
+    // the first save names it and keeps the tab id; it is then an ordinary document
+    s = reducer(s, { type: 'setDraft', id: f.id, draft: undefined, name: 'frmNew' })
+    expect(s.docs[0]).toMatchObject({ id: f.id, name: 'frmNew' })
+    expect(s.docs[0]).not.toHaveProperty('isNew')
+    s = reducer(s, { type: 'openDoc', doc: formDoc('frmNew', 'form') })
+    expect(s.docs).toHaveLength(2)
+    // a new form draft can start from a record source
+    expect(newFormDoc(s, 'tblBooks')).toMatchObject({ draft: { source: 'tblBooks' } })
+    expect(newReportDoc(s, 'tblBooks')).toMatchObject({ draft: { source: 'tblBooks' } })
+  })
+
+  it('a changed new form or report has an unsaved design; a saved one with a draft always has', () => {
+    const s = withForms()
+    const f = newFormDoc(s)
+    const r = newReportDoc(s)
+    if (f.kind !== 'form' || r.kind !== 'report') throw new Error('kinds')
+    const label = { id: 'x', kind: 'label' as const, name: 'lbl', caption: 'Hi', rect: { x: 0, y: 0, w: 10, h: 10 } }
+    expect(hasUnsavedDesign({ ...f, draft: { ...f.draft!, detail: { ...f.draft!.detail, controls: [label] } } })).toBe(true)
+    expect(hasUnsavedDesign({ ...f, draft: { ...f.draft!, source: 'tblBooks' } })).toBe(true)
+    expect(hasUnsavedDesign({ ...f, draft: { ...f.draft!, detail: { ...f.draft!.detail, height: 999 } } })).toBe(true)
+    expect(hasUnsavedDesign({ ...r, draft: { ...r.draft!, pageHeader: { ...r.draft!.pageHeader, controls: [label] } } })).toBe(true)
+    expect(hasUnsavedDesign({ ...r, draft: { ...r.draft!, sort: [{ field: 'Title', dir: 'asc' }] } })).toBe(true)
+    expect(hasUnsavedDesign({ ...r, draft: { ...r.draft!, page: { orientation: 'landscape' } } })).toBe(true)
+    expect(hasUnsavedDesign(formDoc('frmBooks', 'design'))).toBe(false)
+    expect(hasUnsavedDesign({ ...formDoc('frmBooks', 'design'), draft: formDef() } as never)).toBe(true)
+    expect(hasUnsavedDesign({ ...reportDoc('rptBooks', 'design'), draft: reportDef() } as never)).toBe(true)
+  })
+
+  it('new names never clash with a saved object of any kind, nor with open drafts', () => {
+    const ws = ws0()
+    const model = {
+      ...ws.model,
+      tables: [...ws.model.tables, { name: 'Form1', fields: [], primaryKey: [] }],
+      queries: [{ name: 'Report1', sources: [], joins: [], columns: [], totals: false }],
+      forms: [formDef({ name: 'Query1' }), formDef({ name: 'Table2' })],
+      reports: [reportDef({ name: 'Table1' }), reportDef({ name: 'form2' })],
+    }
+    let s = initialState({ ...ws, model })
+    expect(newTableDoc(s)).toMatchObject({ name: 'Table3' })
+    expect(newQueryDoc(s)).toMatchObject({ name: 'Query2' })
+    expect(newFormDoc(s)).toMatchObject({ name: 'Form3' })
+    expect(newReportDoc(s)).toMatchObject({ name: 'Report2' })
+    s = reducer(s, { type: 'openDoc', doc: newReportDoc(s) })
+    expect(newReportDoc(s)).toMatchObject({ name: 'Report3' })
+  })
+
+  it('a saved form sharing a new draft’s placeholder name gets its own tab', () => {
+    let s = withForms()
+    const draft = newFormDoc(s)
+    s = reducer(s, { type: 'openDoc', doc: draft })
+    s = reducer(s, { type: 'setWorkspace', ws: { ...s.ws, model: { ...s.ws.model, forms: [formDef(), formDef({ name: 'Form1' })] } } })
+    s = reducer(s, { type: 'openDoc', doc: formDoc('Form1', 'form') })
+    expect(s.docs).toHaveLength(2)
+    s = reducer(s, { type: 'dropDocs', kind: 'form', name: 'Form1' })
+    expect(s.docs.map((d) => d.id)).toEqual([draft.id])
+  })
+
+  it('the navigation pane selection follows renames and is cleared by deletes', () => {
+    let s = withForms()
+    expect(s.navSelection).toBeNull()
+    s = reducer(s, { type: 'selectObject', object: { kind: 'form', name: 'frmBooks' } })
+    expect(s.navSelection).toEqual({ kind: 'form', name: 'frmBooks' })
+    s = reducer(s, { type: 'renameDoc', kind: 'report', oldName: 'frmBooks', newName: 'x' })
+    expect(s.navSelection).toEqual({ kind: 'form', name: 'frmBooks' })
+    s = reducer(s, { type: 'renameDoc', kind: 'form', oldName: 'frmBooks', newName: 'frmStock' })
+    expect(s.navSelection).toEqual({ kind: 'form', name: 'frmStock' })
+    s = reducer(s, { type: 'dropDocs', kind: 'form', name: 'frmStock' })
+    expect(s.navSelection).toBeNull()
+  })
+})

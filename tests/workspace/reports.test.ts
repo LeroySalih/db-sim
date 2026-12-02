@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { libraryModel, visibleData } from '../fixtures/library'
 import { reportDef } from '../fixtures/formsReports'
 import { newWorkspace } from '../../src/workspace/workspace'
-import { deleteReport, renameReport, reportSourceProblem, saveReport } from '../../src/workspace/reports'
+import { deleteReport, emptyReport, isEmptyReport, renameReport, reportSourceProblem, saveReport } from '../../src/workspace/reports'
 import { saveForm } from '../../src/workspace/forms'
 import { formDef } from '../fixtures/formsReports'
 import { reportsOf } from '../../src/model/types'
@@ -91,5 +91,25 @@ describe('reportSourceProblem', () => {
     expect(reportSourceProblem(w, d)).toBe("The field 'Gone' used by the control 'tx' is not in 'tblBooks'.")
     d.pageFooter.controls[0].source = '=Sum([Price])'
     expect(reportSourceProblem(w, d)).toBeNull()
+  })
+})
+
+describe('emptyReport', () => {
+  it('is a blank design with Page Header, Detail and Page Footer showing, and isEmptyReport recognises it', () => {
+    const r = emptyReport()
+    expect(r).toMatchObject({
+      name: '', source: '', groups: [], sort: [], page: { orientation: 'portrait' },
+      reportHeader: { height: 0, controls: [] }, reportFooter: { height: 0, controls: [] }, groupHeaders: [], groupFooters: [],
+    })
+    for (const b of [r.pageHeader, r.detail, r.pageFooter]) {
+      expect(b.controls).toEqual([])
+      expect(b.height).toBeGreaterThan(0)
+    }
+    expect(emptyReport('tblBooks', 'Report1')).toMatchObject({ name: 'Report1', source: 'tblBooks' })
+    expect(isEmptyReport(emptyReport('', 'Report4'))).toBe(true)
+    expect(isEmptyReport(emptyReport('tblBooks'))).toBe(false)
+    expect(isEmptyReport(reportDef())).toBe(false)
+    expect(isEmptyReport({ ...emptyReport(), groups: [{ field: 'Genre', dir: 'asc', header: true, footer: false }], groupHeaders: [{ height: 24, controls: [] }], groupFooters: [null] })).toBe(false)
+    expect(isEmptyReport({ ...emptyReport(), reportHeader: { height: 10, controls: [] } })).toBe(false)
   })
 })

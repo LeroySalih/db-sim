@@ -1,20 +1,103 @@
 // Shell commands shared by the ribbon, navigation pane and document tabs.
-import { useApp, APP_TITLE, errorDialog } from '../app/store'
+import { useApp, APP_TITLE, errorDialog, type AppApi } from '../app/store'
 import {
   findOpenDoc,
+  formDoc,
   hasUnsavedDesign,
+  newFormDoc,
   newQueryDoc,
+  newReportDoc,
   newTableDoc,
   queryDoc,
   relationshipsDoc,
+  reportDoc,
   tableDoc,
+  VIEWS_OF,
+  type AppState,
   type Doc,
   type DocView,
   type ObjectKind,
+  type ObjectRef,
 } from '../app/state'
+import { formsOf, reportsOf } from '../model/types'
+import type { OpResult, Workspace } from '../workspace/types'
+import { deleteForm, renameForm } from '../workspace/forms'
+import { deleteReport, renameReport } from '../workspace/reports'
 import { checkObjectName, deleteQuery, deleteTable, renameQuery, renameTable } from '../workspace/workspace'
+import { useModalHost, type ModalRender } from './ModalHost'
 import { useQueryRunner } from './query/queryRunner'
 import { useViewHost } from './viewHost'
+
+const OPS: Record<ObjectKind, { rename: (ws: Workspace, from: string, to: string) => OpResult; remove: (ws: Workspace, name: string) => OpResult }> = {
+  table: { rename: renameTable, remove: deleteTable },
+  query: { rename: renameQuery, remove: deleteQuery },
+  form: { rename: renameForm, remove: deleteForm },
+  report: { rename: renameReport, remove: deleteReport },
+}
+
+// ---- create handlers (Create → Form, Form Wizard, Report, Report Wizard) ------------------------
+
+/** The Create commands a later task fills in (Plan 4: quick form/report Tasks 4 and 8, wizards too). */
+export type CreateKind = 'form:quick' | 'form:wizard' | 'report:quick' | 'report:wizard'
+
+/** What a create handler gets. Everything that changes the active document goes through the shell. */
+export interface CreateContext {
+  app: AppApi
+  /**
+   * The table or query to build on: the one selected in the navigation pane, else the active
+   * document's saved table or query; null when there is none (or it no longer exists).
+   */
+  selected: ObjectRef | null
+  /** Opens a new document in its own tab, after the active document has committed (stays if it can't). */
+  openNew: (make: (state: AppState) => Doc) => Promise<void>
+  /** Opens a saved object in a view, exactly as the navigation pane does (commit, canSwitchView). */
+  openObject: (kind: ObjectKind, name: string, view: DocView) => Promise<void>
+  /** Shows a modal component (e.g. a wizard dialog) until it calls `close`. */
+  showModal: (render: ModalRender) => void
+}
+
+export type CreateHandler = (ctx: CreateContext) => void | Promise<void>
+
+/** Until a later task registers its own, Form / Report and their wizards open a blank new design. */
+const defaultCreate: Record<CreateKind, CreateHandler> = {
+  'form:quick': (ctx) => ctx.openNew((s) => newFormDoc(s)),
+  'form:wizard': (ctx) => ctx.openNew((s) => newFormDoc(s)),
+  'report:quick': (ctx) => ctx.openNew((s) => newReportDoc(s)),
+  'report:wizard': (ctx) => ctx.openNew((s) => newReportDoc(s)),
+}
+const createHandlers = new Map<CreateKind, CreateHandler>()
+
+/**
+ * Registers (or replaces) the handler of a Create command and returns a function that restores
+ * the previous one, e.g. `registerCreateHandler('form:wizard', (ctx) => ctx.showModal((close) => <FormWizard onClose={close} />))`.
+ */
+export function registerCreateHandler(kind: CreateKind, fn: CreateHandler): () => void {
+  const previous = createHandlers.get(kind)
+  createHandlers.set(kind, fn)
+  return () => {
+    if (previous) createHandlers.set(kind, previous)
+    else createHandlers.delete(kind)
+  }
+}
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+function objectExists(state: AppState, kind: ObjectKind, name: string): boolean {
+  const m = state.ws.model
+  const list = kind === 'table' ? m.tables : kind === 'query' ? m.queries : kind === 'form' ? formsOf(m) : reportsOf(m)
+  return list.some((o) => sameName(o.name, name))
+}
+
+/** The table or query a quick form/report or a wizard starts from (see `CreateContext.selected`). */
+export function selectedSource(state: AppState): ObjectRef | null {
+  const sel = state.navSelection
+  if (sel && (sel.kind === 'table' || sel.kind === 'query') && objectExists(state, sel.kind, sel.name)) return sel
+  const active = state.docs.find((d) => d.id === state.activeId)
+  if (active && (active.kind === 'table' || active.kind === 'query') && !active.isNew && objectExists(state, active.kind, active.name)) {
+    return { kind: active.kind, name: active.name }
+  }
+  return null
+}
 
 const YES_NO = [
   { label: 'Yes', value: 'yes' },
@@ -48,8 +131,10 @@ function after<T>(r: boolean | Promise<boolean>, then: (ok: boolean) => T): T | 
 }
 
 export function useCommands() {
-  const { state, getState, dispatch, run, confirm } = useApp()
+  const app = useApp()
+  const { getState, dispatch, run, confirm } = app
   const host = useViewHost()
+  const modal = useModalHost()
   const runner = useQueryRunner()
 
   /**
@@ -78,21 +163,22 @@ export function useCommands() {
   }
 
   /** Opens a new document in its own tab (after the active one has committed). */
-  const openNew = (make: () => Doc): Promise<void> =>
+  const openNew = (make: (state: AppState) => Doc): Promise<void> =>
     Promise.resolve(
       after(leaveActive(), (ok) => {
-        if (ok) dispatch({ type: 'openDoc', doc: make() })
+        if (ok) dispatch({ type: 'openDoc', doc: make(getState()) })
       }),
     )
 
   /**
-   * Opens a table or query. An open document is brought to the front; if it shows another view,
-   * that view is asked first (`canSwitchView`: e.g. an unsaved table design must be saved first)
-   * and may refuse. Opening a query in Datasheet view runs it first, as Access does: an error or
-   * Cancel on its prompts opens nothing (an open document keeps its view).
+   * Opens a table, query, form or report. An open document is brought to the front; if it shows
+   * another view, that view is asked first (`canSwitchView`: e.g. an unsaved table design must be
+   * saved first) and may refuse. Opening a query in Datasheet view runs it first, as Access does: an
+   * error or Cancel on its prompts opens nothing (an open document keeps its view). A view the kind
+   * does not have means its Open view (Datasheet, Form View, Print Preview).
    */
   const openObject = async (kind: ObjectKind, name: string, view: DocView) => {
-    const want: DocView = kind === 'table' && view !== 'design' ? 'datasheet' : view
+    const want: DocView = VIEWS_OF[kind].includes(view) ? view : VIEWS_OF[kind][0]
     const found = findOpenDoc(getState(), kind, name)
     if (found) {
       if (!(await activate(found.id))) return
@@ -119,6 +205,14 @@ export function useCommands() {
       dispatch({ type: 'openDoc', doc: tableDoc(name, want === 'design' ? 'design' : 'datasheet') })
       return
     }
+    if (kind === 'form') {
+      dispatch({ type: 'openDoc', doc: formDoc(name, want === 'design' ? 'design' : 'form') })
+      return
+    }
+    if (kind === 'report') {
+      dispatch({ type: 'openDoc', doc: reportDoc(name, want === 'design' ? 'design' : 'preview') })
+      return
+    }
     const doc = queryDoc(name, want)
     if (want !== 'datasheet') {
       dispatch({ type: 'openDoc', doc })
@@ -132,8 +226,24 @@ export function useCommands() {
     dispatch({ type: 'openDoc', doc })
   }
 
-  const newTable = () => openNew(() => newTableDoc(getState()))
-  const newQuery = () => openNew(() => newQueryDoc(getState()))
+  const newTable = () => openNew(newTableDoc)
+  const newQuery = () => openNew(newQueryDoc)
+  const openForm = (name: string, view: 'form' | 'design') => openObject('form', name, view)
+  const openReport = (name: string, view: 'preview' | 'design') => openObject('report', name, view)
+
+  const createContext = (): CreateContext => ({ app, selected: selectedSource(getState()), openNew, openObject, showModal: modal.showModal })
+  /** Create → Form Design ('blank'), Form ('quick') or Form Wizard ('wizard'). */
+  const newForm = async (how: 'blank' | 'quick' | 'wizard') => {
+    if (how === 'blank') return openNew(newFormDoc)
+    const kind: CreateKind = how === 'quick' ? 'form:quick' : 'form:wizard'
+    await (createHandlers.get(kind) ?? defaultCreate[kind])(createContext())
+  }
+  /** Create → Report Design ('blank'), Report ('quick') or Report Wizard ('wizard'). */
+  const newReport = async (how: 'blank' | 'quick' | 'wizard') => {
+    if (how === 'blank') return openNew(newReportDoc)
+    const kind: CreateKind = how === 'quick' ? 'report:quick' : 'report:wizard'
+    await (createHandlers.get(kind) ?? defaultCreate[kind])(createContext())
+  }
   const openRelationships = async () => {
     const open = getState().docs.find((d) => d.kind === 'relationships')
     if (open) await activate(open.id)
@@ -176,40 +286,50 @@ export function useCommands() {
     dispatch({ type: 'closeDoc', id })
   }
 
-  /** True while `name` has an open tab, or an open query's unsaved design uses it as a source. */
+  /**
+   * True while `name` has an open tab; for a table or query, also while an open query's unsaved
+   * design uses it as a source, or an open form or report (saved or a draft) uses it as its record source.
+   */
   const inUse = (kind: ObjectKind, name: string): boolean => {
     const s = getState()
     if (findOpenDoc(s, kind, name)) return true
-    const lower = name.toLowerCase()
-    return s.docs.some((d) => d.kind === 'query' && d.draft?.sources.some((src) => src.toLowerCase() === lower))
+    if (kind !== 'table' && kind !== 'query') return false
+    return s.docs.some((d) => {
+      if (d.kind === 'query') return d.draft?.sources.some((src) => sameName(src, name)) ?? false
+      if (d.kind !== 'form' && d.kind !== 'report') return false
+      const saved = d.isNew ? undefined : (d.kind === 'form' ? formsOf(s.ws.model) : reportsOf(s.ws.model)).find((x) => sameName(x.name, d.name))
+      const def = d.draft ?? saved
+      return def !== undefined && sameName(def.source, name)
+    })
   }
 
-  /** Renames a saved table or query. Resolves true when renamed. */
+  /** Renames a saved table, query, form or report. Resolves true when renamed. */
   const renameObject = async (kind: ObjectKind, oldName: string, newName: string): Promise<boolean> => {
     if (newName === oldName) return true
     if (inUse(kind, oldName)) {
       await confirm(errorDialog(renameWhileOpen(kind, oldName)))
       return false
     }
-    const problem = checkObjectName(state.ws, newName, oldName)
+    const problem = checkObjectName(getState().ws, newName, oldName)
     if (problem) {
       await confirm(errorDialog(problem))
       return false
     }
-    const r = await run((ws) => (kind === 'table' ? renameTable(ws, oldName, newName) : renameQuery(ws, oldName, newName)))
+    const r = await run((ws) => OPS[kind].rename(ws, oldName, newName))
     if (!r.ok) return false
     dispatch({ type: 'renameDoc', kind, oldName, newName })
     return true
   }
 
-  /** Asks, then deletes a saved table or query and closes the tabs of everything deleted. */
+  /** Asks, then deletes a saved table, query, form or report and closes the tabs of everything deleted. */
   const deleteObject = async (kind: ObjectKind, name: string) => {
     if (inUse(kind, name)) {
       await confirm(errorDialog(deleteWhileOpen(kind, name)))
       return
     }
+    const state = getState()
     // A delete that would be refused says so straight away, without asking first.
-    const trial = kind === 'table' ? deleteTable(state.ws, name) : deleteQuery(state.ws, name)
+    const trial = OPS[kind].remove(state.ws, name)
     if (!trial.ok) {
       await confirm(errorDialog(trial.message))
       return
@@ -224,12 +344,25 @@ export function useCommands() {
     })
     if (answer !== 'yes') return
     const before = state.ws.model.queries.map((q) => q.name)
-    const r = await run((ws) => (kind === 'table' ? deleteTable(ws, name) : deleteQuery(ws, name)))
+    const r = await run((ws) => OPS[kind].remove(ws, name))
     if (!r.ok) return
     dispatch({ type: 'dropDocs', kind, name })
     const remaining = new Set(r.value.model.queries.map((q) => q.name))
     for (const q of before) if (!remaining.has(q)) dispatch({ type: 'dropDocs', kind: 'query', name: q })
   }
 
-  return { activate, openObject, newTable, newQuery, openRelationships, closeDocument, renameObject, deleteObject }
+  return {
+    activate,
+    openObject,
+    openForm,
+    openReport,
+    newTable,
+    newQuery,
+    newForm,
+    newReport,
+    openRelationships,
+    closeDocument,
+    renameObject,
+    deleteObject,
+  }
 }

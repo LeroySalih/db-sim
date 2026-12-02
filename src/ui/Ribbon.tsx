@@ -2,14 +2,20 @@
 // Contextual groups (Tasks 9, 11, 13) come from the active document via `contextual`.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useApp } from '../app/store'
-import type { DocView, MenuItem } from '../app/state'
+import { VIEWS_OF, type DocView, type MenuItem } from '../app/state'
 import { useCommands } from './commands'
-import { DesignIcon, QueryIcon, RelationshipsIcon, ViewIcon } from './icons'
+import { DesignIcon, FormIcon, QueryIcon, RelationshipsIcon, ReportIcon, ViewIcon, WizardIcon } from './icons'
 import { useViewHost, type RibbonGroup } from './viewHost'
 
 const BASE_TABS = ['File', 'Home', 'Create', 'Database Tools'] as const
 
-const VIEW_LABELS: Record<DocView, string> = { datasheet: 'Datasheet View', design: 'Design View', sql: 'SQL View' }
+const VIEW_LABELS: Record<DocView, string> = {
+  datasheet: 'Datasheet View',
+  design: 'Design View',
+  sql: 'SQL View',
+  form: 'Form View',
+  preview: 'Print Preview',
+}
 
 interface Props {
   /** Contextual groups of the active document; `invoke` runs one of their commands. */
@@ -37,12 +43,7 @@ export function Ribbon({ contextual, invoke }: Props) {
   const current = tabs.includes(selected) ? selected : 'Home'
 
   const active = state.docs.find((d) => d.id === state.activeId) ?? null
-  const views: DocView[] =
-    !active || active.kind === 'relationships'
-      ? []
-      : active.kind === 'table'
-        ? ['datasheet', 'design']
-        : ['datasheet', 'design', 'sql']
+  const views: readonly DocView[] = !active || active.kind === 'relationships' ? [] : VIEWS_OF[active.kind]
 
   const openViewMenu = () => {
     if (!active || active.kind === 'relationships') return
@@ -105,6 +106,16 @@ export function Ribbon({ contextual, invoke }: Props) {
             </Group>
             <Group label="Queries">
               <Command label="Query Design" icon={<QueryIcon width={24} height={24} />} onClick={cmd.newQuery} />
+            </Group>
+            <Group label="Forms">
+              <Command label="Form" icon={<FormIcon width={24} height={24} />} onClick={() => void cmd.newForm('quick')} />
+              <Command label="Form Design" icon={<DesignIcon width={24} height={24} />} onClick={() => void cmd.newForm('blank')} />
+              <Command label="Form Wizard" icon={<WizardIcon width={24} height={24} />} onClick={() => void cmd.newForm('wizard')} />
+            </Group>
+            <Group label="Reports">
+              <Command label="Report" icon={<ReportIcon width={24} height={24} />} onClick={() => void cmd.newReport('quick')} />
+              <Command label="Report Design" icon={<DesignIcon width={24} height={24} />} onClick={() => void cmd.newReport('blank')} />
+              <Command label="Report Wizard" icon={<WizardIcon width={24} height={24} />} onClick={() => void cmd.newReport('wizard')} />
             </Group>
           </>
         )

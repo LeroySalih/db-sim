@@ -177,7 +177,8 @@
   white-space: nowrap;
 }
 
-.nav-item:hover {
+.nav-item:hover,
+.nav-item.selected {
   background: var(--bg-hover);
 }
 
@@ -276,6 +277,18 @@
 
 .doc-placeholder {
   height: 100%;
+}
+
+/* Forms and reports views not built yet (Plan 4 replaces them through registerView). */
+.doc-placeholder-object {
+  padding: 16px;
+  color: var(--text-muted);
+}
+
+.doc-placeholder-object h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
 }
 
 /* A view (or the app) that failed to render: the message in place of it. */

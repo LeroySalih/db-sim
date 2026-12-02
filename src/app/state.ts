@@ -1,9 +1,12 @@
 // Application state: the workspace, open documents, active tab, dialog and context menu.
 // Pure reducer plus a React-free operation queue (store.tsx wires both into React).
-import type { QueryDef, Table } from '../model/types'
+import { formsOf, reportsOf, type FormDef, type QueryDef, type ReportDef, type Table } from '../model/types'
+import { emptyForm, isEmptyForm } from '../workspace/forms'
+import { emptyReport, isEmptyReport } from '../workspace/reports'
 import type { OpResult, Workspace } from '../workspace/types'
 
-export type DocView = 'design' | 'datasheet' | 'sql'
+/** Every view a document can show. Tables: datasheet, design; queries: + sql; forms: form, design; reports: preview, design. */
+export type DocView = 'design' | 'datasheet' | 'sql' | 'form' | 'preview'
 
 export type Doc =
   | {
@@ -26,9 +29,41 @@ export type Doc =
       /** A new query not saved yet (its name is only a placeholder). Cleared by its first save. */
       isNew?: true
     }
+  | {
+      id: string
+      kind: 'form'
+      name: string
+      view: 'design' | 'form'
+      draft?: FormDef
+      /** A new form not saved yet (its name is only a placeholder). Cleared by its first save. */
+      isNew?: true
+    }
+  | {
+      id: string
+      kind: 'report'
+      name: string
+      view: 'design' | 'preview'
+      draft?: ReportDef
+      /** A new report not saved yet (its name is only a placeholder). Cleared by its first save. */
+      isNew?: true
+    }
   | { id: string; kind: 'relationships' }
 
-export type ObjectKind = 'table' | 'query'
+export type ObjectKind = 'table' | 'query' | 'form' | 'report'
+
+/** A saved object, named by kind and name (e.g. the one selected in the navigation pane). */
+export interface ObjectRef {
+  kind: ObjectKind
+  name: string
+}
+
+/** The views each kind of object can show; the first is the one Open (double-click, Enter) shows. */
+export const VIEWS_OF: Record<ObjectKind, readonly DocView[]> = {
+  table: ['datasheet', 'design'],
+  query: ['datasheet', 'design', 'sql'],
+  form: ['form', 'design'],
+  report: ['preview', 'design'],
+}
 
 export interface DialogSpec {
   title: string
@@ -58,6 +93,8 @@ export interface AppState {
   activeId: string | null
   dialog: DialogSpec | null
   menu: MenuSpec | null
+  /** The object last selected in the navigation pane (Create → Form / Report build on it), if any. */
+  navSelection: ObjectRef | null
 }
 
 export type Action =
@@ -71,13 +108,14 @@ export type Action =
    * (used when a new object is saved for the first time: clear the draft and give the saved name;
    * the document keeps its id).
    */
-  | { type: 'setDraft'; id: string; draft: Table | QueryDef | undefined; name?: string; renames?: Record<string, string> }
+  | { type: 'setDraft'; id: string; draft: Table | QueryDef | FormDef | ReportDef | undefined; name?: string; renames?: Record<string, string> }
   | { type: 'showDialog'; dialog: DialogSpec }
   | { type: 'closeDialog' }
   | { type: 'renameDoc'; kind: ObjectKind; oldName: string; newName: string }
   | { type: 'dropDocs'; kind: ObjectKind; name: string }
   | { type: 'showMenu'; menu: MenuSpec }
   | { type: 'closeMenu' }
+  | { type: 'selectObject'; object: ObjectRef | null }
 
 // ---- document helpers ---------------------------------------------------------------------
 
@@ -88,6 +126,8 @@ const nextId = (prefix: string) => `${prefix}-${++seq}`
 
 export const tableDoc = (name: string, view: 'design' | 'datasheet'): Doc => ({ id: nextId('table'), kind: 'table', name, view })
 export const queryDoc = (name: string, view: DocView): Doc => ({ id: nextId('query'), kind: 'query', name, view })
+export const formDoc = (name: string, view: 'design' | 'form'): Doc => ({ id: nextId('form'), kind: 'form', name, view })
+export const reportDoc = (name: string, view: 'design' | 'preview'): Doc => ({ id: nextId('report'), kind: 'report', name, view })
 export const relationshipsDoc = (): Doc => ({ id: 'relationships', kind: 'relationships' })
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -106,11 +146,14 @@ function findDoc(docs: Doc[], kind: Doc['kind'], name?: string): Doc | undefined
 
 export const docLabel = (doc: Doc) => (doc.kind === 'relationships' ? 'Relationships' : doc.name)
 
-/** First free `Table1`, `Table2`… (or `Query1`…) among saved objects and open documents. */
-function nextNewName(state: AppState, base: 'Table' | 'Query'): string {
+/**
+ * First free `Table1`, `Table2`… (or `Query1`, `Form1`, `Report1`…) among the saved objects of every
+ * kind (they share one name space) and the open documents, including unsaved new ones.
+ */
+function nextNewName(state: AppState, base: 'Table' | 'Query' | 'Form' | 'Report'): string {
   const used = new Set<string>()
-  for (const t of state.ws.model.tables) used.add(t.name.toLowerCase())
-  for (const q of state.ws.model.queries) used.add(q.name.toLowerCase())
+  const m = state.ws.model
+  for (const o of [...m.tables, ...m.queries, ...formsOf(m), ...reportsOf(m)]) used.add(o.name.toLowerCase())
   for (const d of state.docs) if (d.kind !== 'relationships') used.add(d.name.toLowerCase())
   let n = 1
   while (used.has(`${base}${n}`.toLowerCase())) n++
@@ -134,6 +177,18 @@ export function newQueryDoc(state: AppState): Doc {
   }
 }
 
+/** A new, unsaved blank form (Create → Form Design), optionally on a record source. */
+export function newFormDoc(state: AppState, source = ''): Doc {
+  const name = nextNewName(state, 'Form')
+  return { id: nextId('form'), kind: 'form', name, view: 'design', draft: emptyForm(source, name), isNew: true }
+}
+
+/** A new, unsaved blank report (Create → Report Design), optionally on a record source. */
+export function newReportDoc(state: AppState, source = ''): Doc {
+  const name = nextNewName(state, 'Report')
+  return { id: nextId('report'), kind: 'report', name, view: 'design', draft: emptyReport(source, name), isNew: true }
+}
+
 /**
  * Whether closing `doc` should ask to save its design: it has a draft, unless it is a new document
  * whose draft is still the empty one it opened with (Access closes that without asking).
@@ -142,12 +197,14 @@ export function hasUnsavedDesign(doc: Doc): boolean {
   if (doc.kind === 'relationships' || doc.draft === undefined) return false
   if (!doc.isNew) return true
   if (doc.kind === 'table') return doc.draft.fields.length > 0 || doc.draft.primaryKey.length > 0
+  if (doc.kind === 'form') return !isEmptyForm(doc.draft)
+  if (doc.kind === 'report') return !isEmptyReport(doc.draft)
   const q = doc.draft
   return q.sources.length > 0 || q.joins.length > 0 || q.columns.length > 0 || q.totals
 }
 
 export function initialState(ws: Workspace): AppState {
-  return { ws, docs: [], activeId: null, dialog: null, menu: null }
+  return { ws, docs: [], activeId: null, dialog: null, menu: null, navSelection: null }
 }
 
 // ---- reducer --------------------------------------------------------------------------------
@@ -196,7 +253,8 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         docs: state.docs.map((d) => {
           if (d.id !== action.id || d.kind === 'relationships') return d
-          if (d.kind === 'table' && action.view === 'sql') return d
+          // Each kind keeps to its own views (a table has no SQL view, a form no datasheet here…).
+          if (!VIEWS_OF[d.kind].includes(action.view)) return d
           return { ...d, view: action.view } as Doc
         }),
       }
@@ -221,13 +279,24 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'closeDialog':
       return { ...state, dialog: null }
     case 'renameDoc': {
+      const sel = state.navSelection
+      const navSelection =
+        sel && sel.kind === action.kind && sameName(sel.name, action.oldName) ? { kind: sel.kind, name: action.newName } : sel
       const target = findDoc(state.docs, action.kind, action.oldName)
-      if (!target) return state
-      return { ...state, docs: state.docs.map((d) => (d === target ? ({ ...d, name: action.newName } as Doc) : d)) }
+      if (!target) return navSelection === sel ? state : { ...state, navSelection }
+      return { ...state, navSelection, docs: state.docs.map((d) => (d === target ? ({ ...d, name: action.newName } as Doc) : d)) }
     }
     case 'dropDocs': {
-      const target = findDoc(state.docs, action.kind, action.name)
-      return target ? closeIds(state, new Set([target.id])) : state
+      const sel = state.navSelection
+      const next = sel && sel.kind === action.kind && sameName(sel.name, action.name) ? { ...state, navSelection: null } : state
+      const target = findDoc(next.docs, action.kind, action.name)
+      return target ? closeIds(next, new Set([target.id])) : next
+    }
+    case 'selectObject': {
+      const a = state.navSelection
+      const b = action.object
+      if (a === b || (a && b && a.kind === b.kind && a.name === b.name)) return state
+      return { ...state, navSelection: b }
     }
     case 'showMenu':
       return { ...state, menu: action.menu }

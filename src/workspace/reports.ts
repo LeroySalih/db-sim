@@ -76,3 +76,48 @@ function reportProblem(ws: Workspace, def: ReportDef): string | null {
   }
   return null
 }
+
+/** Band heights of a blank report (pixels): Access's Report Design shows Page Header, Detail, Page Footer. */
+const BLANK_REPORT = { pageHeader: 40, detail: 120, pageFooter: 40 }
+
+/**
+ * A blank report design (Create → Report Design): no record source unless given, no grouping or
+ * sorting, portrait, the Report Header and Footer hidden (height 0). The name is a placeholder until
+ * the designer saves it.
+ */
+export function emptyReport(source = '', name = ''): ReportDef {
+  return {
+    name,
+    source,
+    groups: [],
+    sort: [],
+    page: { orientation: 'portrait' },
+    reportHeader: { height: 0, controls: [] },
+    pageHeader: { height: BLANK_REPORT.pageHeader, controls: [] },
+    groupHeaders: [],
+    detail: { height: BLANK_REPORT.detail, controls: [] },
+    groupFooters: [],
+    pageFooter: { height: BLANK_REPORT.pageFooter, controls: [] },
+    reportFooter: { height: 0, controls: [] },
+  }
+}
+
+/** True when `def` is still a blank report as `emptyReport()` made it (its name aside). */
+export function isEmptyReport(def: ReportDef): boolean {
+  const blank = emptyReport()
+  const height = (b: Band | null | undefined) => b?.height
+  return (
+    def.source === '' &&
+    def.groups.length === 0 &&
+    def.sort.length === 0 &&
+    def.groupHeaders.length === 0 &&
+    def.groupFooters.length === 0 &&
+    def.page.orientation === blank.page.orientation &&
+    allControls(def).length === 0 &&
+    height(def.reportHeader) === blank.reportHeader.height &&
+    height(def.pageHeader) === blank.pageHeader.height &&
+    height(def.detail) === blank.detail.height &&
+    height(def.pageFooter) === blank.pageFooter.height &&
+    height(def.reportFooter) === blank.reportFooter.height
+  )
+}

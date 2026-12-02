@@ -4,6 +4,7 @@ import { APP_TITLE, useApp, type AppApi } from '../app/store'
 import type { Doc } from '../app/state'
 import { MenuHost } from './ContextMenu'
 import { DialogHost } from './Dialog'
+import { ModalOutlet, ModalProvider } from './ModalHost'
 import { Datasheet } from './datasheet/Datasheet'
 import { TableDesign } from './design/TableDesign'
 import { DocumentTabs } from './DocumentTabs'
@@ -21,7 +22,17 @@ import './shell.css'
 // ---- view registry --------------------------------------------------------------------------
 
 /** Every document view the shell can show. */
-export type ViewKey = 'table:datasheet' | 'table:design' | 'query:design' | 'query:datasheet' | 'query:sql' | 'relationships'
+export type ViewKey =
+  | 'table:datasheet'
+  | 'table:design'
+  | 'query:design'
+  | 'query:datasheet'
+  | 'query:sql'
+  | 'form:form'
+  | 'form:design'
+  | 'report:preview'
+  | 'report:design'
+  | 'relationships'
 
 export const viewKey = (doc: Doc): ViewKey =>
   doc.kind === 'relationships' ? 'relationships' : (`${doc.kind}:${doc.view}` as ViewKey)
@@ -41,6 +52,8 @@ export interface ViewProps {
  *   'relationships': RelationshipsView, // Task 11
  *   'query:design': QueryDesignView,    // Task 13
  *   'query:datasheet' / 'query:sql'     // Task 14
+ *   'form:form' / 'form:design'         // Plan 4 Tasks 5, 6 (placeholders until then)
+ *   'report:preview' / 'report:design'  // Plan 4 Tasks 9, 10 (placeholders until then)
  * Views publish contextual ribbon groups and a save handler with `useRibbonGroups` /
  * `useDocHandlers` from ./viewHost.
  */
@@ -51,6 +64,10 @@ const views: Partial<Record<ViewKey, ComponentType<ViewProps>>> = {
   'query:design': QueryDesign,
   'query:datasheet': QueryResults,
   'query:sql': SqlView,
+  'form:form': ObjectPlaceholderView,
+  'form:design': ObjectPlaceholderView,
+  'report:preview': ObjectPlaceholderView,
+  'report:design': ObjectPlaceholderView,
 }
 
 /**
@@ -64,6 +81,33 @@ export function registerView(key: ViewKey, view: ComponentType<ViewProps>): () =
     if (previous) views[key] = previous
     else delete views[key]
   }
+}
+
+const OBJECT_VIEW_LABELS: Partial<Record<string, string>> = {
+  'form:form': 'Form View',
+  'form:design': 'Design View',
+  'report:preview': 'Print Preview',
+  'report:design': 'Design View',
+}
+
+/**
+ * Placeholder for the form and report views until Plan 4 registers the real ones: a region named
+ * after the object and its view. It publishes nothing, so it never takes focus or keys.
+ */
+function ObjectPlaceholderView({ doc }: ViewProps) {
+  if (doc.kind === 'relationships') return null
+  const label = `${doc.name}: ${OBJECT_VIEW_LABELS[viewKey(doc)] ?? doc.view}`
+  return (
+    <section
+      aria-label={label}
+      data-testid="doc-body"
+      data-doc-kind={doc.kind}
+      data-doc-view={doc.view}
+      className="doc-placeholder doc-placeholder-object"
+    >
+      <h2>{label}</h2>
+    </section>
+  )
 }
 
 /** Placeholder for views not built yet. */
@@ -100,7 +144,9 @@ export function Shell(props: ShellProps) {
   return (
     <ViewHostProvider activeId={state.activeId}>
       <QueryRunProvider>
-        <ShellLayout {...props} />
+        <ModalProvider>
+          <ShellLayout {...props} />
+        </ModalProvider>
       </QueryRunProvider>
     </ViewHostProvider>
   )
@@ -166,6 +212,7 @@ function ShellLayout({ sidebar }: ShellProps) {
         </aside>
       </div>
       <MenuHost />
+      <ModalOutlet />
       <DialogHost />
     </div>
   )
