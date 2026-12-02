@@ -140,7 +140,7 @@ export function Ribbon({ contextual, invoke }: Props) {
 
   const currentIndex = tabs.indexOf(current)
   return (
-    <div className="ribbon">
+    <section className="ribbon" aria-label="Ribbon">
       <div className="ribbon-tabs" role="tablist" aria-label="Ribbon">
         {tabs.map((t, i) => (
           <button
@@ -162,7 +162,7 @@ export function Ribbon({ contextual, invoke }: Props) {
       <div className="ribbon-panel" role="tabpanel" id="ribbon-panel" aria-labelledby={`ribbon-tab-${currentIndex}`}>
         {panel()}
       </div>
-    </div>
+    </section>
   )
 }
 

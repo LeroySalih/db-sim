@@ -120,6 +120,22 @@ describe('table design', () => {
     expect(typeSelect(1)).toHaveValue('Number')
   })
 
+  it('Tab from a new Field Name goes to that row\'s Data Type (found in the browser e2e run)', async () => {
+    const user = setup()
+    await newTable(user)
+    await user.click(nameInput(0))
+    await user.keyboard('PupilID')
+    await user.tab()
+    await waitFor(() => expect(typeSelect(0)).toHaveFocus())
+    expect(fieldNames()).toEqual(['PupilID'])
+    // Tab from the Data Type goes on to the next row's Field Name.
+    await user.tab()
+    expect(nameInput(1)).toHaveFocus()
+    // Tab from a blank Field Name goes on to the next row, as there is no Data Type box.
+    await user.tab()
+    expect(nameInput(2)).toHaveFocus()
+  })
+
   it('duplicate field name is refused', async () => {
     const user = setup()
     await newTable(user)

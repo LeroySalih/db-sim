@@ -10,7 +10,7 @@
 // Field properties sit below the grid (PropertySheet is the default; tests may pass
 // `renderPropertySheet`). The sheet gets the current row's field and an `onChange(field)` that
 // replaces that field in the design (its name stays the row's name).
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { APP_TITLE, errorDialog, useApp } from '../../app/store'
 import type { DataType, Field, Table } from '../../model/types'
 import { applyDesign, planDesign, type DesignEdit } from '../../workspace/design'
@@ -285,6 +285,25 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
     gridRef.current?.querySelector<HTMLInputElement>(`[data-row="${index}"] input[data-name]`)?.focus()
   }
 
+  /**
+   * Tab from a Field Name: focus that row's Data Type once it is rendered (a new row only gets the
+   * box when its name is committed), or the next row's Field Name when the row is blank.
+   */
+  const typeFocus = useRef<number | null>(null)
+  const [, rerender] = useReducer((x: number) => x + 1, 0)
+  const focusTypeSoon = (index: number) => {
+    typeFocus.current = index
+    rerender()
+  }
+  useLayoutEffect(() => {
+    const i = typeFocus.current
+    if (i === null) return
+    typeFocus.current = null
+    const select = gridRef.current?.querySelector<HTMLElement>(`[data-row="${i}"] select`)
+    if (select) select.focus()
+    else focusName(i + 1)
+  })
+
   // ---- commands ----
 
   async function togglePrimaryKey() {
@@ -487,6 +506,13 @@ export function TableDesign({ doc, renderPropertySheet }: TableDesignProps) {
     } else if (inName && e.key === 'Enter') {
       e.preventDefault()
       void commitName()
+    } else if (inName && e.key === 'Tab' && !e.shiftKey && plainMods) {
+      // Tab goes on to the row's Data Type. A new row only gets its Data Type box once the name is
+      // committed, so commit first and then move focus (the browser would skip to the next row).
+      e.preventDefault()
+      void commitName().then((ok) => {
+        if (ok) focusTypeSoon(i)
+      })
     } else if (inName && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && plainMods) {
       const next = i + (e.key === 'ArrowDown' ? 1 : -1)
       if (next < 0 || next >= rowCount) return

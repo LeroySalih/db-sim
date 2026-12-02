@@ -71,6 +71,15 @@ describe('datasheet', () => {
     expect(screen.getByText('Record: 1 of 10')).toBeInTheDocument()
   })
 
+  it('a column is never narrower than its heading and sort button (found in the browser e2e run)', async () => {
+    await open('tblLoans')
+    const widths = Array.from(grid().querySelectorAll('col')).map((c) => parseFloat((c as HTMLElement).style.width))
+    // Yes/No columns are 70 wide, but "Returned" and its sort button need more.
+    const returned = widths[1 + colIndex('Returned')]
+    expect(returned).toBeGreaterThanOrEqual(Math.ceil('Returned'.length * 7.5) + 12 + 18)
+    expect(widths[1 + colIndex('LoanID')]).toBe(100) // a heading that fits keeps the type's width
+  })
+
   it('dates show dd/mm/yyyy and currency shows £', async () => {
     await open('tblBooks')
     expect(cell(0, 'Published')).toHaveTextContent('12/03/2015')

@@ -250,4 +250,19 @@ describe('shell', () => {
     expect(screen.queryByRole('menu')).toBeNull()
     expect(navItem('tblBooks')).toHaveFocus()
   })
+
+  it('Ctrl+S saves the active document when focus is on the ribbon (found in the browser e2e run)', async () => {
+    const user = setup()
+    await user.click(screen.getByRole('tab', { name: 'Create' }))
+    await user.click(screen.getByRole('button', { name: 'Table Design' }))
+    await user.click(screen.getAllByRole('textbox', { name: 'Field Name' })[0])
+    await user.keyboard('Title{Enter}')
+    // Focus on a ribbon button, outside the design view.
+    const insert = screen.getByRole('button', { name: 'Insert Rows' })
+    insert.focus()
+    const notPrevented = insert.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }))
+    expect(notPrevented).toBe(false) // the browser's own Save Page box must not open
+    const box = await screen.findByRole('dialog', { name: 'Save As' })
+    expect(within(box).getByRole('textbox', { name: 'Table Name' })).toHaveValue('Table1')
+  })
 })

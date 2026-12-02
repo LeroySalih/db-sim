@@ -44,6 +44,10 @@
   font-weight: normal;
 }
 
+.ds-header:has(.ds-header-menu) {
+  padding-right: 18px; /* room for the sort button, which must never wrap under the name */
+}
+
 .ds-header-name {
   vertical-align: middle;
 }
@@ -55,7 +59,10 @@
 }
 
 .ds-header-menu {
-  float: right;
+  position: absolute; /* the sticky header cell is its containing block */
+  top: 0;
+  right: 0;
+  bottom: 0;
   border: none;
   background: transparent;
   color: var(--text-muted);

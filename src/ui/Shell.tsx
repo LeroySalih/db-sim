@@ -1,5 +1,5 @@
 // The application window: title bar, ribbon, navigation pane, tabbed documents, task sidebar.
-import type { ComponentType, ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ComponentType, type ReactNode } from 'react'
 import { APP_TITLE, useApp, type AppApi } from '../app/store'
 import type { Doc } from '../app/state'
 import { MenuHost } from './ContextMenu'
@@ -118,6 +118,27 @@ function ShellLayout({ sidebar }: ShellProps) {
       if (!fromStatic.disabled) fromStatic.onClick()
     } else if (active) host.invoke(active.id, groupId, commandId)
   }
+
+  // Ctrl+S saves the active document wherever focus is (e.g. on a ribbon button or the navigation
+  // pane), as File → Save does, and never opens the browser's own Save Page box. A view that
+  // handled the keys itself has already called preventDefault.
+  const saveActive = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    saveActive.current = () => {
+      if (active && active.kind !== 'relationships' && !app.state.dialog) void host.handlersFor(active.id).onSave?.()
+    }
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return
+      if (e.defaultPrevented) return
+      e.preventDefault()
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return
+      saveActive.current?.()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
     <div className="shell">

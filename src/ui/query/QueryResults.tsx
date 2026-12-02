@@ -15,11 +15,11 @@ import type { ViewProps } from '../Shell'
 import { useDocHandlers, useIsActiveDoc } from '../viewHost'
 import { useQueryRunner, type RunOutcome } from './queryRunner'
 import { useQueryDraftSave } from './useQueryDraftSave'
+import { columnWidth } from '../datasheet/columnWidth'
 import '../datasheet/datasheet.css'
 import './results.css'
 
 const PAGE = 10
-const WIDTHS: Partial<Record<DataType, number>> = { LongText: 220, Number: 90, Currency: 100, DateTime: 130, YesNo: 70, AutoNumber: 100 }
 const RIGHT: DataType[] = ['Number', 'Currency', 'AutoNumber', 'DateTime']
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -161,7 +161,7 @@ export function QueryResults({ doc }: ViewProps) {
             <colgroup>
               <col style={{ width: 24 }} />
               {columns.map((c, i) => (
-                <col key={`${c}-${i}`} style={{ width: (fields[i] && WIDTHS[fields[i]!.type]) || 150 }} />
+                <col key={`${c}-${i}`} style={{ width: columnWidth(fields[i]?.type, c) }} />
               ))}
             </colgroup>
             <thead>

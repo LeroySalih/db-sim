@@ -13,6 +13,7 @@ import { deleteRecord, insertRecord, updateRecord, validateField } from '../../w
 import type { OpResult, Workspace } from '../../workspace/types'
 import type { ViewProps } from '../Shell'
 import { useDocHandlers, useIsActiveDoc } from '../viewHost'
+import { columnWidth } from './columnWidth'
 import './datasheet.css'
 
 export const DELETE_RECORDS_MESSAGE =
@@ -41,15 +42,8 @@ interface Ui {
 
 type Row = Record<string, CellValue>
 
-const WIDTHS: Record<Field['type'], number> = {
-  ShortText: 150,
-  LongText: 220,
-  Number: 90,
-  Currency: 100,
-  DateTime: 130,
-  YesNo: 70,
-  AutoNumber: 100,
-}
+/** Room in a column heading for the sort button. */
+const HEADER_BUTTON = 18
 
 // ---- pure helpers ---------------------------------------------------------------------------
 
@@ -185,6 +179,7 @@ export function Datasheet({ doc }: ViewProps) {
     }
     if (s.editor.text === textOf(s, s.rec, f, rowsNow())) {
       set({ editor: null })
+      focusSoon()
       return true
     }
     const r = await validateField(wsRef.current, nameRef.current, f.name, s.editor.text)
@@ -198,6 +193,8 @@ export function Datasheet({ doc }: ViewProps) {
     const rec = cur.rec as number | 'new'
     const values = { ...(dirtyFor(ui.current, rec)?.values ?? {}), [f.name]: { text: s.editor.text, value: r.value } }
     set({ editor: null, dirty: { rec, values } })
+    // The editor goes away now: keep focus in the grid (not on the page) while the record saves.
+    focusSoon()
     return true
   }
 
@@ -388,7 +385,10 @@ export function Datasheet({ doc }: ViewProps) {
     const busy = pending.current > 0
     const s = ui.current
     const k: Key = { key: e.key, shift: e.shiftKey, alt: e.altKey, char: printable(e) }
-    if (!busy && s.editor) {
+    // A key can reach the editor of the cell just left before React has removed it (fast typing
+    // straight after Tab). It belongs to the current cell, so it is queued like any other key.
+    const inCurrentEditor = (e.target as HTMLElement).dataset.editorPos === editorPos(s.rec, s.col)
+    if (!busy && s.editor && inCurrentEditor) {
       const isSelect = (e.target as HTMLElement).tagName === 'SELECT'
       const command = ['Tab', 'Enter', 'Escape'].includes(e.key) || (!isSelect && ['ArrowUp', 'ArrowDown'].includes(e.key))
       if (!command) return // ordinary typing in the editor
@@ -553,7 +553,7 @@ export function Datasheet({ doc }: ViewProps) {
           <colgroup>
             <col style={{ width: 24 }} />
             {fields.map((f) => (
-              <col key={f.name} style={{ width: WIDTHS[f.type] }} />
+              <col key={f.name} style={{ width: columnWidth(f.type, f.name, HEADER_BUTTON) }} />
             ))}
           </colgroup>
           <thead>
@@ -625,7 +625,16 @@ export function Datasheet({ doc }: ViewProps) {
                         onDoubleClick={() => onCellDoubleClick(r, c)}
                       >
                         {inEdit && s.editor ? (
-                          <CellEditor field={f} text={s.editor.text} onChange={(text) => set({ editor: { text } })} />
+                          <CellEditor
+                            field={f}
+                            text={s.editor.text}
+                            pos={editorPos(r, c)}
+                            onChange={(text) => {
+                              // Only the current cell's editor may change the text being typed.
+                              const now = ui.current
+                              if (now.editor && editorPos(now.rec, now.col) === editorPos(r, c)) set({ editor: { text } })
+                            }}
+                          />
                         ) : f.type === 'YesNo' && r !== 'blank' ? (
                           <span
                             role="checkbox"
@@ -652,12 +661,15 @@ export function Datasheet({ doc }: ViewProps) {
 
 const HANDLED = new Set(['Tab', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'F2', 'Delete', 'Escape', 'ContextMenu', 'F10'])
 
-function CellEditor({ field, text, onChange }: { field: Field; text: string; onChange: (text: string) => void }) {
+/** Identifies which cell an editor belongs to (record and column). */
+const editorPos = (rec: Rec, col: number) => `${rec}:${col}`
+
+function CellEditor({ field, text, pos, onChange }: { field: Field; text: string; pos: string; onChange: (text: string) => void }) {
   if (field.lookupValues?.length) {
     const options = ['', ...field.lookupValues]
     if (!options.includes(text)) options.push(text)
     return (
-      <select data-editor="" aria-label={field.name} className="ds-editor" value={text} onChange={(e) => onChange(e.target.value)}>
+      <select data-editor="" data-editor-pos={pos} aria-label={field.name} className="ds-editor" value={text} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (
           <option key={o} value={o}>
             {o}
@@ -668,7 +680,7 @@ function CellEditor({ field, text, onChange }: { field: Field; text: string; onC
   }
   return (
     <input
-      data-editor=""
+      data-editor="" data-editor-pos={pos}
       aria-label={field.name}
       className="ds-editor"
       value={text}

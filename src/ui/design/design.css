@@ -88,8 +88,9 @@
 }
 
 .td-properties {
+  /* Tall enough for every General property of a field at 1280×720 (e2e layout check). */
   flex: none;
-  height: 220px;
+  max-height: 50%;
   overflow: auto;
   border-top: 2px solid var(--border-strong);
   background: var(--bg-panel);
