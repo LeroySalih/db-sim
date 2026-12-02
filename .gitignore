@@ -26,3 +26,7 @@ dist-ssr
 # Project
 .superpowers/
 .npm-cache/
+
+# Playwright
+test-results/
+playwright-report/
