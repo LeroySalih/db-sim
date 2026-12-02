@@ -40,6 +40,8 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Datasheet sort menu, accessible name (ui/datasheet/Datasheet): Sort <field>
 - Datasheet record selector right-click menu item (ui/datasheet/Datasheet; Access's own label): Delete Record
 - Datasheet record selector right-click menu, accessible name (ui/datasheet/Datasheet): Record
+- Datasheet column sort menu items (ui/datasheet/Datasheet; wording from the plan): Sort A to Z / Sort Z to A
+- Datasheet keyboard shortcuts, exposed only as aria-keyshortcuts (no visible text; ui/datasheet/Datasheet): Alt+ArrowDown opens the current column's sort menu; Shift+Space selects the current record; Shift+F10 or the Menu key opens the record menu (Delete Record) once a record is selected
 
 ## Check in real Access
 
@@ -52,3 +54,4 @@ for accuracy and tone before release. Each entry gives the place it appears and 
 - Datasheet record navigator on the new-record row (ui/datasheet/Datasheet): shows "Record: 11 of 10" on the blank new row of a 10-record table, and "Record: 11 of 11" once typing has started; check Access's numbers.
 - Datasheet sort labels (ui/datasheet/Datasheet): every column offers "Sort A to Z" / "Sort Z to A"; Access says "Sort Smallest to Largest" for numbers and "Sort Oldest to Newest" for dates. Check whether to match.
 - Datasheet new-record row (ui/datasheet/Datasheet): the AutoNumber cell shows "(AutoNumber)" (per the plan) and default values are not shown; Access shows "(New)" and the field defaults. Check.
+- Datasheet keyboard (ui/datasheet/Datasheet): Shift+Space selects the record (Access's key). Alt+Down opening the column sort menu is the simulator's choice; check whether Access has a keyboard route to the column filter/sort menu.

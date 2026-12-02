@@ -273,6 +273,71 @@ describe('datasheet', () => {
     expect(await within(cell(0, 'Genre')).findByText('Travel')).toBeInTheDocument()
   })
 
+  it('Shift+Space selects the record, then Delete asks for confirmation (keyboard only)', async () => {
+    const user = await open('tblMembers')
+    await user.click(cell(0, 'FirstName'))
+    await user.keyboard('{ArrowDown>7/}')
+    expect(cell(7, 'FirstName')).toHaveFocus()
+    await user.keyboard('{Shift>}[Space]{/Shift}')
+    expect(dataRows()[7]).toHaveAttribute('aria-selected', 'true')
+    expect(selector(7)).toHaveFocus()
+    await user.keyboard('{Delete}')
+    expect(await dialog()).toHaveTextContent(
+      "You are about to delete 1 record(s). If you click Yes, you won't be able to undo this Delete operation. Are you sure you want to delete these records?",
+    )
+    await user.keyboard('{Escape}') // No
+    expect(stored('tblMembers')).toHaveLength(10)
+    // the record menu key opens Delete Record
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    expect(screen.getByRole('menuitem', { name: 'Delete Record' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    await user.click(within(await dialog()).getByRole('button', { name: 'Yes' }))
+    await screen.findByText('Record: 8 of 9')
+    expect(stored('tblMembers').map((m) => m.FirstName)).not.toContain('Grace')
+  })
+
+  it('Alt+Down opens the sort menu and Sort Z to A works from the keyboard', async () => {
+    const user = await open('tblMembers')
+    await user.click(cell(0, 'Surname'))
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
+    const menu = screen.getByRole('menu', { name: 'Sort Surname' })
+    expect(within(menu).getByRole('menuitem', { name: 'Sort A to Z' })).toHaveFocus()
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(cell(0, 'Surname')).toHaveTextContent('Wilson')
+    // focus is back on the active cell (Jones, now further down)
+    expect(cell(7, 'Surname')).toHaveTextContent('Jones')
+    expect(cell(7, 'Surname')).toHaveFocus()
+    // Escape closes the menu without sorting and gives focus back too
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(cell(7, 'Surname')).toHaveFocus()
+    expect(cell(0, 'Surname')).toHaveTextContent('Wilson')
+  })
+
+  it('edit and delete while sorted act on the right stored record', async () => {
+    const user = await open('tblMembers')
+    await user.click(screen.getByRole('button', { name: 'Sort options for FirstName' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Sort Z to A' }))
+    // Priya (stored index 3) is shown first
+    expect(cell(0, 'FirstName')).toHaveTextContent('Priya')
+    await user.click(cell(0, 'Year'))
+    await user.keyboard('12{ArrowDown}')
+    await screen.findByText('Record: 2 of 10')
+    expect(stored('tblMembers')[3]).toMatchObject({ FirstName: 'Priya', Year: 12 })
+    expect(stored('tblMembers')[0]).toMatchObject({ FirstName: 'Ava', Year: 7 })
+    // Grace (stored index 7) is fourth in this order
+    expect(cell(3, 'FirstName')).toHaveTextContent('Grace')
+    await user.click(selector(3))
+    await user.keyboard('{Delete}')
+    await user.click(within(await dialog()).getByRole('button', { name: 'Yes' }))
+    await screen.findByText('Record: 4 of 9')
+    const names = stored('tblMembers').map((m) => m.FirstName)
+    expect(names).toEqual(['Ava', 'Ben', 'Chloe', 'Priya', 'Dan', 'Ella', 'Finn', 'Harry', 'Isla'])
+    expect(cell(3, 'FirstName')).toHaveTextContent('Finn')
+  })
+
   it('a pending new record is saved when the tab is closed', async () => {
     const user = await open('tblMembers')
     await user.click(cell(10, 'FirstName'))

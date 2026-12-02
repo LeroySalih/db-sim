@@ -103,6 +103,7 @@ const printable = (e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey:
 interface Key {
   key: string
   shift: boolean
+  alt: boolean
   char: boolean
 }
 
@@ -324,6 +325,22 @@ export function Datasheet({ doc }: ViewProps) {
       else if (k.key === 'Backspace') set({ editor: { text: s.editor.text.slice(0, -1) } })
       return
     }
+    // Shift+Space selects the whole record (as in Access); Delete or the menu key then act on it.
+    if (k.key === ' ' && k.shift) {
+      if (s.rec === 'blank' || (s.rec === 'new' && !isPending(s))) return
+      set({ selected: true })
+      focusSoon()
+      return
+    }
+    // Alt+Down opens the current column's sort menu, as the button in its header does.
+    if (k.key === 'ArrowDown' && k.alt) {
+      if (f) openSortMenu(f.name)
+      return
+    }
+    if (k.key === 'ContextMenu' || (k.key === 'F10' && k.shift)) {
+      if (s.selected) openRecordMenu(selectorRect())
+      return
+    }
     switch (k.key) {
       case 'Tab':
         return k.shift ? prev() : next()
@@ -370,7 +387,7 @@ export function Datasheet({ doc }: ViewProps) {
     if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return
     const busy = pending.current > 0
     const s = ui.current
-    const k: Key = { key: e.key, shift: e.shiftKey, char: printable(e) }
+    const k: Key = { key: e.key, shift: e.shiftKey, alt: e.altKey, char: printable(e) }
     if (!busy && s.editor) {
       const isSelect = (e.target as HTMLElement).tagName === 'SELECT'
       const command = ['Tab', 'Enter', 'Escape'].includes(e.key) || (!isSelect && ['ArrowUp', 'ArrowDown'].includes(e.key))
@@ -426,29 +443,42 @@ export function Datasheet({ doc }: ViewProps) {
     e.preventDefault()
     const { clientX: x, clientY: y } = e
     void selectRecord(rec).then((ok) => {
-      if (!ok) return
-      dispatch({
-        type: 'showMenu',
-        menu: {
-          x,
-          y,
-          label: 'Record',
-          items: [{ label: 'Delete Record', disabled: ui.current.rec === 'new' && !isPending(ui.current), onSelect: () => enqueue(deleteCurrent) }],
-        },
-      })
+      if (ok) openRecordMenu({ x, y })
     })
   }
 
-  const openSortMenu = (e: MouseEvent<HTMLButtonElement>, field: string) => {
-    const r = e.currentTarget.getBoundingClientRect()
+  const selectorRect = () => {
+    const r = gridRef.current?.querySelector('[data-active-row] [role="rowheader"]')?.getBoundingClientRect()
+    return { x: r?.right ?? 0, y: r?.top ?? 0 }
+  }
+
+  function openRecordMenu({ x, y }: { x: number; y: number }) {
+    dispatch({
+      type: 'showMenu',
+      menu: {
+        x,
+        y,
+        label: 'Record',
+        items: [{ label: 'Delete Record', disabled: ui.current.rec === 'new' && !isPending(ui.current), onSelect: () => enqueue(deleteCurrent) }],
+      },
+    })
+  }
+
+  // The menu takes focus; closing it gives focus back to where it was opened from (the header
+  // button, or the active cell when opened with Alt+Down).
+  function openSortMenu(field: string) {
+    const button = Array.from(gridRef.current?.querySelectorAll<HTMLElement>('[role="columnheader"]') ?? [])
+      .find((h) => h.dataset.field === field)
+      ?.querySelector('.ds-header-menu')
+    const r = button?.getBoundingClientRect()
     const sortBy = (dir: 'asc' | 'desc') => () => {
       set({ sort: { field, dir } })
     }
     dispatch({
       type: 'showMenu',
       menu: {
-        x: r.left,
-        y: r.bottom,
+        x: r?.left ?? 0,
+        y: r?.bottom ?? 0,
         label: `Sort ${field}`,
         items: [
           { label: 'Sort A to Z', onSelect: sortBy('asc') },
@@ -516,6 +546,7 @@ export function Datasheet({ doc }: ViewProps) {
           role="grid"
           aria-label={table.name}
           aria-rowcount={list.length + 1}
+          aria-keyshortcuts="Alt+ArrowDown Shift+Space"
           className="ds-grid"
           onKeyDown={onKeyDown}
         >
@@ -545,7 +576,8 @@ export function Datasheet({ doc }: ViewProps) {
                       className="ds-header-menu"
                       tabIndex={-1}
                       aria-label={`Sort options for ${f.name}`}
-                      onClick={(e) => openSortMenu(e, f.name)}
+                      aria-keyshortcuts="Alt+ArrowDown"
+                      onClick={() => openSortMenu(f.name)}
                     >
                       ▾
                     </button>
@@ -618,7 +650,7 @@ export function Datasheet({ doc }: ViewProps) {
   )
 }
 
-const HANDLED = new Set(['Tab', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'F2', 'Delete', 'Escape'])
+const HANDLED = new Set(['Tab', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'F2', 'Delete', 'Escape', 'ContextMenu', 'F10'])
 
 function CellEditor({ field, text, onChange }: { field: Field; text: string; onChange: (text: string) => void }) {
   if (field.lookupValues?.length) {
