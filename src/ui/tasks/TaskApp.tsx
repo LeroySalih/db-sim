@@ -10,6 +10,7 @@ export function TaskApp() {
     <App
       key={t.mountKey}
       initialWorkspace={t.session.tasks[t.current.id].workspace}
+      restore={t.restore}
       sidebar={<TaskSidebar mountKey={t.mountKey} />}
       workspaceSaved={t.storageAvailable && !t.saveFailed}
     />

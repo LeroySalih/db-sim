@@ -4,7 +4,8 @@ A walkthrough dims the screen, rings the one control to use and says what to pre
 
 ## The pupil's side
 
-- Task sidebar → **Show me** (only on tasks that have steps). Nothing is changed for the pupil; no hint is counted.
+- Task sidebar → **Show me** (only on tasks that have steps). It runs on a **practice copy**: pending edits are committed and the open tabs (with their unsaved drafts), the active tab and the navigation selection are snapshotted; the sidebar adds a first screen saying so. While it runs, workspace changes are not taken into the saved session (so autosave, a closed tab, a crash or a sign-out all leave only the pre-walkthrough work on disk, with no stale marker to clean up), Check shows a result but records no attempt, and hints, reset, import and progress changes are blocked. However it ends (last step, Close, Esc, switching task) the app is remounted from the snapshot; switching task simply drops the copy. This design was chosen over a separate in-memory app because the live app, with all its views, is what the steps point at.
+- Pupil work done *during* the walkthrough beyond the steps is undone too (the note says so). View-local state such as scroll position or the highlighted row is not part of the snapshot.
 - The mouse is never blocked: the dimming and the ring ignore clicks. A step moves on by itself when the pupil does the action; **Skip step** / **Next** and **Back** always work; **Close** or **Esc** ends it (Esc is ignored when a box in the simulator uses it first, so Esc in the Save As box closes only that box).
 - Reduced motion (`prefers-reduced-motion: reduce`): the red ring is still, with no expanding pulse.
 - Screen readers: the card is a region named "Walkthrough"; its instruction block is `aria-live="polite"`, so each new step is read out. Focus moves into the card when it opens and returns to **Show me** when it closes. Tab is not trapped: the card's buttons are in the page's normal tab order.

@@ -11,7 +11,7 @@ export const TOUR_CLOSE_SHORT = 'Close'
 export const TOUR_CLOSE_HINT = 'Esc closes this walkthrough.'
 export const TOUR_MISSING =
   'This step points at something that is not on the screen at the moment. It may be on another tab or document, or a box may be open. Go there, or use Skip step, Back or Close.'
-export const TOUR_FINISHED = 'That is the walkthrough. Now try the rest yourself, then press Check.'
+export const TOUR_FINISHED = 'That is the walkthrough. When you press Done, the practice changes are undone and your work is back as it was. Then try it yourself and press Check.'
 export const TOUR_FINISHED_ANNOUNCEMENT = 'Walkthrough finished.'
 export const TOUR_SHOW_ME = 'Show me'
 export const TOUR_SHOW_ME_TITLE = 'Walk me through this task on the screen'

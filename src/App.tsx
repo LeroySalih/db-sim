@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import type { AppRestore } from './app/state'
 import { AppProvider } from './app/store'
 import { starterLibrary } from './starter/library'
 import { AppErrorBoundary } from './ui/ErrorBoundary'
@@ -9,6 +10,8 @@ import type { Workspace } from './workspace/types'
 export interface AppProps {
   /** Workspace to start with; defaults to the library starter database. */
   initialWorkspace?: Workspace
+  /** Open documents to start with (see AppRestore). */
+  restore?: AppRestore
   /** Content of the task sidebar (Plan 3). */
   sidebar?: ReactNode
   /**
@@ -18,11 +21,11 @@ export interface AppProps {
   workspaceSaved?: boolean
 }
 
-function App({ initialWorkspace, sidebar, workspaceSaved }: AppProps) {
+function App({ initialWorkspace, restore, sidebar, workspaceSaved }: AppProps) {
   const [ws] = useState(() => initialWorkspace ?? newWorkspace(starterLibrary.model, starterLibrary.data))
   return (
     <AppErrorBoundary>
-      <AppProvider initialWorkspace={ws} workspaceSaved={workspaceSaved}>
+      <AppProvider initialWorkspace={ws} restore={restore} workspaceSaved={workspaceSaved}>
         <Shell sidebar={sidebar} />
       </AppProvider>
     </AppErrorBoundary>

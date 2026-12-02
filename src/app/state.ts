@@ -203,8 +203,15 @@ export function hasUnsavedDesign(doc: Doc): boolean {
   return q.sources.length > 0 || q.joins.length > 0 || q.columns.length > 0 || q.totals
 }
 
-export function initialState(ws: Workspace): AppState {
-  return { ws, docs: [], activeId: null, dialog: null, menu: null, navSelection: null }
+/** What a walkthrough's practice copy puts back: the open documents (with their unsaved drafts), the active tab and the navigation selection. */
+export interface AppRestore {
+  docs: Doc[]
+  activeId: string | null
+  navSelection: ObjectRef | null
+}
+
+export function initialState(ws: Workspace, restore?: AppRestore): AppState {
+  return { ws, docs: restore?.docs ?? [], activeId: restore?.activeId ?? null, dialog: null, menu: null, navSelection: restore?.navSelection ?? null }
 }
 
 // ---- reducer --------------------------------------------------------------------------------

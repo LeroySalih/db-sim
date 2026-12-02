@@ -15,10 +15,19 @@ const checkButton: TourTarget = { role: 'button', name: 'Check', within: { role:
 const selected = (target: TourTarget): TourCondition => ({ target, is: 'selected' })
 const visible = (target: TourTarget): TourCondition => ({ target, is: 'visible' })
 
+/** The first screen of every walkthrough (added by the sidebar): says it is a practice copy. */
+export const PRACTICE_INTRO: TourStep = {
+  id: 'practice-copy',
+  text:
+    'This walkthrough works on a **practice copy** of your work. When it ends, everything done in it is undone and your work is back as it was. '
+    + 'Nothing here is saved, counted as a Check or used up as a hint.',
+  advance: { on: 'next' },
+}
+
 const CHECK_STEP: TourStep = {
   id: 'check',
   target: checkButton,
-  text: 'Press **Check** to see whether the task is done.',
+  text: 'Press **Check** to see whether the practice copy is right. This Check is not recorded.',
   missing: 'Open the task sidebar on the right (the « button), then press **Check**.',
 }
 
@@ -101,7 +110,7 @@ const t02: TourStep[] = [
     missing: 'Click the **Table Design** tab at the top of the ribbon first.',
   },
   ...saveExisting('tblLoans'),
-  { ...CHECK_STEP, text: 'A key symbol is saved next to **LoanID**. Press **Check** to see whether the task is done.' },
+  { ...CHECK_STEP, text: 'A key symbol is saved next to **LoanID**. Press **Check** to see whether the practice copy is right. This Check is not recorded.' },
 ]
 
 /** Task 7: create tblAuthors in Design view. */

@@ -11,12 +11,12 @@ import { progressOf } from '../../tasks/session'
 import type { LessonInfo } from '../../tasks/types'
 import { useViewHost } from '../viewHost'
 import { CheckResults } from './CheckResults'
-import { tourFor } from '../../tasks/tours'
+import { PRACTICE_INTRO, tourFor } from '../../tasks/tours'
 import { Tour } from '../../tour'
 import { TOUR_SHOW_ME, TOUR_SHOW_ME_TITLE } from '../../tour/messages'
 import { LessonPanel, lessonRenderProblems } from './LessonPanel'
 import { TaskList } from './TaskList'
-import { ANOTHER_TAB, SAVE_FAILED, SAVE_FIRST, STORAGE_UNAVAILABLE, useTasks, type TasksApi } from './TaskProvider'
+import { ANOTHER_TAB, PRACTICE_UNDO_FAILED, PRACTICE_UNDO_RETRY, SAVE_FAILED, SAVE_FIRST, STORAGE_UNAVAILABLE, useTasks, type TasksApi } from './TaskProvider'
 import './sidebar.css'
 
 const COLLAPSE_KEY = 'database-practice.sidebarCollapsed'
@@ -38,7 +38,7 @@ function writeCollapsed(v: boolean) {
 
 // A task switch, Reset task, Reset everything or Import remounts the sidebar with the new app, and
 // the focused button goes with the old one: the new sidebar puts focus here when it mounts.
-type FocusTarget = 'list' | 'check' | 'more'
+type FocusTarget = 'list' | 'check' | 'more' | 'showme'
 let focusAfterRemount: FocusTarget | null = null
 
 /** Runs an action that may remount the app; focus goes to `target` in the new sidebar if it does. */
@@ -200,6 +200,7 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const checkRef = useRef<HTMLButtonElement>(null)
+  const showMeRef = useRef<HTMLButtonElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
   const firstToggle = useRef(true)
 
@@ -220,20 +221,35 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
 
   useEffect(() => {
     const target = focusAfterRemount
-    focusAfterRemount = null
+    // Cleared a moment later, not now: a development build runs this effect twice, and the second run
+    // (after the toggle effect above has taken focus) must still find its target.
+    queueMicrotask(() => {
+      focusAfterRemount = null
+    })
     if (target === null) return
     const el =
       target === 'list'
         ? rootRef.current?.querySelector<HTMLElement>('.ts-list [aria-current="true"]')
         : target === 'check'
           ? checkRef.current
-          : moreRef.current
+          : target === 'showme'
+            ? showMeRef.current
+            : moreRef.current
     // Collapsed, none of those exist: the rail button takes focus.
     ;(el ?? toggleRef.current)?.focus()
   }, [])
 
   const { session, current, taskSet } = t
   const tourSteps = tourFor(current)
+  // Show me works on a practice copy: it starts after pending edits are committed and ends (in any way) by
+  // putting the pupil's work back as it was, which remounts the app and with it this sidebar.
+  const startTour = async () => {
+    if (await t.startPractice()) setTouring(true)
+  }
+  const endTour = () => {
+    setTouring(false)
+    withFocusAfterRemount('showme', t.endPractice)
+  }
   const state = session.tasks[current.id]
   const progress = progressOf(session, taskSet)
   const index = taskSet.tasks.findIndex((x) => x.id === current.id) + 1
@@ -263,7 +279,7 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
     return (
       <div className="ts ts-collapsed" ref={rootRef}>
         <WorkspaceBridge mountKey={mountKey} />
-        {touring && tourSteps && <Tour steps={tourSteps} onClose={() => setTouring(false)} />}
+        {touring && tourSteps && <Tour steps={[PRACTICE_INTRO, ...tourSteps]} onClose={endTour} />}
         {/* The messages are still announced; the rail shows a "!" so the pupil knows to open it. */}
         <div className="ts-sr-only">
           <Banners t={t} />
@@ -295,7 +311,7 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
   return (
     <div className="ts" ref={rootRef}>
       <WorkspaceBridge mountKey={mountKey} />
-      {touring && tourSteps && <Tour steps={tourSteps} onClose={() => setTouring(false)} />}
+      {touring && tourSteps && <Tour steps={[PRACTICE_INTRO, ...tourSteps]} onClose={endTour} />}
       <div className="ts-head">
         <div>
           <div className="ts-count">{`Task ${index} of ${taskSet.tasks.length}`}</div>
@@ -320,6 +336,14 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
       </div>
 
       <Banners t={t} />
+      {t.practiceUndoFailed && (
+        <p className="ts-banner ts-banner-error" role="alert">
+          {PRACTICE_UNDO_FAILED}{' '}
+          <button type="button" className="ts-btn" onClick={() => withFocusAfterRemount('showme', t.endPractice)}>
+            {PRACTICE_UNDO_RETRY}
+          </button>
+        </p>
+      )}
       <DevProblems taskSet={taskSet} />
 
       <TaskList
@@ -361,11 +385,11 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
         <button ref={checkRef} type="button" className="ts-btn ts-btn-primary" onClick={() => void t.check()}>
           Check
         </button>
-        <button type="button" className="ts-btn" onClick={t.hint} disabled={hintsShown >= current.hints.length}>
+        <button type="button" className="ts-btn" onClick={t.hint} disabled={hintsShown >= current.hints.length || t.practising}>
           Hint
         </button>
         {tourSteps && (
-          <button type="button" className="ts-btn" title={TOUR_SHOW_ME_TITLE} onClick={() => setTouring(true)}>
+          <button ref={showMeRef} type="button" className="ts-btn" title={TOUR_SHOW_ME_TITLE} disabled={t.practising} onClick={() => void startTour()}>
             {TOUR_SHOW_ME}
           </button>
         )}

@@ -25,11 +25,14 @@ async function openTask(page: Page, n: number) {
 async function startTour(page: Page) {
   await sidebar(page).getByRole('button', { name: 'Show me', exact: true }).click()
   await expect(card(page)).toBeVisible()
+  // The first screen says it is a practice copy; it is step 0 here (the helpers below count from the next one).
+  await expect(card(page)).toContainText('practice copy')
+  await card(page).getByRole('button', { name: 'Next' }).click()
 }
 
 /** The card says this (step number and a bit of the instruction). */
 async function expectStep(page: Page, n: number, total: number, text: string | RegExp) {
-  await expect(card(page)).toContainText(`Step ${n} of ${total}`)
+  await expect(card(page)).toContainText(`Step ${n + 1} of ${total + 1}`)
   await expect(card(page)).toContainText(text)
 }
 
@@ -46,15 +49,18 @@ async function expectRingAround(page: Page, locator: ReturnType<Page['locator']>
   }).toPass()
 }
 
+/** Check on the practice copy passes (the steps are right); ending the walkthrough then undoes it all. */
 async function finishWithCheck(page: Page) {
   await sidebar(page).getByRole('button', { name: 'Check', exact: true }).click()
   await expect(card(page)).toContainText('That is the walkthrough')
+  await expect(sidebar(page).getByText('All checks passed')).toBeVisible()
   await card(page).getByRole('button', { name: 'Done' }).click()
   await expect(card(page)).toHaveCount(0)
-  await expect(sidebar(page).getByText('All checks passed')).toBeVisible()
+  await expect(sidebar(page).getByText('The practice changes have been undone. Your work is back as it was.')).toBeVisible()
+  await expect(sidebar(page).getByText('All checks passed')).toHaveCount(0)
 }
 
-test('Show me: primary key walkthrough, followed to the end, passes Check', async ({ page }) => {
+test('Show me: primary key walkthrough passes Check on the practice copy', async ({ page }) => {
   await openTask(page, 2)
   await startTour(page)
   await expectStep(page, 1, 7, 'Right-click')
@@ -81,10 +87,13 @@ test('Show me: primary key walkthrough, followed to the end, passes Check', asyn
   await finishWithCheck(page)
 })
 
-test('Show me: create-a-table walkthrough, followed to the end, passes Check', async ({ page }) => {
+test('Show me: create-a-table walkthrough passes Check on the practice copy, then everything it made is undone', async ({ page }) => {
   await openTask(page, 7)
+  // The pupil's own earlier work: tblBooks open in its datasheet.
+  await navPane(page).getByText('tblBooks', { exact: true }).dblclick()
+  await expect(page.getByRole('grid', { name: 'tblBooks' })).toBeVisible()
   await startTour(page)
-  const total = await card(page).getByText(/^Step 1 of \d+$/).innerText().then((t) => Number(t.split(' ').pop()))
+  const total = await card(page).getByText(/^Step 2 of \d+$/).innerText().then((t) => Number(t.split(' ').pop()) - 1)
 
   await expectStep(page, 1, total, 'Create')
   await ribbon(page).getByRole('tab', { name: 'Create', exact: true }).click()
@@ -129,13 +138,27 @@ test('Show me: create-a-table walkthrough, followed to the end, passes Check', a
   await expectStep(page, 11, total, 'OK')
   await page.getByRole('dialog', { name: 'Save As' }).getByRole('button', { name: 'OK' }).click()
   await expectStep(page, 12, total, 'Check')
+  // The table exists on the practice copy …
+  await expect(navPane(page).getByText('tblAuthors', { exact: true })).toBeVisible()
   await finishWithCheck(page)
+  // … and is gone afterwards; the pupil is back where they were (tblBooks open and active).
+  await expect(navPane(page).getByText('tblAuthors', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'tblBooks', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tablist', { name: 'Documents' }).getByRole('tab')).toHaveCount(1)
+  await expect(page.getByRole('grid', { name: 'tblBooks' })).toBeVisible()
+  // Nothing was saved: after a reload there is still no tblAuthors, and no attempt was recorded.
+  await page.reload()
+  await expect(sidebar(page).getByText(`Task 7 of ${TOTAL_TASKS}`)).toBeVisible()
+  await expect(navPane(page).getByText('tblAuthors', { exact: true })).toHaveCount(0)
+  await expect(sidebar(page).getByText(`0 of ${TOTAL_TASKS} done`)).toBeVisible()
+  await sidebar(page).getByRole('button', { name: 'Check', exact: true }).click()
+  await expect(sidebar(page).getByText('0 of 6 checks passed')).toBeVisible()
 })
 
-test('Show me: query walkthrough, followed to the end, passes Check', async ({ page }) => {
+test('Show me: query walkthrough passes Check on the practice copy', async ({ page }) => {
   await openTask(page, 10)
   await startTour(page)
-  const total = await card(page).getByText(/^Step 1 of \d+$/).innerText().then((t) => Number(t.split(' ').pop()))
+  const total = await card(page).getByText(/^Step 2 of \d+$/).innerText().then((t) => Number(t.split(' ').pop()) - 1)
   await ribbon(page).getByRole('tab', { name: 'Create', exact: true }).click()
   await expectStep(page, 2, total, 'Query Design')
   await ribbon(page).getByRole('button', { name: 'Query Design', exact: true }).click()
@@ -201,14 +224,17 @@ test('Show me: a target in another document tab is not pointed at until that tab
 test('Show me: Back and Skip step work, Esc closes, focus returns to the button', async ({ page }) => {
   await openTask(page, 2)
   await startTour(page)
+  await card(page).getByRole('button', { name: 'Back' }).click()
+  await expect(card(page)).toContainText('practice copy')
   await expect(card(page).getByRole('button', { name: 'Back' })).toBeDisabled()
+  await card(page).getByRole('button', { name: 'Next' }).click()
+  await expectStep(page, 1, 7, 'Right-click')
   await card(page).getByRole('button', { name: 'Skip step' }).click()
   await expectStep(page, 2, 7, 'Design View')
   await card(page).getByRole('button', { name: 'Back' }).click()
   await expectStep(page, 1, 7, 'Right-click')
-  // The page stays usable underneath: the Hint button still works.
-  await sidebar(page).getByRole('button', { name: 'Hint', exact: true }).click()
-  await expect(sidebar(page).getByText('Hint 1 of')).toBeVisible()
+  // Hints are not used up by a walkthrough.
+  await expect(sidebar(page).getByRole('button', { name: 'Hint', exact: true })).toBeDisabled()
   await page.keyboard.press('Escape')
   await expect(card(page)).toHaveCount(0)
   await expect(sidebar(page).getByRole('button', { name: 'Show me', exact: true })).toBeFocused()

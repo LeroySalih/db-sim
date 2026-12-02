@@ -1,7 +1,7 @@
 // React wiring for the app state: context, operation queue and promise-based dialogs.
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react'
 import type { OpResult, Workspace } from '../workspace/types'
-import { createOpQueue, hasUnsavedDesign, initialState, reducer, type Action, type AppState, type DialogSpec, type Op } from './state'
+import { createOpQueue, hasUnsavedDesign, initialState, reducer, type Action, type AppRestore, type AppState, type DialogSpec, type Op } from './state'
 
 export const APP_TITLE = 'Database Practice'
 
@@ -41,15 +41,18 @@ export const errorDialog = (message: string): DialogSpec => ({
 
 export function AppProvider({
   initialWorkspace,
+  restore,
   workspaceSaved = false,
   children,
 }: {
   initialWorkspace: Workspace
+  /** Open documents to start with (the task layer puts back what a walkthrough's practice copy replaced). */
+  restore?: AppRestore
   /** Workspace edits are saved elsewhere (Plan 3 autosave): only unsaved designs need the leave warning. */
   workspaceSaved?: boolean
   children: ReactNode
 }) {
-  const [state, rawDispatch] = useReducer(reducer, initialWorkspace, initialState)
+  const [state, rawDispatch] = useReducer(reducer, initialWorkspace, (ws) => initialState(ws, restore))
   const wsRef = useRef(state.ws)
   // The reducer is pure, so applying each action here too keeps an always-current copy.
   const stateRef = useRef(state)

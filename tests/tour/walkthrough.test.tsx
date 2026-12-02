@@ -118,7 +118,7 @@ describe('Show me in the task sidebar', () => {
     await pick(2)
     await user.click(await sb.findByRole('button', { name: 'Show me' }))
     const card = await screen.findByRole('region', { name: 'Walkthrough' })
-    expect(card).toHaveTextContent('Step 1 of 7')
+    expect(card).toHaveTextContent('Step 1 of 8')
     expect(sb.queryByText(/^Hint \d of/)).toBeNull()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Walkthrough' })).toBeNull())

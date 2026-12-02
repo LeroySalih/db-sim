@@ -9,7 +9,7 @@
 // `commitActive`, `getState` and `confirm` so Check and task switching can use them.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { APP_TITLE } from '../../app/store'
-import { hasUnsavedDesign, type AppState, type DialogSpec } from '../../app/state'
+import { hasUnsavedDesign, type AppRestore, type AppState, type DialogSpec } from '../../app/state'
 import { IMPORT_OTHER_USER_QUESTION } from '../../auth/messages'
 import { buildExport, createMemoryStore, MAX_IMPORT_CHARS, openStore, parseImport, REASON_TOO_LARGE, userDbName, type AcquireWriterLock, type Store } from '../../storage'
 import { runTaskChecks, type TaskRun } from '../../tasks/run'
@@ -42,6 +42,9 @@ export const STORAGE_UNAVAILABLE =
   "Your progress can't be saved in this browser (private browsing?). Use Export progress to keep your work."
 export const SAVE_FAILED = "We couldn't save your latest changes."
 export const ANOTHER_TAB = "Database Practice is open in another tab. Changes in this tab won't be saved — use the other tab."
+export const PRACTICE_UNDONE = 'The practice changes have been undone. Your work is back as it was.'
+export const PRACTICE_UNDO_FAILED = "The practice changes couldn't be undone yet. Your own work is safe. Try again."
+export const PRACTICE_UNDO_RETRY = 'Try again'
 export const EXPORT_FILE_NAME = 'database-practice-progress.json'
 
 /** A change is saved this long after the last one, and never later than the max wait after the first. */
@@ -76,6 +79,19 @@ export interface TasksApi {
   saveFailed: boolean
   checkView: CheckView | null
   notice: Notice
+  /**
+   * A walkthrough ("Show me") is running on a practice copy. While it does, nothing the pupil does is saved,
+   * counted or recorded (no autosave, attempt, event, hint or progress change), and Check only shows its result.
+   */
+  practising: boolean
+  /** The practice copy could not be undone yet: the snapshot is kept and `endPractice` can be tried again. */
+  practiceUndoFailed: boolean
+  /** Open documents to start the app with after a practice copy was undone (for this mount only). */
+  restore: AppRestore | undefined
+  /** Commits pending edits, snapshots the open documents and starts the practice copy (false: refused). */
+  startPractice: () => Promise<boolean>
+  /** Undoes the practice copy: the app is remounted from the snapshot (false: failed, try again). */
+  endPractice: () => Promise<boolean>
   /** The resolved value of these says whether the app was remounted (task switched, reset, imported). */
   select: (id: string) => Promise<boolean>
   check: () => Promise<TaskRun | null>
@@ -249,6 +265,15 @@ function LoadedTasks({
   const [notice, setNotice] = useState<Notice>(null)
   const appRef = useRef<AppBridge | null>(null)
   const busy = useRef(false)
+  // A walkthrough's practice copy. The persisted session is never touched while it runs: workspace
+  // reports from the app are ignored (see onWorkspaceChange), so the session, and so everything
+  // saved, keeps the pre-walkthrough work. Hence a closed tab, a crash or a sign-out mid-walkthrough
+  // loses only the practice (no stale marker or restore-on-load is needed), and undoing it is a
+  // remount of the app from the snapshot taken at the start.
+  const practiceRef = useRef<{ snapshot: AppRestore } | null>(null)
+  const restoreRef = useRef<{ key: string; snapshot: AppRestore } | null>(null)
+  const [practiceUndoFailed, setPracticeUndoFailed] = useState(false)
+  const [practising, setPractising] = useState(false)
 
   const session = sessionRef.current
   const current = currentOf(taskSet, session)
@@ -379,6 +404,7 @@ function LoadedTasks({
     (key: string, ws: Workspace) => {
       // A late report from an app subtree that has been replaced (switch, reset, import) is ignored.
       if (key !== liveKeyRef.current) return
+      if (practiceRef.current) return // the practice copy is never kept
       // The report belongs to the task in its own key (the same as the live one, checked above).
       const taskId = key.slice(0, key.lastIndexOf(':'))
       const s = sessionRef.current
@@ -393,6 +419,7 @@ function LoadedTasks({
   /** Takes the app's current workspace into the session (after a commit, before leaving). */
   const syncFromApp = useCallback(() => {
     const app = appRef.current
+    if (practiceRef.current) return
     if (app && liveKeyRef.current !== null) onWorkspaceChange(liveKeyRef.current, app.getState().ws)
   }, [onWorkspaceChange])
 
@@ -427,15 +454,21 @@ function LoadedTasks({
         const s = sessionRef.current
         if (id === s.currentTaskId || !Object.hasOwn(s.tasks, id)) return false
         const app = appRef.current
-        if (app) {
+        const wasPractising = practiceRef.current !== null
+        // Leaving during a walkthrough drops the practice copy: no question, nothing to keep.
+        if (app && !wasPractising) {
           if (!(await commitApp(app))) return false
           if (app.getState().docs.some(hasUnsavedDesign)) {
             if ((await app.confirm(question(SWITCH_QUESTION, YES_NO))) !== 'yes') return false
           }
           syncFromApp()
         }
+        practiceRef.current = null
+        restoreRef.current = null
+        setPractising(false)
+        setPracticeUndoFailed(false)
         setCheckView(null)
-        setNotice(null)
+        setNotice(wasPractising ? { kind: 'info', text: PRACTICE_UNDONE } : null)
         setSession(selectTask(sessionRef.current, id))
         markDirty()
         void persistNow()
@@ -460,6 +493,11 @@ function LoadedTasks({
           syncFromApp()
           setCheckView({ kind: 'checking', taskId: task.id })
           const run = await runTaskChecks(task, st.ws, new Date(), taskSet.id, taskSet.version)
+          // On the practice copy Check only shows what it found: nothing is recorded or saved.
+          if (practiceRef.current) {
+            setCheckView({ kind: 'run', taskId: task.id, run })
+            return run
+          }
           // Signed in: the attempt carries who made it (their DINO id) and their classes, for a later phase.
           const stamped = identity ? { ...run, event: { ...run.event, userId: identity.sub, ...(identity.groupIds.length ? { groupIds: identity.groupIds } : {}) } } : run
           setSession(recordAttempt(sessionRef.current, task.id, stamped, nowIso()))
@@ -477,6 +515,7 @@ function LoadedTasks({
   )
 
   const hint = useCallback(() => {
+    if (practiceRef.current) return
     const s = sessionRef.current
     const task = taskSet.tasks.find((t) => t.id === s.currentTaskId)
     if (!task) return
@@ -489,6 +528,7 @@ function LoadedTasks({
 
   const setSelfCheck = useCallback(
     (criterionId: string, ticked: boolean) => {
+      if (practiceRef.current) return
       const s = sessionRef.current
       const next = setSelfCheckSession(s, s.currentTaskId, criterionId, ticked, taskSet)
       if (next === s) return
@@ -508,6 +548,7 @@ function LoadedTasks({
   const resetTask = useCallback(
     () =>
       exclusive(false, async () => {
+        if (practiceRef.current) return false
         const task = taskSet.tasks.find((t) => t.id === sessionRef.current.currentTaskId)
         if (!task) return false
         // Commit pending input first, as Check does: a failed commit shows its own message and the
@@ -553,6 +594,7 @@ function LoadedTasks({
   const resetAll = useCallback(
     () =>
       exclusive(false, async () => {
+        if (practiceRef.current) return false
         if (!(await ask(RESET_ALL_QUESTION))) return false
         setNotice(null)
         await replaceSession(resetAllSession(sessionRef.current, taskSet))
@@ -577,6 +619,7 @@ function LoadedTasks({
   const importProgress = useCallback(
     (file: File) =>
       exclusive(false, async () => {
+        if (practiceRef.current) return false
         // Too large to be a progress file: refused before reading it.
         if (file.size > MAX_IMPORT_CHARS) {
           setNotice({ kind: 'error', text: importFailed(REASON_TOO_LARGE) })
@@ -605,6 +648,63 @@ function LoadedTasks({
     [ask, exclusive, identity, replaceSession, syncFromApp, taskSet],
   )
 
+  const startPractice = useCallback(
+    () =>
+      exclusive(false, async () => {
+        const app = appRef.current
+        if (!app || practiceRef.current) return false
+        // Pending input first (the shell contract: a view flushes what is being typed into its draft or
+        // record), then everything up to now is saved, so what is on disk is the pre-walkthrough work.
+        if (!(await commitApp(app))) return false
+        syncFromApp()
+        await persistNow()
+        const st = app.getState()
+        practiceRef.current = { snapshot: { docs: st.docs, activeId: st.activeId, navSelection: st.navSelection } }
+        setCheckView(null)
+        setNotice(null)
+        setPracticeUndoFailed(false)
+        setPractising(true)
+        return true
+      }),
+    [commitApp, exclusive, persistNow, syncFromApp],
+  )
+
+  const endPractice = useCallback(
+    () =>
+      exclusive(false, async () => {
+        const p = practiceRef.current
+        if (!p) return true
+        try {
+          await appRef.current?.drain()
+        } catch {
+          /* the app is about to be replaced anyway */
+        }
+        const before = { counter: resetCounterRef.current, key: liveKeyRef.current, restore: restoreRef.current }
+        try {
+          // All or nothing: the new app is built from the snapshot (the session already holds the
+          // pre-walkthrough workspace), and only then is the practice copy forgotten.
+          bumpReset()
+          const key = keyFor(sessionRef.current)
+          restoreRef.current = { key, snapshot: p.snapshot }
+          setSession(sessionRef.current)
+          practiceRef.current = null
+          setPractising(false)
+          setCheckView(null)
+          setPracticeUndoFailed(false)
+          setNotice({ kind: 'info', text: PRACTICE_UNDONE })
+          return true
+        } catch (e) {
+          console.error(e)
+          resetCounterRef.current = before.counter
+          liveKeyRef.current = before.key
+          restoreRef.current = before.restore
+          setPracticeUndoFailed(true)
+          return false
+        }
+      }),
+    [bumpReset, exclusive, keyFor, setSession],
+  )
+
   const api = useMemo<TasksApi>(
     () => ({
       taskSet,
@@ -616,6 +716,11 @@ function LoadedTasks({
       saveFailed,
       checkView,
       notice,
+      practising,
+      practiceUndoFailed,
+      restore: restoreRef.current?.key === mountKey ? restoreRef.current.snapshot : undefined,
+      startPractice,
+      endPractice,
       select,
       check,
       hint,
@@ -627,7 +732,7 @@ function LoadedTasks({
       registerApp,
       onWorkspaceChange,
     }),
-    [taskSet, session, current, mountKey, store, anotherTab, saveFailed, checkView, notice, select, check, hint, setSelfCheck, resetTask, resetAll, exportProgress, importProgress, registerApp, onWorkspaceChange],
+    [taskSet, session, current, mountKey, store, anotherTab, saveFailed, checkView, notice, practising, practiceUndoFailed, startPractice, endPractice, select, check, hint, setSelfCheck, resetTask, resetAll, exportProgress, importProgress, registerApp, onWorkspaceChange],
   )
   return <TasksContext.Provider value={api}>{children}</TasksContext.Provider>
 }
