@@ -36,6 +36,14 @@ const join = (path: string, key: string | number) =>
 
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x)
 
+/**
+ * Ids that clash with Object.prototype names. `constructor` and `prototype` are valid slugs, so they
+ * are refused explicitly; the store and loader must still key content by Map / null-prototype objects.
+ */
+export const RESERVED_IDS: ReadonlySet<string> = new Set(['constructor', 'prototype', '__proto__', 'toString', 'valueOf', 'hasOwnProperty'])
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const JSON_MAX_DEPTH = 64
+
 // ----- messages (drafted wording, listed in docs/superpowers/plans/ui-wording-for-review.md) -----
 const MSG = {
   notObject: 'Expected an object ({ … }).',
@@ -56,6 +64,10 @@ const MSG = {
   selfTrue: '"selfCheck" must be true; leave it out for a criterion decided by checks.',
   selfWithChecks: 'A self-check criterion has no checks: remove "checks" or remove "selfCheck".',
   expected: (expected: string, got: string) => `Must be "${expected}" (where this file is stored), got "${got}".`,
+  reserved: (id: string) => `"${id}" is a reserved word: choose another id.`,
+  notJson: 'Expected plain JSON data (text, numbers, true/false, null, lists and objects).',
+  reservedKey: (key: string) => `The key "${key}" is not allowed: rename it.`,
+  tooDeep: `Nested more than ${JSON_MAX_DEPTH} levels deep.`,
 }
 
 /** Reports unknown keys and missing required ones. Returns false when `x` is not an object. */
@@ -80,6 +92,7 @@ function slug(c: Ctx, path: string, x: unknown): string | undefined {
   if (typeof x !== 'string') { c.add(path, MSG.notText); return undefined }
   const t = x.trim()
   if (!SLUG_RE.test(t)) { c.add(path, MSG.slug(t.length > 80 ? t.slice(0, 80) + '…' : t)); return undefined }
+  if (RESERVED_IDS.has(t)) { c.add(path, MSG.reserved(t)); return undefined }
   return t
 }
 
@@ -113,7 +126,31 @@ function objectList<T>(c: Ctx, path: string, x: unknown): T[] | undefined {
   const xs = list(c, path, x)
   if (!xs) return undefined
   xs.forEach((o, i) => { if (!isObj(o)) c.add(join(path, i), MSG.notObject) })
-  return structuredClone(xs) as T[]
+  return jsonClone(c, path, xs) as T[]
+}
+
+/**
+ * A deep copy of plain JSON data. Anything else (functions, symbols, dates, NaN, cycles, …) and the
+ * keys "__proto__", "constructor" and "prototype" are reported with their path instead of throwing.
+ */
+function jsonClone(c: Ctx, path: string, x: unknown, depth = 0): unknown {
+  if (x === null || typeof x === 'string' || typeof x === 'boolean') return x
+  if (typeof x === 'number') { if (Number.isFinite(x)) return x; c.add(path, MSG.notJson); return null }
+  if (depth >= JSON_MAX_DEPTH) { c.add(path, MSG.tooDeep); return null }
+  if (Array.isArray(x)) return x.map((v, i) => jsonClone(c, join(path, i), v, depth + 1))
+  const proto = typeof x === 'object' ? Object.getPrototypeOf(x) : undefined
+  if (proto === Object.prototype || proto === null) {
+    const out: Obj = {}
+    for (const k of Object.keys(x as Obj)) {
+      const v = (x as Obj)[k]
+      if (RESERVED_KEYS.has(k)) { c.add(join(path, k), MSG.reservedKey(k)); continue }
+      if (v === undefined) continue
+      out[k] = jsonClone(c, join(path, k), v, depth + 1)
+    }
+    return out
+  }
+  c.add(path, MSG.notJson)
+  return null
 }
 
 // ----- units -----
@@ -183,7 +220,7 @@ function validateCheck(c: Ctx, path: string, x: unknown, seen: Set<string>): Che
     if (seen.has(id)) c.add(join(path, 'id'), MSG.duplicate(id, 'check'))
     seen.add(id)
   }
-  return { ...structuredClone(x), id, kind } as Check
+  return { ...(jsonClone(c, path, x) as Obj), id, kind } as Check
 }
 
 function validateCriterion(c: Ctx, path: string, x: unknown, criterionIds: Set<string>, checkIds: Set<string>): SuccessCriterion | undefined {
@@ -221,7 +258,7 @@ function validateExercise(c: Ctx, path: string, x: unknown): Exercise | undefine
       const ex = x.example
       if (ex.model !== undefined && !isObj(ex.model)) c.add(join(ep, 'model'), MSG.notObject)
       if (ex.data !== undefined && !isObj(ex.data)) c.add(join(ep, 'data'), MSG.notObject)
-      exercise.example = structuredClone({ model: ex.model, data: ex.data }) as Exercise['example']
+      exercise.example = jsonClone(c, ep, { model: ex.model, data: ex.data }) as Exercise['example']
     }
   }
   return exercise
@@ -242,7 +279,10 @@ export function validateLesson(x: unknown, opts: ValidateLessonOptions = {}): Re
     order: finite(c, 'order', x.order)!,
     status: status(c, 'status', x.status)!,
     revision: whole(c, 'revision', x.revision)!,
-    bodyHtml: text(c, 'bodyHtml', x.bodyHtml, 0, LIMITS.bodyHtml)!,
+    // Measured before trimming, so padding cannot smuggle in a larger body.
+    bodyHtml: typeof x.bodyHtml === 'string' && x.bodyHtml.length > LIMITS.bodyHtml
+      ? (c.add('bodyHtml', MSG.maxLength(LIMITS.bodyHtml, x.bodyHtml.length)), '')
+      : text(c, 'bodyHtml', x.bodyHtml, 0, LIMITS.bodyHtml)!,
     hints: (hints ?? []).map((h, i) => text(c, join('hints', i), h, 1, LIMITS.hint)!),
     exercise: validateExercise(c, 'exercise', x.exercise)!,
   }
@@ -259,7 +299,7 @@ export function slugify(title: string, taken: Set<string>): string {
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^\x00-\x7f]/g, ch => FOLD[ch] ?? ' ')
   const base = folded.replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 64).replace(/-+$/, '') || 'untitled'
-  if (!taken.has(base)) return base
+  if (!taken.has(base) && !RESERVED_IDS.has(base)) return base
   for (let n = 2; ; n++) {
     const suffix = `-${n}`
     const candidate = base.slice(0, 64 - suffix.length).replace(/-+$/, '') + suffix
