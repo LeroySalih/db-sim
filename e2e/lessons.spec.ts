@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import { TOTAL_TASKS } from './taskCount.ts'
 
 const UNIT_TITLE = 'Primary keys (sample)'
 const LESSON_FILE = 'content/units/sample-primary-keys/lessons/choose-a-primary-key.json'
@@ -37,7 +38,7 @@ async function overrideLesson(page: Page, lesson: Record<string, unknown>) {
 
 async function openLesson(page: Page) {
   await page.goto('/')
-  await expect(sidebar(page).getByText(/^Task 1 of \d+$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
   await lessonButton(page).click()
   await expect(sidebar(page).getByRole('heading', { name: 'Choose a primary key' })).toBeVisible()
 }
@@ -91,7 +92,7 @@ test.afterEach(({ page }) => {
 
 test('the sample lesson is listed under its unit heading, after "Guided practice"', async ({ page }) => {
   await page.goto('/')
-  await expect(sidebar(page).getByText(/^Task 1 of \d+$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
   const headings = await taskGroups(page).getByRole('group').evaluateAll((gs) => gs.map((g) => g.getAttribute('aria-label')))
   expect(headings[0]).toBe('Guided practice')
   expect(headings).toContain(UNIT_TITLE)
@@ -141,7 +142,7 @@ test('doing the exercise and pressing Check ticks the criteria and the lesson; p
   }
   await expect(lessonButton(page)).toHaveAccessibleName(/, done$/)
   await expect(lessonButton(page)).toContainText('✓')
-  await expect(sidebar(page).getByText(/^1 of \d+ done$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`1 of ${TOTAL_TASKS} done`)).toBeVisible()
   await criteria(page).getByRole('checkbox', { name: /^I can explain why a primary key/ }).check()
 
   // Wait until the browser holds the result (saves are asynchronous), then reload.
@@ -154,7 +155,7 @@ test('doing the exercise and pressing Check ticks the criteria and the lesson; p
   await page.reload()
   await expect(sidebar(page).getByRole('heading', { name: 'Choose a primary key' })).toBeVisible()
   await expect(lessonButton(page)).toHaveAccessibleName(/, done$/)
-  await expect(sidebar(page).getByText(/^1 of \d+ done$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`1 of ${TOTAL_TASKS} done`)).toBeVisible()
   await expect(criteria(page).getByRole('checkbox', { name: /^I can explain why a primary key/ })).toBeChecked()
   // The pupil's work is kept: both keys are still set.
   await navPane(page).getByText('tblMembers', { exact: true }).click({ button: 'right' })
@@ -176,8 +177,11 @@ test('script and event-handler payloads in a lesson file do not run, and the saf
   await overrideLesson(page, { ...LESSON, bodyHtml: payload })
   await openLesson(page)
   await expect(lessonBody(page)).toContainText('Safe text stays.')
-  const link = lessonBody(page).getByText('Click me')
-  if (await link.count()) await link.click()
+  // The javascript: address is removed; the words stay, and clicking them goes nowhere and runs nothing.
+  await expect(lessonBody(page).locator('a[href]')).toHaveCount(0)
+  const before = page.url()
+  await lessonBody(page).getByText('Click me').click()
+  expect(page.url()).toBe(before)
   await lessonBody(page).getByText('Press here').click()
   await page.waitForLoadState('load')
   expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined()
@@ -187,7 +191,7 @@ test('script and event-handler payloads in a lesson file do not run, and the saf
 test('an unpublished lesson is not shown, and its unit gets no heading', async ({ page }) => {
   await overrideLesson(page, { ...LESSON, status: 'draft' })
   await page.goto('/')
-  await expect(sidebar(page).getByText(/^Task 1 of \d+$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS - 1}`)).toBeVisible()
   await expect(sidebar(page).getByRole('button', { name: /Choose a primary key/ })).toHaveCount(0)
   await expect(sidebar(page).getByRole('group', { name: UNIT_TITLE, exact: true })).toHaveCount(0)
 })

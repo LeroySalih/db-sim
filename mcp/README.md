@@ -184,8 +184,11 @@ The client follows these steps (the guide `guide://authoring` has the details):
 
 - **Lesson HTML is cleaned twice**, when it is saved and again in the pupil's browser: only text
   formatting, lists, tables, links (http, https, mailto) and pictures from `lesson-assets/` (or small
-  data pictures) are kept. Scripts, event handlers (`onclick`, `onerror` …), frames, forms, styles
-  and `javascript:` links are refused when saving, with a list of what was removed.
+  data pictures) are kept. Anything else (scripts, event handlers such as `onclick` or `onerror`,
+  frames, forms, `style`, `javascript:` links …) is removed, the cleaned text is saved, and the
+  tool's `warnings` say what was removed, so the client can fix its HTML and send it again. Text
+  that cannot be cleaned at all (too long, nested too deeply, too complicated) is refused with the
+  reason, and nothing is saved.
 - **Inputs are ids and bytes, never paths.** Ids must be slugs (`sort-a-query`); the server only
   writes under `content/units/` and `public/lesson-assets/` of the root, and picture types are
   decided by their bytes.

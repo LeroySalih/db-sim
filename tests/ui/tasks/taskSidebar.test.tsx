@@ -122,6 +122,9 @@ describe('task sidebar', () => {
     expect(sb().getByRole('heading', { name: 'Enter new members' })).toBeInTheDocument()
     expect(sidebar()).toHaveTextContent('Two new pupils have joined the library.')
     expect(within(taskList()).getAllByRole('listitem')).toHaveLength(N)
+    // N is the 19 built-in tasks plus every lesson task (tests/content/publishedLessons.test.ts checks
+    // those are exactly the published lesson files), so a lesson that silently drops out is caught.
+    expect(N).toBe(19 + taskSet.tasks.filter((t) => t.lesson).length)
     expect(taskButton(1)).toHaveAttribute('aria-current', 'true')
     expect(screen.getByRole('navigation', { name: 'Navigation Pane' })).toHaveTextContent('tblMembers')
   })

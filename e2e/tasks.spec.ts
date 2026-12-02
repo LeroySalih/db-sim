@@ -3,6 +3,7 @@
 // test has a fresh browser context, so IndexedDB starts empty and every test begins on task 1.
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { TOTAL_TASKS } from './taskCount.ts'
 
 const ribbon = (page: Page) => page.getByRole('region', { name: 'Ribbon', exact: true })
 const ribbonTab = (page: Page, name: string) => ribbon(page).getByRole('tab', { name, exact: true })
@@ -12,7 +13,7 @@ const navPane = (page: Page) => page.getByRole('navigation', { name: 'Navigation
 
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Task sidebar' })
 // One plain list, or (with published lessons) unit groups inside the group "Tasks". Counts in the sidebar
-// are matched as "of <any number>" because published lessons (content/units) add tasks after the 19.
+// count every task: the 19 built-in ones plus the published lessons in content/units (./taskCount).
 const taskList = (page: Page) => sidebar(page).getByRole('list', { name: 'Tasks' }).or(sidebar(page).getByRole('group', { name: 'Tasks', exact: true }))
 const taskButton = (page: Page, n: number) => taskList(page).getByRole('button', { name: new RegExp(`^Task ${n}: `) })
 const sideButton = (page: Page, name: string | RegExp) => sidebar(page).getByRole('button', { name, exact: typeof name === 'string' })
@@ -23,12 +24,12 @@ const appQuestion = (page: Page) => dialog(page, 'Database Practice')
 
 async function openTasks(page: Page) {
   await page.goto('/')
-  await expect(sidebar(page).getByText(/^Task 1 of \d+$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
 }
 
 async function selectTask(page: Page, n: number) {
   await taskButton(page, n).click()
-  await expect(sidebar(page).getByText(new RegExp(`^Task ${n} of \\d+$`))).toBeVisible()
+  await expect(sidebar(page).getByText(`Task ${n} of ${TOTAL_TASKS}`)).toBeVisible()
 }
 
 async function check(page: Page) {
@@ -115,7 +116,7 @@ test('task 2: Check fails with the specific message, then passes once the key is
   await expect(results(page)).toContainText('tblLoans has the right primary key.')
   await expect(taskButton(page, 2)).toHaveAccessibleName(/, done$/)
   await expect(taskButton(page, 2)).toContainText('✓')
-  await expect(sidebar(page).getByText(/^1 of \d+ done$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`1 of ${TOTAL_TASKS} done`)).toBeVisible()
 })
 
 test('task 4: work is kept across a task switch and restored after a reload', async ({ page }) => {
@@ -149,8 +150,8 @@ test('task 4: work is kept across a task switch and restored after a reload', as
     })
     .toBe(true)
   await page.reload()
-  await expect(sidebar(page).getByText(/^Task 4 of \d+$/)).toBeVisible()
-  await expect(sidebar(page).getByText(/^1 of \d+ done$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`Task 4 of ${TOTAL_TASKS}`)).toBeVisible()
+  await expect(sidebar(page).getByText(`1 of ${TOTAL_TASKS} done`)).toBeVisible()
   await expect(taskButton(page, 4)).toHaveAccessibleName(/, done$/)
   await openDesign(page, 'tblBooks')
   await fieldRow(page, 'tblBooks', 'Price').click()
@@ -172,7 +173,7 @@ test('an edit survives an immediate reload (the pagehide flush)', async ({ page 
   page.on('dialog', (d) => void (d.type() === 'beforeunload' ? d.accept() : d.dismiss()))
   await page.evaluate(() => Object.assign(window, { beforeReload: true }))
   await page.reload()
-  await expect(sidebar(page).getByText(/^Task 1 of \d+$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
   expect(await page.evaluate(() => 'beforeReload' in window)).toBe(false)
   await navPane(page).getByText('tblMembers', { exact: true }).dblclick()
   await expect(cell(page.getByRole('grid', { name: 'tblMembers', exact: true }).getByRole('row').nth(1), 1)).toHaveText('Zed')
@@ -260,7 +261,7 @@ test('collapsing the sidebar widens the documents; expanding restores', async ({
   await expect(sideButton(page, 'Show task sidebar')).toBeVisible()
   await expect.poll(async () => (await docs.boundingBox())!.width).toBeGreaterThan(before + 200)
   await sideButton(page, 'Show task sidebar').click()
-  await expect(sidebar(page).getByText(/^Task 1 of \d+$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
   await expect.poll(async () => Math.round((await docs.boundingBox())!.width)).toBe(Math.round(before))
 })
 
@@ -283,14 +284,14 @@ test('Export downloads the progress file and Import of that file restores progre
   await sideButton(page, 'More').click()
   await page.getByRole('menuitem', { name: 'Reset everything' }).click()
   await appQuestion(page).getByRole('button', { name: 'Yes' }).click()
-  await expect(sidebar(page).getByText(/^Task 1 of \d+$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
 
   const choosing = page.waitForEvent('filechooser')
   await sideButton(page, 'More').click()
   await page.getByRole('menuitem', { name: 'Import progress…' }).click()
   const chooser = await choosing
   await chooser.setFiles(path)
-  await expect(sidebar(page).getByText(/^Task 3 of \d+$/)).toBeVisible()
+  await expect(sidebar(page).getByText(`Task 3 of ${TOTAL_TASKS}`)).toBeVisible()
   await expect(sidebar(page).getByText('Hint 1 of 3')).toBeVisible()
   await expect(sidebar(page).getByText('Progress imported.')).toBeVisible()
 })

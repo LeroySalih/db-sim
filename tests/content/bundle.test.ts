@@ -60,6 +60,16 @@ describe('browser bundle', () => {
     expect(js).not.toMatch(/\bzod\b/i)
     expect(js).not.toContain('mcp/')
     expect(js).not.toContain('McpServer')
+    // The committed content (content/units): the sample lesson is bundled, its model answer is not.
+    // The stored lesson ends its exercise with `example` after the criteria; in the bundle the
+    // exercise must end right after the last criterion (the self-check), with no example object.
+    expect(js).toContain('Choose a primary key')
+    const self = js.indexOf('I can explain why a primary key must be unique and never empty.')
+    expect(self).toBeGreaterThan(0)
+    const after = js.slice(self, self + 200)
+    expect(after).toMatch(/^I can explain why a primary key must be unique and never empty\.[`'"],selfCheck:(!0|true)\}\]\}\}/)
+    expect(js).not.toMatch(/\bexample\s*:\s*\{\s*model\b/)
+    expect(js).not.toMatch(/["']?example["']?\s*:\s*\{\s*["']?model["']?\s*:/)
   }, 180_000)
 
   it('published lessons are bundled without their model answers; drafts are not bundled at all', async () => {

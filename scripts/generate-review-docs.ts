@@ -286,6 +286,14 @@ function lessonText(html: string): string[] {
   return text.split(/\n{2,}/).map((p) => p.trim()).filter((p) => p !== '').flatMap((p) => [p, ''])
 }
 
+/**
+ * Stops the review document (and so `npm test` / `npm run docs:review`) when a published lesson does not
+ * validate: a published lesson must never reach pupils with a problem, so this is an error, not a line.
+ */
+export function assertLessonReady(file: string, report: { ok: boolean; problems: string[] }): void {
+  if (!report.ok) throw new Error(`The published lesson ${file} does not validate: ${report.problems.join(' ') || 'no problems listed, but ok is false'}`)
+}
+
 /** The published lessons as the app shows them, each with its model answer run through the validator. */
 async function lessonSections(): Promise<string[]> {
   const lessonTasks = taskSet.tasks.filter((t) => t.lesson)
@@ -302,6 +310,7 @@ async function lessonSections(): Promise<string[]> {
     const file = `content/units/${info.unitId}/lessons/${lessonId}.json`
     const lesson = JSON.parse(readFileSync(resolve(ROOT, file), 'utf8')) as Lesson
     const report = await checkLesson(lesson, { unitTitle: info.unitTitle })
+    assertLessonReady(file, report)
     out.push(`### Task ${t.number}: ${t.title}`, '')
     out.push(`- Id: ${code(t.id)} (file ${code(file)})`, `- Unit: ${info.unitTitle}`, `- Starting database: ${code(JSON.stringify(lesson.exercise.start))}`, '')
     out.push('#### Lesson text', '', ...lessonText(info.bodyHtml))
@@ -321,7 +330,7 @@ async function lessonSections(): Promise<string[]> {
     out.push('', '#### Validation (model answer)', '')
     const startOf = new Map(report.atStart.map((a) => [a.criterionId, a.status]))
     for (const w of report.withExample ?? []) out.push(`- ${code(w.criterionId)}: at the start ${startOf.get(w.criterionId) ?? '?'}; with the model answer ${w.status}${w.message ? ` ("${w.message}")` : ''}.`)
-    out.push(`- Result: ${report.ok ? 'ready to publish (no problems)' : `PROBLEMS: ${report.problems.join(' ')}`}.`)
+    out.push('- Result: ready to publish (no problems).')
     for (const w of report.warnings) out.push(`- Warning: ${w}`)
     out.push('')
   }
