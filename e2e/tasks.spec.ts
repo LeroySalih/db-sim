@@ -291,3 +291,26 @@ test('Export downloads the progress file and Import of that file restores progre
   await expect(sidebar(page).getByText('Hint 1 of 3')).toBeVisible()
   await expect(sidebar(page).getByText('Progress imported.')).toBeVisible()
 })
+
+test('a second tab says it is open elsewhere and saves nothing; the first tab keeps saving', async ({ page, context }) => {
+  await openTasks(page)
+  await sideButton(page, /^Hint/).click()
+  await expect
+    .poll(async () => (await savedInBrowser(page)).tasks.t01?.hintsShown)
+    .toBe(1)
+  const second = await context.newPage()
+  await openTasks(second)
+  await expect(sidebar(second).getByRole('status').filter({ hasText: 'Database Practice is open in another tab.' })).toBeVisible()
+  await expect(sidebar(second).getByText('Hint 1 of 3')).toBeVisible() // it shows the saved work
+  await sideButton(second, /^Hint/).click()
+  await sideButton(second, /^Hint/).click()
+  await expect(sidebar(second).getByText('Hint 3 of 3')).toBeVisible()
+  expect((await savedInBrowser(second)).tasks.t01?.hintsShown).toBe(1) // not saved from the second tab
+  // The first tab has no banner and still saves (its own count: 2, not the second tab's 3).
+  await expect(sidebar(page).getByText('Database Practice is open in another tab.')).toBeHidden()
+  await sideButton(page, /^Hint/).click()
+  await expect
+    .poll(async () => (await savedInBrowser(page)).tasks.t01?.hintsShown)
+    .toBe(2)
+  await second.close()
+})
