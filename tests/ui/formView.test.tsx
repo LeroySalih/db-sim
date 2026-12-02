@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Form View (Plan 4 Task 5): record navigation, data entry through the same record operations as
 // the datasheet, calculated controls, continuous forms, read-only query forms and the shell rules.
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from '../../src/App'
@@ -421,7 +421,7 @@ describe('Form View', () => {
     expect(box('Price')).toHaveValue('£6.99')
   })
 
-  it('a combo box on a form based on a query is disabled (read-only)', async () => {
+  it('a combo box on a form based on a query is read-only but still reached and left with Tab (no keyboard trap)', async () => {
     const qryGenres: QueryDef = {
       name: 'qryGenres',
       sources: ['tblBooks'],
@@ -438,9 +438,58 @@ describe('Form View', () => {
       footer: { height: 0, controls: [] },
       detail: { height: 100, controls: [text('c1', 'Title', 'Title', 8), { id: 'c3', kind: 'combobox', name: 'Genre', source: 'Genre', rect: rect(36), rowSource: ['Mystery', 'Sci-Fi'] }] },
     })
-    await openForm(wsWith([f], starterLibrary, [qryGenres]))
+    const user = await openForm(wsWith([f], starterLibrary, [qryGenres]))
     await at('The Silent Harbour', 1, 10)
-    expect(within(form()).getByRole('combobox', { name: 'Genre' })).toBeDisabled()
+    const genre = () => within(form()).getByRole('combobox', { name: 'Genre' })
+    expect(genre()).not.toBeDisabled()
+    expect(genre()).toHaveAttribute('aria-readonly', 'true')
+    const before = (genre() as HTMLSelectElement).value
+    await waitFor(() => expect(box('Title')).toHaveFocus())
+    await user.keyboard('{Tab}')
+    await waitFor(() => expect(genre()).toHaveFocus())
+    // keys that would open or change the list are swallowed
+    for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End', ' ', 'Enter', 'm']) {
+      expect(fireEvent.keyDown(genre(), { key })).toBe(false)
+    }
+    expect(fireEvent.keyDown(genre(), { key: 'ArrowDown', altKey: true })).toBe(false)
+    await user.keyboard('{ArrowDown}m')
+    expect(genre()).toHaveValue(before)
+    expect(genre()).toHaveFocus()
+    // a further Tab leaves it: Genre is the last control, so the first control of the next record
+    await user.keyboard('{Tab}')
+    await at('Stars Over Leeds', 2, 10)
+    await waitFor(() => expect(box('Title')).toHaveFocus())
+    // Shift+Tab comes back to it on the record before
+    await user.keyboard('{Shift>}{Tab}{/Shift}')
+    await at('The Silent Harbour', 1, 10)
+    await waitFor(() => expect(genre()).toHaveFocus())
+    // a click focuses it but changes nothing
+    await user.click(box('Title'))
+    await user.click(genre())
+    await waitFor(() => expect(genre()).toHaveFocus())
+    expect(genre()).toHaveValue(before)
+  })
+
+  it('a bound combo box in the Form Header is read-only but focusable, and Tab leaves it', async () => {
+    const f = booksForm({
+      header: { height: 40, controls: [{ id: 'h3', kind: 'combobox', name: 'HeaderGenre', source: 'Genre', rect: rect(8), rowSource: ['Mystery', 'Sci-Fi'] }] },
+      footer: { height: 0, controls: [] },
+      detail: { height: 100, controls: [text('c1', 'Title', 'Title', 8), text('c2', 'Author', 'Author', 36)] },
+    })
+    const user = await openForm(wsWith([f]))
+    await at('The Silent Harbour', 1, 10)
+    const hg = () => within(form()).getByRole('combobox', { name: 'HeaderGenre' })
+    expect(hg()).not.toBeDisabled()
+    expect(hg()).toHaveAttribute('aria-readonly', 'true')
+    const before = (hg() as HTMLSelectElement).value
+    await user.click(hg())
+    await waitFor(() => expect(hg()).toHaveFocus())
+    expect(fireEvent.keyDown(hg(), { key: 'ArrowDown' })).toBe(false)
+    await user.keyboard('{ArrowDown}s')
+    expect(hg()).toHaveValue(before)
+    await user.keyboard('{Tab}')
+    await waitFor(() => expect(hg()).not.toHaveFocus())
+    await waitFor(() => expect(box('Title')).toHaveFocus())
   })
 
   it('missing source shows the message', async () => {

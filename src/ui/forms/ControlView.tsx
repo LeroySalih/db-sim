@@ -21,6 +21,9 @@ export interface ControlViewProps {
   onToggle?: () => void
 }
 
+/** Keys a read-only combo box passes on to the form: they move between controls and records. */
+const COMBO_PASS_KEYS = ['Tab', 'PageUp', 'PageDown', 'Escape']
+
 export function controlStyle(ctl: Pick<FormControl, 'rect' | 'style'>): CSSProperties {
   const s = ctl.style ?? {}
   return {
@@ -64,17 +67,33 @@ export function ControlView(props: ControlViewProps) {
     case 'combobox': {
       const options = ['', ...(props.options ?? [])]
       if (!options.includes(text)) options.push(text)
+      // A <select> has no read-only state, and a disabled one can't be focused (a keyboard trap), so a
+      // read-only combo box stays focusable but its list doesn't open and keys don't change it.
       return (
         <select
           aria-label={ctl.name}
-          // A <select> has no read-only state: disable it so its list can't be opened and changed.
-          disabled={readOnly}
+          aria-readonly={readOnly ? true : undefined}
           data-ctl={pos}
-          className="fv-control fv-combo"
+          className={`fv-control fv-combo${readOnly ? ' readonly' : ''}`}
           style={style}
           value={text}
           onFocus={onFocus}
-          onKeyDown={onKeyDown}
+          onMouseDown={
+            readOnly
+              ? (e) => {
+                  e.preventDefault()
+                  e.currentTarget.focus()
+                }
+              : undefined
+          }
+          onKeyDown={(e) => {
+            if (readOnly && !COMBO_PASS_KEYS.includes(e.key)) {
+              // Arrows, Home/End, Space, Enter, Alt+Down and typed letters would open or change it.
+              if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) && !e.ctrlKey && !e.metaKey) e.preventDefault()
+              return
+            }
+            onKeyDown?.(e)
+          }}
           onChange={(e) => onChange?.(e.target.value)}
         >
           {options.map((o) => (

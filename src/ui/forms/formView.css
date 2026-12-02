@@ -91,7 +91,8 @@
   background: var(--bg);
 }
 
-.fv-text.readonly {
+.fv-text.readonly,
+.fv-combo.readonly {
   background: var(--bg-panel);
 }
 
