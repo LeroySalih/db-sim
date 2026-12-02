@@ -4,7 +4,8 @@
 // (Check kinds are validated in depth by Task 2; here a check is an object with a string id and kind.)
 
 /* oxlint-disable no-control-regex -- slugify matches non-ASCII characters on purpose */
-import type { Check } from '../checks/types'
+import type { AggregateFn, Check, ReportTotal } from '../checks/types'
+import type { DataType, FormControlKind, Indexed, NumberSize, ReportControlKind, SortDir, TotalKind } from '../model/types'
 import type { ContentError, Exercise, ExerciseStart, Lesson, Result, SuccessCriterion, Unit } from './types'
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -264,4 +265,425 @@ export function slugify(title: string, taken: Set<string>): string {
     const candidate = base.slice(0, 64 - suffix.length).replace(/-+$/, '') + suffix
     if (!taken.has(candidate)) return candidate
   }
+}
+
+// ===== Checks, saved queries, forms and reports in depth (Plan 5 Task 2) =====
+// validateLesson above only checks that each check has an id and a kind. The compiler (compile.ts) runs
+// validateCheckDetails on every check and validateQueryDef/FormDef/ReportDef on the start objects.
+// Values inside checks are kept as written (not trimmed): names and match values may be significant.
+
+/**
+ * A check as the authoring client writes it. For `query` checks and a report's `result`, the reference
+ * model and the visible/hidden datasets are NOT written by the author: the compiler fills them in from
+ * the lesson's scenario.
+ */
+type Authored<C> = C extends { kind: 'query' } ? Omit<C, 'referenceModel' | 'visible' | 'hidden'>
+  : C extends { kind: 'report' } ? Omit<C, 'result'> & { result?: { totals: ReportTotal[] } }
+  : C
+export type AuthoredCheck = Authored<Check>
+
+// ----- messages (drafted wording, listed in docs/superpowers/plans/ui-wording-for-review.md) -----
+const CHECK_MSG = {
+  blank: 'Must not be empty.',
+  oneOf: (values: readonly string[], got: string) => `Must be one of ${values.map((v) => `"${v}"`).join(', ')} (got ${got}).`,
+  unknownKind: (kind: string, kinds: readonly string[]) => `Unknown check kind "${kind}". Use one of: ${kinds.join(', ')} (describe_check_kinds explains each).`,
+  filledIn: (key: string) => `Remove "${key}": it is filled in from the lesson's scenario when the lesson is compiled.`,
+  nonEmptyList: 'Give at least one item.',
+  wholeMin: (min: number) => `Expected a whole number of ${min} or more.`,
+  positive: 'Expected a number greater than 0.',
+  notNegative: 'Expected a number of 0 or more.',
+  cellValue: 'Expected text, a number, true/false or null.',
+  textOrNumber: 'Expected text or a number.',
+  emptyMatch: 'Give at least one field to match.',
+  noSamples: 'Give at least one value in "shouldPass" or "shouldFail".',
+  fieldSize: 'Expected a whole number of characters from 1 to 255, or one of "Byte", "Integer", "LongInteger", "Single", "Double".',
+  band: 'Expected "reportFooter" or { "groupFooter": <group level, 0 = outermost> }.',
+  groupKey: 'A Group Footer total needs "groupKey": the group\'s value as the report prints it (for example "Sci-Fi").',
+  calculatedNeedsResult: 'A "calculated" check needs "result" so the report can be built on the data: add "result": { "totals": [] }.',
+  fitsPage: '"fitsPage" can only be true; leave it out otherwise.',
+  groupsLength: (n: number) => `Must have one entry per group (${n}); use null for a group without this band.`,
+}
+
+const NAME_MAX = 64
+const VALUE_MAX = 300
+const EXPRESSION_MAX = 1000
+const SQL_MAX = 20000
+
+const DATA_TYPES = ['ShortText', 'LongText', 'Number', 'Currency', 'DateTime', 'YesNo', 'AutoNumber'] as const satisfies readonly DataType[]
+const NUMBER_SIZES = ['Byte', 'Integer', 'LongInteger', 'Single', 'Double'] as const satisfies readonly NumberSize[]
+const INDEXED = ['No', 'YesDuplicates', 'YesNoDuplicates'] as const satisfies readonly Indexed[]
+const SORT_DIRS = ['asc', 'desc'] as const satisfies readonly SortDir[]
+const TOTAL_KINDS = ['GroupBy', 'Sum', 'Avg', 'Count', 'Min', 'Max', 'Where'] as const satisfies readonly TotalKind[]
+const AGGREGATES = ['Sum', 'Avg', 'Count', 'Min', 'Max'] as const satisfies readonly AggregateFn[]
+const FORM_CONTROL_KINDS = ['label', 'textbox', 'checkbox', 'combobox'] as const satisfies readonly FormControlKind[]
+const REPORT_CONTROL_KINDS = ['label', 'textbox', 'line'] as const satisfies readonly ReportControlKind[]
+const FORM_SECTIONS = ['header', 'detail', 'footer'] as const
+const ALIGNS = ['left', 'center', 'right'] as const
+const FORM_VIEWS = ['single', 'continuous'] as const
+const ORIENTATIONS = ['portrait', 'landscape'] as const
+const FIELD_EXPECT_KEYS = ['type', 'fieldSize', 'format', 'inputMask', 'defaultValue', 'validationText', 'required', 'indexed', 'lookupValues'] as const
+
+const shown = (x: unknown) => (typeof x === 'string' ? `"${x.length > 40 ? x.slice(0, 40) + '…' : x}"` : JSON.stringify(x) ?? String(x))
+
+/** Non-blank text of at most `max` characters, kept as written. */
+function nonBlank(c: Ctx, path: string, x: unknown, max = NAME_MAX): void {
+  if (x === undefined) return
+  if (typeof x !== 'string') return c.add(path, MSG.notText)
+  if (x.trim().length === 0) return c.add(path, CHECK_MSG.blank)
+  if (x.length > max) c.add(path, MSG.maxLength(max, x.length))
+}
+/** Any text (empty allowed) of at most `max` characters. */
+function anyText(c: Ctx, path: string, x: unknown, max = VALUE_MAX): void {
+  if (x === undefined) return
+  if (typeof x !== 'string') return c.add(path, MSG.notText)
+  if (x.length > max) c.add(path, MSG.maxLength(max, x.length))
+}
+function bool(c: Ctx, path: string, x: unknown): void {
+  if (x !== undefined && typeof x !== 'boolean') c.add(path, MSG.bool)
+}
+function oneOf(c: Ctx, path: string, x: unknown, values: readonly string[]): void {
+  if (x !== undefined && !(typeof x === 'string' && values.includes(x))) c.add(path, CHECK_MSG.oneOf(values, shown(x)))
+}
+function wholeMin(c: Ctx, path: string, x: unknown, min: number): void {
+  if (x !== undefined && !(typeof x === 'number' && Number.isInteger(x) && x >= min)) c.add(path, CHECK_MSG.wholeMin(min))
+}
+function positive(c: Ctx, path: string, x: unknown): void {
+  if (x !== undefined && !(typeof x === 'number' && Number.isFinite(x) && x > 0)) c.add(path, CHECK_MSG.positive)
+}
+function notNegative(c: Ctx, path: string, x: unknown): void {
+  if (x !== undefined && !(typeof x === 'number' && Number.isFinite(x) && x >= 0)) c.add(path, CHECK_MSG.notNegative)
+}
+/** A list whose items are each checked by `each`; `min` items at least. */
+function items(c: Ctx, path: string, x: unknown, each: (path: string, item: unknown) => void, min = 0): void {
+  const xs = list(c, path, x)
+  if (!xs) return
+  if (xs.length < min) c.add(path, CHECK_MSG.nonEmptyList)
+  xs.forEach((item, i) => each(join(path, i), item))
+}
+const names = (c: Ctx, path: string, x: unknown, min = 1) => items(c, path, x, (p, v) => nonBlank(c, p, v), min)
+const texts = (c: Ctx, path: string, x: unknown) => items(c, path, x, (p, v) => anyText(c, p, v))
+/** A list of objects with the given fields, each checked by `each`. */
+function objects(c: Ctx, path: string, x: unknown, required: readonly string[], optional: readonly string[], each: (path: string, o: Obj) => void, min = 0): void {
+  items(c, path, x, (p, o) => { if (shape(c, p, o, required, optional)) each(p, o) }, min)
+}
+/** An object used as a map: every value checked by `each`. */
+function map(c: Ctx, path: string, x: unknown, each: (path: string, v: unknown) => void): Obj | undefined {
+  if (x === undefined) return undefined
+  if (!isObj(x)) { c.add(path, MSG.notObject); return undefined }
+  for (const [k, v] of Object.entries(x)) each(join(path, k), v)
+  return x
+}
+function cellValue(c: Ctx, path: string, x: unknown): void {
+  const ok = x === null || typeof x === 'string' || typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x))
+  if (!ok) c.add(path, CHECK_MSG.cellValue)
+}
+function match(c: Ctx, path: string, x: unknown): void {
+  const m = map(c, path, x, (p, v) => cellValue(c, p, v))
+  if (m && Object.keys(m).length === 0) c.add(path, CHECK_MSG.emptyMatch)
+}
+const sortList = (c: Ctx, path: string, x: unknown) =>
+  objects(c, path, x, ['field', 'dir'], [], (p, o) => { nonBlank(c, join(p, 'field'), o.field); oneOf(c, join(p, 'dir'), o.dir, SORT_DIRS) })
+function totalBand(c: Ctx, path: string, x: unknown): boolean {
+  if (x === undefined || x === 'reportFooter') return false
+  if (isObj(x) && Object.keys(x).length === 1 && typeof x.groupFooter === 'number' && Number.isInteger(x.groupFooter) && x.groupFooter >= 0) return true
+  c.add(path, CHECK_MSG.band)
+  return false
+}
+
+/** How one check kind is checked: its own fields (besides id, kind, failMessage) and the ones the compiler fills in. */
+interface KindSpec {
+  required: readonly string[]
+  optional: readonly string[]
+  filled?: readonly string[]
+  check: (c: Ctx, path: string, x: Obj) => void
+}
+
+const FILLED_IN = ['referenceModel', 'visible', 'hidden'] as const
+
+function reportResult(c: Ctx, path: string, x: unknown): void {
+  if (x === undefined) return
+  if (isObj(x)) for (const k of FILLED_IN) if (x[k] !== undefined) c.add(join(path, k), CHECK_MSG.filledIn(k))
+  if (!shape(c, path, x, ['totals'], FILLED_IN)) return
+  objects(c, join(path, 'totals'), x.totals, ['band', 'fn', 'referenceSql'], ['field', 'groupKey'], (p, t) => {
+    const group = totalBand(c, join(p, 'band'), t.band)
+    oneOf(c, join(p, 'fn'), t.fn, AGGREGATES)
+    nonBlank(c, join(p, 'field'), t.field)
+    nonBlank(c, join(p, 'referenceSql'), t.referenceSql, SQL_MAX)
+    nonBlank(c, join(p, 'groupKey'), t.groupKey, VALUE_MAX)
+    if (group && t.groupKey === undefined) c.add(join(p, 'groupKey'), CHECK_MSG.groupKey)
+  })
+}
+
+const tableOnly: KindSpec = { required: ['table'], optional: [], check: (c, p, x) => nonBlank(c, join(p, 'table'), x.table) }
+
+/** One entry per check kind; TypeScript refuses to compile if a kind of `Check` is missing here. */
+const CHECK_SPECS: { [K in Check['kind']]: KindSpec } = {
+  tableExists: tableOnly,
+  field: {
+    required: ['table', 'field', 'expect'], optional: [],
+    check: (c, p, x) => {
+      nonBlank(c, join(p, 'table'), x.table)
+      nonBlank(c, join(p, 'field'), x.field)
+      const ep = join(p, 'expect')
+      if (x.expect === undefined || !shape(c, ep, x.expect, [], FIELD_EXPECT_KEYS)) return
+      const e = x.expect
+      oneOf(c, join(ep, 'type'), e.type, DATA_TYPES)
+      const size = e.fieldSize
+      if (size !== undefined && !(typeof size === 'number' && Number.isInteger(size) && size >= 1 && size <= 255)
+        && !(typeof size === 'string' && (NUMBER_SIZES as readonly string[]).includes(size))) c.add(join(ep, 'fieldSize'), CHECK_MSG.fieldSize)
+      for (const k of ['format', 'inputMask', 'defaultValue', 'validationText'] as const) anyText(c, join(ep, k), e[k])
+      bool(c, join(ep, 'required'), e.required)
+      oneOf(c, join(ep, 'indexed'), e.indexed, INDEXED)
+      texts(c, join(ep, 'lookupValues'), e.lookupValues)
+    },
+  },
+  primaryKey: {
+    required: ['table', 'fields'], optional: [],
+    check: (c, p, x) => { nonBlank(c, join(p, 'table'), x.table); names(c, join(p, 'fields'), x.fields) },
+  },
+  validationRule: {
+    required: ['table', 'field', 'shouldPass', 'shouldFail'], optional: [],
+    check: (c, p, x) => {
+      nonBlank(c, join(p, 'table'), x.table)
+      nonBlank(c, join(p, 'field'), x.field)
+      texts(c, join(p, 'shouldPass'), x.shouldPass)
+      texts(c, join(p, 'shouldFail'), x.shouldFail)
+      if (Array.isArray(x.shouldPass) && Array.isArray(x.shouldFail) && x.shouldPass.length + x.shouldFail.length === 0) c.add(join(p, 'shouldPass'), CHECK_MSG.noSamples)
+    },
+  },
+  record: {
+    required: ['table', 'match'], optional: [],
+    check: (c, p, x) => { nonBlank(c, join(p, 'table'), x.table); match(c, join(p, 'match'), x.match) },
+  },
+  recordCount: {
+    required: ['table', 'count'], optional: [],
+    check: (c, p, x) => { nonBlank(c, join(p, 'table'), x.table); wholeMin(c, join(p, 'count'), x.count, 0) },
+  },
+  noInvalidData: tableOnly,
+  relationship: {
+    required: ['oneTable', 'oneField', 'manyTable', 'manyField', 'enforceIntegrity'], optional: [],
+    check: (c, p, x) => {
+      for (const k of ['oneTable', 'oneField', 'manyTable', 'manyField']) nonBlank(c, join(p, k), x[k])
+      bool(c, join(p, 'enforceIntegrity'), x.enforceIntegrity)
+    },
+  },
+  query: {
+    required: ['query', 'referenceSql', 'orderMatters', 'columnOrderMatters'], optional: ['sortKeys', 'parameterRuns'], filled: FILLED_IN,
+    check: (c, p, x) => {
+      nonBlank(c, join(p, 'query'), x.query)
+      nonBlank(c, join(p, 'referenceSql'), x.referenceSql, SQL_MAX)
+      bool(c, join(p, 'orderMatters'), x.orderMatters)
+      bool(c, join(p, 'columnOrderMatters'), x.columnOrderMatters)
+      names(c, join(p, 'sortKeys'), x.sortKeys)
+      objects(c, join(p, 'parameterRuns'), x.parameterRuns, ['pupil', 'reference'], [], (rp, run) => {
+        map(c, join(rp, 'pupil'), run.pupil, (vp, v) => anyText(c, vp, v))
+        items(c, join(rp, 'reference'), run.reference, (vp, v) => {
+          if (typeof v !== 'string' && !(typeof v === 'number' && Number.isFinite(v))) c.add(vp, CHECK_MSG.textOrNumber)
+        })
+      }, 1)
+    },
+  },
+  queryStructure: {
+    required: ['query'], optional: ['showsFields', 'sortedBy', 'calcAlias', 'hasParameter'],
+    check: (c, p, x) => {
+      nonBlank(c, join(p, 'query'), x.query)
+      names(c, join(p, 'showsFields'), x.showsFields)
+      sortList(c, join(p, 'sortedBy'), x.sortedBy)
+      nonBlank(c, join(p, 'calcAlias'), x.calcAlias)
+      bool(c, join(p, 'hasParameter'), x.hasParameter)
+    },
+  },
+  form: {
+    required: ['source'], optional: ['form', 'fields', 'controlKinds', 'captions', 'defaultView', 'style', 'records'],
+    check: (c, p, x) => {
+      nonBlank(c, join(p, 'source'), x.source)
+      nonBlank(c, join(p, 'form'), x.form)
+      names(c, join(p, 'fields'), x.fields)
+      map(c, join(p, 'controlKinds'), x.controlKinds, (kp, v) => { if (v === undefined) c.add(kp, MSG.missing); else oneOf(c, kp, v, FORM_CONTROL_KINDS) })
+      objects(c, join(p, 'captions'), x.captions, ['text'], ['section'], (cp, o) => {
+        nonBlank(c, join(cp, 'text'), o.text, VALUE_MAX)
+        oneOf(c, join(cp, 'section'), o.section, FORM_SECTIONS)
+      })
+      oneOf(c, join(p, 'defaultView'), x.defaultView, FORM_VIEWS)
+      objects(c, join(p, 'style'), x.style, ['field'], ['bold', 'minFontSize', 'align'], (sp, o) => {
+        nonBlank(c, join(sp, 'field'), o.field, VALUE_MAX)
+        bool(c, join(sp, 'bold'), o.bold)
+        positive(c, join(sp, 'minFontSize'), o.minFontSize)
+        oneOf(c, join(sp, 'align'), o.align, ALIGNS)
+      })
+      const rp = join(p, 'records')
+      if (x.records !== undefined && shape(c, rp, x.records, ['table', 'match'], [])) {
+        nonBlank(c, join(rp, 'table'), x.records.table)
+        match(c, join(rp, 'match'), x.records.match)
+      }
+    },
+  },
+  report: {
+    required: ['source'], optional: ['report', 'groupBy', 'sortedBy', 'titleText', 'aggregates', 'orientation', 'fitsPage', 'calculated', 'result'],
+    check: (c, p, x) => {
+      nonBlank(c, join(p, 'source'), x.source)
+      nonBlank(c, join(p, 'report'), x.report)
+      objects(c, join(p, 'groupBy'), x.groupBy, ['field'], ['dir', 'header', 'footer'], (gp, g) => {
+        nonBlank(c, join(gp, 'field'), g.field)
+        oneOf(c, join(gp, 'dir'), g.dir, SORT_DIRS)
+        bool(c, join(gp, 'header'), g.header)
+        bool(c, join(gp, 'footer'), g.footer)
+      })
+      sortList(c, join(p, 'sortedBy'), x.sortedBy)
+      nonBlank(c, join(p, 'titleText'), x.titleText, VALUE_MAX)
+      objects(c, join(p, 'aggregates'), x.aggregates, ['band', 'fn'], ['field'], (ap, a) => {
+        totalBand(c, join(ap, 'band'), a.band)
+        oneOf(c, join(ap, 'fn'), a.fn, AGGREGATES)
+        nonBlank(c, join(ap, 'field'), a.field)
+      })
+      oneOf(c, join(p, 'orientation'), x.orientation, ORIENTATIONS)
+      if (x.fitsPage !== undefined && x.fitsPage !== true) c.add(join(p, 'fitsPage'), CHECK_MSG.fitsPage)
+      objects(c, join(p, 'calculated'), x.calculated, ['expression', 'label'], [], (cp, o) => {
+        nonBlank(c, join(cp, 'expression'), o.expression, EXPRESSION_MAX)
+        nonBlank(c, join(cp, 'label'), o.label, VALUE_MAX)
+      })
+      if (x.calculated !== undefined && x.result === undefined) c.add(join(p, 'calculated'), CHECK_MSG.calculatedNeedsResult)
+      reportResult(c, join(p, 'result'), x.result)
+    },
+  },
+}
+
+/** Every check kind, in the order the documentation lists them. */
+export const CHECK_KINDS = Object.keys(CHECK_SPECS) as readonly Check['kind'][]
+
+const isKind = (k: unknown): k is Check['kind'] => typeof k === 'string' && Object.prototype.hasOwnProperty.call(CHECK_SPECS, k)
+
+/** The fields a check of this kind may have besides id, kind and failMessage (required first). */
+export function checkKindFields(kind: Check['kind']): string[] {
+  const s = CHECK_SPECS[kind]
+  return [...s.required, ...s.optional]
+}
+
+/**
+ * Validates one authored check in depth: required fields, types, enums and nested shapes for its kind.
+ * Paths are prefixed with `path` (for example `exercise.successCriteria[0].checks[1]`). Never throws;
+ * returns a deep copy.
+ */
+export function validateCheckDetails(x: unknown, path = ''): Result<AuthoredCheck> {
+  const c = new Ctx()
+  if (!isObj(x)) return { ok: false, errors: [{ path, message: MSG.notObject }] }
+  const kp = join(path, 'kind')
+  if (x.kind === undefined) c.add(kp, MSG.missing)
+  else if (typeof x.kind !== 'string') c.add(kp, MSG.notText)
+  else if (!isKind(x.kind)) c.add(kp, CHECK_MSG.unknownKind(x.kind, CHECK_KINDS))
+  if (!isKind(x.kind)) {
+    if (x.id === undefined) c.add(join(path, 'id'), MSG.missing)
+    return { ok: false, errors: c.errors }
+  }
+  const spec = CHECK_SPECS[x.kind]
+  const filled = spec.filled ?? []
+  for (const k of filled) if (x[k] !== undefined) c.add(join(path, k), CHECK_MSG.filledIn(k))
+  shape(c, path, x, ['id', 'kind', ...spec.required], ['failMessage', ...spec.optional, ...filled])
+  text(c, join(path, 'id'), x.id, 1, LIMITS.checkId)
+  text(c, join(path, 'failMessage'), x.failMessage, 1, VALUE_MAX)
+  spec.check(c, path, x)
+  return c.errors.length ? { ok: false, errors: c.errors } : { ok: true, value: structuredClone(x) as AuthoredCheck }
+}
+
+// ----- saved queries, forms and reports in an exercise's start -----
+
+function queryDef(c: Ctx, p: string, x: unknown): void {
+  if (!shape(c, p, x, ['name', 'sources', 'joins', 'columns', 'totals'], [])) return
+  nonBlank(c, join(p, 'name'), x.name)
+  names(c, join(p, 'sources'), x.sources)
+  objects(c, join(p, 'joins'), x.joins, ['leftTable', 'leftField', 'rightTable', 'rightField'], [], (jp, j) => {
+    for (const k of ['leftTable', 'leftField', 'rightTable', 'rightField']) nonBlank(c, join(jp, k), j[k])
+  })
+  objects(c, join(p, 'columns'), x.columns, ['field', 'show', 'criteria'], ['table', 'total', 'sort'], (cp, col) => {
+    nonBlank(c, join(cp, 'field'), col.field, EXPRESSION_MAX)
+    bool(c, join(cp, 'show'), col.show)
+    items(c, join(cp, 'criteria'), col.criteria, (vp, v) => anyText(c, vp, v, EXPRESSION_MAX))
+    nonBlank(c, join(cp, 'table'), col.table)
+    oneOf(c, join(cp, 'total'), col.total, TOTAL_KINDS)
+    oneOf(c, join(cp, 'sort'), col.sort, SORT_DIRS)
+  }, 1)
+  bool(c, join(p, 'totals'), x.totals)
+}
+
+function rect(c: Ctx, p: string, x: unknown): void {
+  if (!shape(c, p, x, ['x', 'y', 'w', 'h'], [])) return
+  for (const k of ['x', 'y', 'w', 'h']) if (x[k] !== undefined) finite(c, join(p, k), x[k])
+}
+
+function control(c: Ctx, p: string, o: Obj, kinds: readonly string[], form: boolean): void {
+  nonBlank(c, join(p, 'id'), o.id)
+  oneOf(c, join(p, 'kind'), o.kind, kinds)
+  nonBlank(c, join(p, 'name'), o.name)
+  anyText(c, join(p, 'caption'), o.caption)
+  anyText(c, join(p, 'source'), o.source, EXPRESSION_MAX)
+  rect(c, join(p, 'rect'), o.rect)
+  const sp = join(p, 'style')
+  if (o.style !== undefined && shape(c, sp, o.style, [], ['bold', 'italic', 'fontSize', 'align', 'format'])) {
+    bool(c, join(sp, 'bold'), o.style.bold)
+    bool(c, join(sp, 'italic'), o.style.italic)
+    positive(c, join(sp, 'fontSize'), o.style.fontSize)
+    oneOf(c, join(sp, 'align'), o.style.align, ALIGNS)
+    anyText(c, join(sp, 'format'), o.style.format)
+  }
+  if (form) texts(c, join(p, 'rowSource'), o.rowSource)
+}
+
+function section(c: Ctx, p: string, x: unknown, kinds: readonly string[], form: boolean): void {
+  if (!shape(c, p, x, ['height', 'controls'], [])) return
+  notNegative(c, join(p, 'height'), x.height)
+  const optional = form ? ['caption', 'source', 'style', 'rowSource'] : ['caption', 'source', 'style']
+  objects(c, join(p, 'controls'), x.controls, ['id', 'kind', 'name', 'rect'], optional, (cp, o) => control(c, cp, o, kinds, form))
+}
+
+function formDef(c: Ctx, p: string, x: unknown): void {
+  if (!shape(c, p, x, ['name', 'source', 'defaultView', 'width', 'header', 'detail', 'footer'], [])) return
+  nonBlank(c, join(p, 'name'), x.name)
+  nonBlank(c, join(p, 'source'), x.source)
+  oneOf(c, join(p, 'defaultView'), x.defaultView, FORM_VIEWS)
+  positive(c, join(p, 'width'), x.width)
+  for (const k of ['header', 'detail', 'footer']) section(c, join(p, k), x[k], FORM_CONTROL_KINDS, true)
+}
+
+function reportDef(c: Ctx, p: string, x: unknown): void {
+  const bands = ['reportHeader', 'pageHeader', 'detail', 'pageFooter', 'reportFooter']
+  if (!shape(c, p, x, ['name', 'source', 'groups', 'sort', 'page', 'groupHeaders', 'groupFooters', ...bands], [])) return
+  nonBlank(c, join(p, 'name'), x.name)
+  nonBlank(c, join(p, 'source'), x.source)
+  objects(c, join(p, 'groups'), x.groups, ['field', 'dir', 'header', 'footer'], [], (gp, g) => {
+    nonBlank(c, join(gp, 'field'), g.field)
+    oneOf(c, join(gp, 'dir'), g.dir, SORT_DIRS)
+    bool(c, join(gp, 'header'), g.header)
+    bool(c, join(gp, 'footer'), g.footer)
+  })
+  sortList(c, join(p, 'sort'), x.sort)
+  const pp = join(p, 'page')
+  if (shape(c, pp, x.page, ['orientation'], [])) oneOf(c, join(pp, 'orientation'), x.page.orientation, ORIENTATIONS)
+  for (const k of bands) section(c, join(p, k), x[k], REPORT_CONTROL_KINDS, false)
+  const groups = Array.isArray(x.groups) ? x.groups.length : undefined
+  for (const k of ['groupHeaders', 'groupFooters']) {
+    const kp = join(p, k)
+    const xs = list(c, kp, x[k])
+    if (!xs) continue
+    if (groups !== undefined && xs.length !== groups) c.add(kp, CHECK_MSG.groupsLength(groups))
+    xs.forEach((b, i) => { if (b !== null) section(c, join(kp, i), b, REPORT_CONTROL_KINDS, false) })
+  }
+}
+
+/** Shape of a saved query (QueryDef) in an exercise's start; [] when it is well-formed. */
+export function validateQueryDef(x: unknown, path = ''): ContentError[] {
+  const c = new Ctx()
+  queryDef(c, path, x)
+  return c.errors
+}
+/** Shape of a form (FormDef) in an exercise's start; [] when it is well-formed. */
+export function validateFormDef(x: unknown, path = ''): ContentError[] {
+  const c = new Ctx()
+  formDef(c, path, x)
+  return c.errors
+}
+/** Shape of a report (ReportDef) in an exercise's start; [] when it is well-formed. */
+export function validateReportDef(x: unknown, path = ''): ContentError[] {
+  const c = new Ctx()
+  reportDef(c, path, x)
+  return c.errors
 }

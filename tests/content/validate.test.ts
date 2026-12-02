@@ -253,3 +253,67 @@ describe('slugify', () => {
     expect(slugify('ÆØÅ œ Þ ł đ', none)).toBe('aeoa-oe-th-l-d')
   })
 })
+
+describe('review fixes: JSON data, reserved keys and ids, body size', () => {
+  const withCheck = (check: unknown) => {
+    const l = lesson() as any
+    l.exercise.successCriteria = [{ id: 'a', text: 'A', checks: [check] }]
+    return validateLesson(l)
+  }
+  it('reports non-JSON values with a path instead of throwing', () => {
+    expect(() => withCheck({ id: 'k', kind: 'tableExists', table: () => 1 })).not.toThrow()
+    expectError(withCheck({ id: 'k', kind: 'tableExists', table: () => 1 }), 'exercise.successCriteria[0].checks[0].table', /plain JSON/)
+    expectError(withCheck({ id: 'k', kind: 'x', when: new Date(0) }), 'exercise.successCriteria[0].checks[0].when', /plain JSON/)
+    expectError(withCheck({ id: 'k', kind: 'x', n: NaN }), 'exercise.successCriteria[0].checks[0].n', /plain JSON/)
+    expectError(withCheck({ id: 'k', kind: 'x', s: Symbol('s') }), 'exercise.successCriteria[0].checks[0].s', /plain JSON/)
+    const l = lesson() as any
+    l.exercise.start.savedQueries = [{ name: 'q', sources: new Map() }]
+    expectError(validateLesson(l), 'exercise.start.savedQueries[0].sources', /plain JSON/)
+  })
+  it('reports cycles instead of overflowing the stack', () => {
+    const cyclic: any = { id: 'k', kind: 'x' }
+    cyclic.self = cyclic
+    const r = withCheck(cyclic)
+    expect(r.ok).toBe(false)
+    expect(errorsOf(r).some(e => e.path.startsWith('exercise.successCriteria[0].checks[0].self') && /Nested more than 64/.test(e.message))).toBe(true)
+  })
+  it('rejects __proto__, constructor and prototype keys deep inside checks, start objects and the example', () => {
+    const evil = JSON.parse('{"id":"k","kind":"record","match":{"__proto__":{"polluted":1}}}')
+    expectError(withCheck(evil), 'exercise.successCriteria[0].checks[0].match.__proto__', /"__proto__" is not allowed/)
+    expectError(withCheck({ id: 'k', kind: 'x', a: [{ constructor: 1 }] }), 'exercise.successCriteria[0].checks[0].a[0].constructor', /not allowed/)
+    const l = lesson() as any
+    l.exercise.start.forms = [{ name: 'f', detail: { prototype: {} } }]
+    l.exercise.example = JSON.parse('{"model":{"tables":[],"relationships":[],"queries":[]},"data":{"tblX":[{"__proto__":{"x":1}}]}}')
+    const r = validateLesson(l)
+    expectError(r, 'exercise.start.forms[0].detail.prototype', /not allowed/)
+    expectError(r, 'exercise.example.data.tblX[0].__proto__', /not allowed/)
+    expect(({} as any).polluted).toBeUndefined()
+  })
+  it('keeps JSON values exactly (no trimming inside checks)', () => {
+    const check = { id: 'k', kind: 'record', table: 'tblX', match: { Name: '  spaced  ', n: 1, b: false, z: null }, list: [1, 'a'] }
+    const r = withCheck(check)
+    expect(r.ok).toBe(true)
+    if (r.ok) expect((r.value.exercise.successCriteria[0] as any).checks[0]).toEqual(check)
+  })
+  it('measures the body before trimming', () => {
+    const padded = ' '.repeat(10) + 'x'.repeat(LIMITS.bodyHtml - 5)
+    expectError(validateLesson({ ...lesson(), bodyHtml: padded }), 'bodyHtml', /at most 204800 characters \(it has 204805\)/)
+    expect(validateLesson({ ...lesson(), bodyHtml: 'x'.repeat(LIMITS.bodyHtml) }).ok).toBe(true)
+  })
+  it('rejects reserved ids', () => {
+    for (const id of ['constructor', 'prototype']) {
+      expectError(validateUnit({ ...unit(), id }), 'id', new RegExp(`"${id}" is a reserved word`))
+      expectError(validateLesson({ ...lesson(), id }), 'id', /reserved word/)
+      expectError(validateLesson({ ...lesson(), unitId: id }), 'unitId', /reserved word/)
+    }
+    const l = lesson() as any
+    l.exercise.successCriteria[0].id = 'constructor'
+    expectError(validateLesson(l), 'exercise.successCriteria[0].id', /reserved word/)
+    for (const id of ['__proto__', 'toString', 'valueOf', 'hasOwnProperty']) expectError(validateUnit({ ...unit(), id }), 'id', /slug|reserved/)
+  })
+  it('slugify never returns a reserved id', () => {
+    expect(slugify('Constructor', new Set())).toBe('constructor-2')
+    expect(slugify('prototype', new Set(['prototype-2']))).toBe('prototype-3')
+    expect(slugify('__proto__', new Set())).toBe('proto')
+  })
+})

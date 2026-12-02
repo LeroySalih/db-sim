@@ -1,22 +1,32 @@
 // @vitest-environment jsdom
 // The lesson HTML sanitiser (Plan 5 Task 1). Lesson HTML comes from a tool call and is rendered in
 // pupils' browsers, so everything outside a small allow-list must go, and what goes is reported.
-import { describe, expect, it } from 'vitest'
-import { MAX_DATA_IMAGE_CHARS, sanitizeLessonHtml } from '../../src/content/sanitize'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MAX_DATA_IMAGE_CHARS, SANITIZE_LIMITS, sanitizeLessonHtml } from '../../src/content/sanitize'
 
 const ALLOWED_TAGS = new Set(['p', 'br', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'strong', 'em', 'u', 'code', 'pre', 'blockquote',
   'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img', 'a', 'span', 'div'])
 const ATTRS: Record<string, string[]> = { a: ['class', 'href', 'rel', 'target'], img: ['class', 'src', 'alt', 'width', 'height'] }
-const SAFE_SRC = /^(lesson-assets\/[A-Za-z0-9_.-]+|data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+)$/
+const SAFE_SRC = /^(lesson-assets\/[A-Za-z0-9][A-Za-z0-9_.-]*\.(png|jpe?g|gif|webp)|data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+)$/i
 const SAFE_HREF = /^(https?:|mailto:)/
 
 /** Parses the output the way a browser would and checks every element and attribute against the allow-list. */
 function assertSafe(html: string) {
-  expect(html).not.toMatch(/<script/i)
-  expect(html).not.toMatch(/javascript:/i)
-  expect(html).not.toMatch(/vbscript:/i)
-  expect(html).not.toMatch(/data:text/i)
-  expect(html).not.toMatch(/<\s*(svg|math|style|iframe|object|embed|form|input|base|meta|link|noscript|template)\b/i)
+  // String checks on the markup only: text such as "&lt;a href=javascript:…&gt;" is shown, not run.
+  const markupTpl = document.createElement('template')
+  markupTpl.innerHTML = html
+  const walker = document.createTreeWalker(markupTpl.content, NodeFilter.SHOW_TEXT)
+  const texts: Node[] = []
+  while (walker.nextNode()) texts.push(walker.currentNode)
+  for (const t of texts) t.parentNode?.removeChild(t)
+  const markup = markupTpl.innerHTML
+  expect(markup, html).not.toMatch(/<script/i)
+  expect(markup, html).not.toMatch(/javascript:/i)
+  expect(markup, html).not.toMatch(/vbscript:/i)
+  expect(markup, html).not.toMatch(/data:text/i)
+  expect(markup, html).not.toMatch(/<\s*(svg|math|style|iframe|object|embed|form|input|base|meta|link|noscript|template)\b/i)
+  // And on the raw output for tags, whatever the parser makes of them.
+  expect(html, html).not.toMatch(/<(script|svg|math|style|iframe|object|embed|form|input|base|meta|link|noscript|template)\b/i)
   const tpl = document.createElement('template')
   tpl.innerHTML = html
   for (const el of Array.from(tpl.content.querySelectorAll('*'))) {
@@ -26,6 +36,7 @@ function assertSafe(html: string) {
     for (const a of Array.from(el.attributes)) {
       expect(a.name, `${a.name} on <${tag}> in ${html}`).not.toMatch(/^on/i)
       expect((ATTRS[tag] ?? ['class']).includes(a.name), `${a.name} on <${tag}> in ${html}`).toBe(true)
+      if (a.name === 'class') for (const t of a.value.split(' ')) expect(t, `class in ${html}`).toMatch(/^lesson-[a-z0-9-]{1,40}$/)
     }
     if (tag === 'a' && el.hasAttribute('href')) {
       expect(el.getAttribute('href')).toMatch(SAFE_HREF)
@@ -39,7 +50,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const SVG_B64 = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>')
 
 // Each attack string: the sanitised output must be safe, and must not keep the thing named in `gone`.
-const ATTACKS: { name: string; html: string; removed?: RegExp }[] = [
+const ATTACKS: { name: string; html: string; removed?: RegExp; exact?: string }[] = [
   { name: 'script element', html: '<p>hi</p><script>alert(1)</script>', removed: /<script> element/ },
   { name: 'uppercase script', html: '<SCRIPT SRC=//evil.example/x.js></SCRIPT>', removed: /<script> element/ },
   { name: 'img onerror', html: '<img src=x onerror=alert(1)>', removed: /onerror attribute/ },
@@ -81,14 +92,14 @@ const ATTACKS: { name: string; html: string; removed?: RegExp }[] = [
   { name: 'link stylesheet', html: '<link rel="stylesheet" href="https://evil.example/x.css">', removed: /<link> element/ },
   { name: 'meta refresh', html: '<meta http-equiv="refresh" content="0;url=https://evil.example">', removed: /<meta> element/ },
   { name: 'base href', html: '<base href="https://evil.example/"><img src="lesson-assets/a.png">', removed: /<base> element/ },
-  { name: 'mXSS svg p style', html: '<svg></p><style><a id="</style><img src=1 onerror=alert(1)>">' },
-  { name: 'mXSS math mtext', html: '<math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;/mglyph&gt;&lt;img&Tab;src=1&Tab;onerror=alert(1)&gt;">' },
-  { name: 'mXSS noscript', html: '<noscript><p title="</noscript><img src=x onerror=alert(1)>">' },
-  { name: 'mXSS form in math', html: '<form><math><mtext></form><form><mglyph><style></math><img src onerror=alert(1)>' },
-  { name: 'template', html: '<template><img src=x onerror=alert(1)></template>' },
-  { name: 'comment script', html: '<!--><script>alert(1)</script>-->', removed: /<script> element/ },
+  { name: 'mXSS svg p style', html: '<svg></p><style><a id="</style><img src=1 onerror=alert(1)>">', exact: '<p></p>"&gt;' },
+  { name: 'mXSS math mtext', html: '<math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;/mglyph&gt;&lt;img&Tab;src=1&Tab;onerror=alert(1)&gt;">', exact: '' },
+  { name: 'mXSS noscript', html: '<noscript><p title="</noscript><img src=x onerror=alert(1)>">', exact: '' },
+  { name: 'mXSS form in math', html: '<form><math><mtext></form><form><mglyph><style></math><img src onerror=alert(1)>', exact: '' },
+  { name: 'template', html: '<template><img src=x onerror=alert(1)></template>', exact: '' },
+  { name: 'comment script', html: '<!--><script>alert(1)</script>-->', removed: /<script> element/, exact: '--&gt;' },
   { name: 'comment kept out', html: '<p>a<!-- secret --></p>', removed: /comment/ },
-  { name: 'CDATA', html: '<![CDATA[<script>alert(1)</script>]]><p>x</p>' },
+  { name: 'CDATA', html: '<![CDATA[<script>alert(1)</script>]]><p>x</p>', exact: 'alert(1)]]&gt;<p>x</p>' },
   { name: 'unclosed tags', html: '<p><a href="javascript:alert(1)"><img src=x onerror=alert(1)' },
   { name: 'unclosed script', html: '<p>x<script>alert(1)' },
   { name: 'attribute breakout', html: '<img src="lesson-assets/a.png" alt="x" /onerror=alert(1)//>' },
@@ -107,7 +118,9 @@ describe('sanitizeLessonHtml: attacks', () => {
   for (const a of ATTACKS) {
     it(`sanitize rejects ${a.name}`, () => {
       const r = sanitizeLessonHtml(a.html)
+      expect(r.error).toBeUndefined()
       assertSafe(r.html)
+      if (a.exact !== undefined) expect(r.html).toBe(a.exact)
       expect(r.removed.length, `nothing reported removed for ${a.html}`).toBeGreaterThan(0)
       if (a.removed) expect(r.removed.join(' | ')).toMatch(a.removed)
       // idempotent, and nothing more to remove the second time
@@ -125,7 +138,7 @@ const GOOD = [
   '<table><thead><tr><th>Field</th><th>Type</th></tr></thead><tbody><tr><td>Price</td><td>Currency</td></tr></tbody></table>',
   '<pre><code>SELECT * FROM tblBooks;</code></pre><p>Inline <code>Price &gt; 10</code></p>',
   '<blockquote>Remember: save first.</blockquote>',
-  '<div class="tip"><span class="key">Ctrl</span> + S</div>',
+  '<div class="lesson-tip"><span class="lesson-key lesson-2">Ctrl</span> + S</div>',
   '<p><a href="https://example.com/help?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">Help</a></p>',
   '<p><a href="mailto:teacher@example.com" rel="noopener noreferrer">Email</a></p>',
   '<p><img src="lesson-assets/3f2a9c-design-view.png" alt="Design View" width="400" height="300"></p>',
@@ -173,17 +186,20 @@ describe('sanitizeLessonHtml: links', () => {
 })
 
 describe('sanitizeLessonHtml: images', () => {
-  it('removes an oversize data: image', () => {
+  // The whole body is limited to 200 KB, the same as one data: image, so an oversize image always
+  // makes the body too long: the text is refused with an error rather than an image dropped.
+  it('refuses a body with an oversize data: image', () => {
     const big = 'data:image/png;base64,' + 'A'.repeat(MAX_DATA_IMAGE_CHARS)
     const r = sanitizeLessonHtml(`<p>x<img src="${big}" alt="big"></p>`)
-    expect(r.html).toBe('<p>x</p>')
-    expect(r.removed.join(' | ')).toMatch(/img src not allowed: data:image\/png;base64,A+… \(too large/)
+    expect(r.html).toBe('')
+    expect(r.error).toBe(`The text is too long: it has ${big.length + 30} characters; the limit is 204800.`)
   })
-  it('keeps a data: image just under the limit', () => {
-    const ok = 'data:image/png;base64,' + 'A'.repeat(MAX_DATA_IMAGE_CHARS - 'data:image/png;base64,'.length)
+  it('keeps a large data: image that fits in the body', () => {
+    const ok = 'data:image/png;base64,' + 'A'.repeat(150 * 1024)
     const r = sanitizeLessonHtml(`<img src="${ok}">`)
     expect(r.removed).toEqual([])
-    expect(r.html).toContain(ok)
+    expect(r.error).toBeUndefined()
+    expect(r.html).toBe(`<img src="${ok}">`)
   })
   it('removes an image without src', () => {
     const r = sanitizeLessonHtml('<p><img alt="nothing"></p>')
@@ -226,8 +242,8 @@ describe('sanitizeLessonHtml: reporting and isolation', () => {
   })
   it('handles empty and plain text', () => {
     expect(sanitizeLessonHtml('')).toEqual({ html: '', removed: [] })
-    // DOMPurify returns text without any '<' unchanged: it cannot create an element or attribute.
-    expect(sanitizeLessonHtml('just text & more')).toEqual({ html: 'just text & more', removed: [] })
+    // Text is canonicalised the way the page will serialise it.
+    expect(sanitizeLessonHtml('just text & more')).toEqual({ html: 'just text &amp; more', removed: [] })
     expect(sanitizeLessonHtml('a &lt;script&gt; b').html).toBe('a &lt;script&gt; b')
   })
   it('is idempotent on mixed content', () => {
@@ -243,5 +259,194 @@ describe('sanitizeLessonHtml: reporting and isolation', () => {
   })
   it('accepts an explicit window', () => {
     expect(sanitizeLessonHtml('<p onclick="x">a</p>', { window }).html).toBe('<p>a</p>')
+  })
+})
+
+describe('sanitizeLessonHtml: class names (review fix 1)', () => {
+  const one = (html: string) => sanitizeLessonHtml(html)
+  it('keeps lesson-* class tokens', () => {
+    expect(one('<div class="lesson-note">x</div>')).toEqual({ html: '<div class="lesson-note">x</div>', removed: [] })
+    expect(one('<p class="lesson-a lesson-b-2">x</p>').html).toBe('<p class="lesson-a lesson-b-2">x</p>')
+  })
+  it('drops app class names that could cover the page', () => {
+    expect(one('<div class="dialog-backdrop"><a href="https://evil.example">Session expired - log in</a></div>')).toEqual({
+      html: '<div><a href="https://evil.example" rel="noopener noreferrer">Session expired - log in</a></div>',
+      removed: ['class token not allowed: dialog-backdrop'],
+    })
+    for (const c of ['context-menu', 'ts-list', 'shell', 'lesson-', 'LESSON-NOTE', 'lesson-Note', 'lesson_note']) {
+      expect(one(`<div class="${c}">x</div>`), c).toEqual({ html: '<div>x</div>', removed: [`class token not allowed: ${c}`] })
+    }
+  })
+  it('keeps the allowed tokens of a mixed class', () => {
+    expect(one('<div class="lesson-a b">x</div>')).toEqual({ html: '<div class="lesson-a">x</div>', removed: ['class token not allowed: b'] })
+    expect(one('<div class="shell lesson-a  dialog-backdrop lesson-a">x</div>')).toEqual({
+      html: '<div class="lesson-a">x</div>', removed: ['class token not allowed: shell', 'class token not allowed: dialog-backdrop'],
+    })
+  })
+  it('drops a huge class string', () => {
+    const huge = 'lesson-' + 'a'.repeat(5000)
+    const r = one(`<div class="${huge}">x</div>`)
+    expect(r.html).toBe('<div>x</div>')
+    expect(r.removed).toEqual([`class token not allowed: ${huge.slice(0, 60)}…`])
+    expect(one(`<div class="lesson-${'a'.repeat(41)}">x</div>`).html).toBe('<div>x</div>')
+    expect(one(`<div class="lesson-${'a'.repeat(40)}">x</div>`).html).toBe(`<div class="lesson-${'a'.repeat(40)}">x</div>`)
+  })
+  it('drops an empty class', () => {
+    expect(one('<p class="">x</p>')).toEqual({ html: '<p>x</p>', removed: ['class attribute'] })
+  })
+})
+
+describe('sanitizeLessonHtml: limits and errors (review fix 2)', () => {
+  const timed = (html: string) => {
+    const t0 = performance.now()
+    const r = sanitizeLessonHtml(html)
+    return { r, ms: performance.now() - t0 }
+  }
+  const deep = (n: number) => '<div>'.repeat(n) + 'x' + '</div>'.repeat(n)
+  it('refuses 5,000-deep nesting quickly', () => {
+    const { r, ms } = timed(deep(5000))
+    expect(ms).toBeLessThan(500)
+    expect(r).toEqual({ html: '', removed: [], error: 'The text is too complicated: its tags are nested more than 100 deep.' })
+  })
+  it('refuses 10,000-deep nesting quickly', () => {
+    const { r, ms } = timed('<div>'.repeat(10000))
+    expect(ms).toBeLessThan(500)
+    expect(r.html).toBe('')
+    expect(r.error).toBe('The text is too complicated: its tags are nested more than 100 deep.')
+  })
+  it('refuses 30,000 open <b> tags quickly', () => {
+    const { r, ms } = timed('<b>'.repeat(30000))
+    expect(ms).toBeLessThan(500)
+    expect(r.error).toBe('The text is too complicated: its tags are nested more than 100 deep.')
+  })
+  it('refuses more than 5,000 tags even when flat', () => {
+    const { r, ms } = timed('<br>'.repeat(5001))
+    expect(ms).toBeLessThan(500)
+    expect(r).toEqual({ html: '', removed: [], error: 'The text is too complicated: it has more than 5000 tags.' })
+    expect(sanitizeLessonHtml('<br>'.repeat(5000)).error).toBeUndefined()
+  })
+  it('refuses 3,000 × <table><tr><td> quickly', () => {
+    const { r, ms } = timed('<table><tr><td>'.repeat(3000))
+    expect(ms).toBeLessThan(500)
+    expect(r.error).toMatch(/^The text is too complicated: /)
+    expect(r.html).toBe('')
+  })
+  it('refuses nesting deeper than 100 even with few tags', () => {
+    const { r, ms } = timed(deep(101))
+    expect(ms).toBeLessThan(500)
+    expect(r).toEqual({ html: '', removed: [], error: 'The text is too complicated: its tags are nested more than 100 deep.' })
+  })
+  it('keeps 90-deep valid HTML', () => {
+    const html = deep(90)
+    expect(sanitizeLessonHtml(html)).toEqual({ html, removed: [] })
+    expect(SANITIZE_LIMITS).toEqual({ maxChars: 204800, maxTags: 5000, maxDepth: 100 })
+  })
+  it('void tags and closed tags do not count as depth', () => {
+    const html = '<p>a<br><img src="lesson-assets/a.png"></p>'.repeat(300)
+    expect(sanitizeLessonHtml(html)).toEqual({ html, removed: [] })
+  })
+  it('tags inside quoted attributes, comments and scripts are not counted', () => {
+    const r = sanitizeLessonHtml(`<p title="${'<b>'.repeat(200)}">x</p><!--${'<b>'.repeat(6000)}--><script>${'<b>'.repeat(6000)}</script>`)
+    expect(r.error).toBeUndefined()
+    expect(r.html).toBe('<p>x</p>')
+  })
+  it('refuses text over 200 KB', () => {
+    const r = sanitizeLessonHtml('x'.repeat(204801))
+    expect(r).toEqual({ html: '', removed: [], error: 'The text is too long: it has 204801 characters; the limit is 204800.' })
+  })
+  it('refuses non-text input without throwing', () => {
+    for (const x of [null, undefined, 3, {}, ['<p>']]) {
+      expect(sanitizeLessonHtml(x as unknown as string)).toEqual({ html: '', removed: [], error: 'Lesson text must be text.' })
+    }
+  })
+  it('says when nothing could be kept', () => {
+    // The parser drops a stray </p>-less end tag silently; nothing is reported, nothing kept.
+    expect(sanitizeLessonHtml('</div>')).toEqual({ html: '', removed: [], error: 'Nothing could be kept from this text.' })
+  })
+  it('reports a <frameset> the parser drops', () => {
+    expect(sanitizeLessonHtml('<frameset><frame src="https://evil.example"></frameset>')).toEqual({
+      html: '', removed: ['<frameset> element', '<frame> element'],
+    })
+  })
+  it('reports tags typed for the document wrapper', () => {
+    const r = sanitizeLessonHtml('<body onload="alert(1)"><p>x</p></body>')
+    expect(r.html).toBe('<p>x</p>')
+    expect(r.removed).toEqual(['onload attribute', '<body> element'])
+  })
+  describe('without a DOM', () => {
+    afterEach(() => vi.unstubAllGlobals())
+    it('returns an error, not a throw', () => {
+      vi.stubGlobal('window', undefined)
+      expect(sanitizeLessonHtml('<p>x</p>')).toEqual({
+        html: '', removed: [], error: 'The lesson text cannot be cleaned here: no DOM is available (in Node, pass { window } from jsdom).',
+      })
+    })
+  })
+})
+
+describe('sanitizeLessonHtml: minor review fixes', () => {
+  it('accepts _BLANK as _blank', () => {
+    expect(sanitizeLessonHtml('<a href="https://example.com" target="_BLANK">x</a>')).toEqual({
+      html: '<a href="https://example.com" target="_blank" rel="noopener noreferrer">x</a>', removed: [],
+    })
+  })
+  it('strips is=""', () => {
+    for (const html of ['<p is="">x</p>', '<p is="x-evil">x</p>', '<span IS="a-b">x</span>']) {
+      const r = sanitizeLessonHtml(html)
+      expect(r.html).not.toMatch(/\bis=/i)
+      expect(r.removed).toEqual(['is attribute'])
+    }
+  })
+  it('only accepts image file names under lesson-assets', () => {
+    for (const ok of ['lesson-assets/3f2a9c1d-design-view.png', 'lesson-assets/a.JPG', 'lesson-assets/a.jpeg', 'lesson-assets/b_c.gif', 'lesson-assets/x.webp']) {
+      expect(sanitizeLessonHtml(`<img src="${ok}">`).removed, ok).toEqual([])
+    }
+    for (const bad of ['lesson-assets/x.html', 'lesson-assets/.', 'lesson-assets/..png', 'lesson-assets/a..png', 'lesson-assets/.a.png',
+      'lesson-assets/a.svg', 'lesson-assets/a', 'lesson-assets/-a.png', `lesson-assets/${'a'.repeat(82)}.png`, 'lesson-assets/a.png?x=1']) {
+      const r = sanitizeLessonHtml(`<img src="${bad}">`)
+      expect(r.html, bad).toBe('')
+      expect(r.removed, bad).toEqual([`img src not allowed: ${bad.length > 60 ? bad.slice(0, 60) + '…' : bad}`])
+    }
+  })
+})
+
+describe('sanitizeLessonHtml: fixed point (fuzz)', () => {
+  // mulberry32: a small seeded generator, so failures can be reproduced.
+  const rng = (seed: number) => () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const FRAGMENTS = ['<p>', '</p>', '<ul>', '</ul>', '<ol>', '<li>', '</li>', '<table>', '<tr>', '<td>', '</td>', '<th>', '<thead>', '<tbody>',
+    '</table>', '<div class="lesson-x">', '</div>', '<span>', '<strong>', '</strong>', '<em>', '<u>', '<pre>', '<code>', '<blockquote>',
+    '<h2>', '</h2>', '<br>', '<a href="https://x.example">', '<a href="javascript:alert(1)">', '</a>', '<img src="lesson-assets/a.png">',
+    '<img src=x onerror=alert(1)>', '<svg>', '</svg>', '<math>', '<mtext>', '<mglyph>', '<style>', '</style>', '<noscript>', '</noscript>',
+    '<template>', '<select>', '<option>', '<form>', '</form>', '<textarea>', '<!--', '-->', '<![CDATA[', ']]>', '"', "'", '>', '</', '<',
+    'text', ' ', '&amp;', '&lt;', '<b>', '<h1>', '<script>alert(1)</script>', '<p class="dialog-backdrop">', '<a target="_BLANK" href="https://y.example">']
+  it('sanitise(sanitise(x)) === sanitise(x) and survives a re-parse, for 2,000 random fragments', () => {
+    const next = rng(20261202)
+    const tpl = document.createElement('template')
+    for (let i = 0; i < 2000; i++) {
+      const n = 1 + Math.floor(next() * 10)
+      let html = ''
+      for (let j = 0; j < n; j++) html += FRAGMENTS[Math.floor(next() * FRAGMENTS.length)]
+      const once = sanitizeLessonHtml(html)
+      if (once.error) { expect(once.html, html).toBe(''); continue }
+      assertSafe(once.html)
+      const twice = sanitizeLessonHtml(once.html)
+      expect(twice.html, html).toBe(once.html)
+      tpl.innerHTML = once.html
+      expect(tpl.innerHTML, html).toBe(once.html)
+    }
+  }, 60_000)
+  it('canonicalises structure the parser would change', () => {
+    for (const html of ['<p><ul><li>a</li></ul>', '<li><li>a', '<table><td>x', '<p><div>x</div>']) {
+      const r = sanitizeLessonHtml(html)
+      const tpl = document.createElement('template')
+      tpl.innerHTML = r.html
+      expect(tpl.innerHTML, html).toBe(r.html)
+      expect(sanitizeLessonHtml(r.html).html).toBe(r.html)
+    }
   })
 })

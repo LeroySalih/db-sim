@@ -371,6 +371,56 @@ Each validator message comes with the path of the value at fault (for example `e
 - Id differs from where the file is stored (src/content/validate): Must be "<expected>" (where this file is stored), got "<value>".
 - Removed from lesson HTML (src/content/sanitize, the `removed` list): "<tag> element"; "<name> attribute"; "comment"; "CDATA section"; "link href not allowed: <value>"; "target attribute not allowed: <value>"; "img src not allowed: <value>"; "img src not allowed: <value> (too large: <n> characters; the limit is 204800)"; "<width|height> attribute not allowed: <value>"; "<img> element without an allowed src". Values are cut to 60 characters (…) and control characters shown as \uXXXX.
 
+### Lesson checks, scenarios, compiling and validate_lesson (Plan 5 Task 2, shown to the MCP client)
+
+Check and start errors come with a path (for example `exercise.successCriteria[0].checks[1].expect.type`); `validate_lesson` problems and warnings are single sentences (warnings are prefixed with their path). `<…>` marks a value filled in.
+
+- Blank name in a check (src/content/validate): Must not be empty.
+- Not one of the allowed values (src/content/validate): Must be one of "<a>", "<b>", … (got <value>).
+- Unknown check kind (src/content/validate): Unknown check kind "<kind>". Use one of: <kind, kind, …> (describe_check_kinds explains each).
+- Field the compiler fills in (src/content/validate): Remove "<referenceModel|visible|hidden>": it is filled in from the lesson's scenario when the lesson is compiled.
+- Empty list (src/content/validate): Give at least one item.
+- Bad count (src/content/validate): Expected a whole number of <min> or more.
+- Bad size (src/content/validate): Expected a number greater than 0.
+- Bad height (src/content/validate): Expected a number of 0 or more.
+- Bad match value (src/content/validate): Expected text, a number, true/false or null.
+- Bad parameter value (src/content/validate): Expected text or a number.
+- Empty match (src/content/validate): Give at least one field to match.
+- Validation rule check without samples (src/content/validate): Give at least one value in "shouldPass" or "shouldFail".
+- Bad field size (src/content/validate): Expected a whole number of characters from 1 to 255, or one of "Byte", "Integer", "LongInteger", "Single", "Double".
+- Bad total band (src/content/validate): Expected "reportFooter" or { "groupFooter": <group level, 0 = outermost> }.
+- Group Footer total without its group (src/content/validate): A Group Footer total needs "groupKey": the group's value as the report prints it (for example "Sci-Fi").
+- Calculated check without result (src/content/validate): A "calculated" check needs "result" so the report can be built on the data: add "result": { "totals": [] }.
+- fitsPage not true (src/content/validate): "fitsPage" can only be true; leave it out otherwise.
+- Report bands not matching the groups (src/content/validate): Must have one entry per group (<n>); use null for a group without this band.
+- Scenario "library" (src/content/scenarios, list_scenarios): School library. A school library with 40 books (tblBooks), 40 members (tblMembers) and 50 loans (tblLoans). Every table has a primary key and the loans are linked to books and members by relationships that enforce referential integrity.
+- Scenario "library-no-keys" (src/content/scenarios, list_scenarios): School library without keys. The same school library (tblBooks, tblMembers, tblLoans and their data) with no primary keys and no relationships, for lessons where pupils set primary keys and create relationships themselves.
+- Unknown scenario (src/content/scenarios): Unknown scenario "<id>". Use one of: <id, id, …> (list_scenarios describes them).
+- Unknown table in start.tables (src/content/scenarios): The scenario has no table called "<name>". Its tables are: <table, table, …>.
+- Duplicate object name in the start (src/content/scenarios): There is already a saved query, form or report called "<name>" in the starting database: give each one a different name.
+- Saved query does not compile (src/content/scenarios): The saved query "<name>" does not work in the starting database: <Access's error message>
+- Form does not fit its source (src/content/scenarios): The form "<name>" does not fit the starting database: <formSourceProblem message>
+- Report does not fit its source (src/content/scenarios): The report "<name>" does not fit the starting database: <reportSourceProblem message>
+- Start could not be made (src/content/scenarios): The starting database could not be made: <error>
+- Warning, table not in the start (src/content/compile): The table "<table>" is not in the starting database: this is fine only if the pupil creates it.
+- Warning, field not in the start (src/content/compile): The table "<table>" in the starting database has no field "<field>": this is fine only if the pupil adds it.
+- Warning, form/report source not in the start (src/content/compile): There is no table or saved query called "<name>" in the starting database: this is fine only if the pupil creates it.
+- Compiler failure (src/content/compile): The lesson could not be compiled: <error>
+- Only self-check criteria (src/content/validateLesson): Add at least one success criterion with checks: with only self-check criteria the exercise can never be marked.
+- Criterion passes at the start (src/content/validateLesson): Criterion "<id>" already passes before the pupil does anything: change its checks or the starting database so that it fails at the start.
+- Check unsure at the start (src/content/validateLesson): Criterion "<id>", check <n> can't be checked at the start: <check message>
+- No model answer (src/content/validateLesson): There is no model answer: add a model answer with set_example_solution so the checks can be tried. A lesson cannot be published without one.
+- Model answer not a database (src/content/validateLesson): The model answer is not a database: it needs "model" (with "tables", "relationships" and "queries" lists) and "data".
+- Criterion fails with the model answer (src/content/validateLesson): Criterion "<id>" fails with the model answer: <check message>
+- … and only the hidden data disagrees (appended to the line above): The model answer and the reference agree on the visible data but not on the hidden data, so one of them only works for the visible rows (for example a hard-coded list of IDs or a typed-in total).
+- Check unsure with the model answer (src/content/validateLesson): Criterion "<id>", check <n> can't be checked with the model answer: <check message>
+- Scenario data would not load (src/content/validateLesson): Criterion "<id>", check <n>: the scenario's <visible|hidden> data could not be loaded: <error>
+- Reference SQL error (src/content/validateLesson): Criterion "<id>", check <n>: <the reference SQL | the reference SQL of total <k>> does not run on the <visible|hidden> data: <SQLite error>
+- Total's reference SQL gives no rows (src/content/validateLesson): Criterion "<id>", check <n>: the reference SQL of total <k> gives no rows on the <visible|hidden> data; the first column of the first row is the expected total.
+- Sort key not in the reference result (src/content/validateLesson): Criterion "<id>", check <n>: the sort key "<key>" is not a column of the reference result (<column, column, …>).
+- Validation failure (src/content/validateLesson): The lesson could not be validated: <error>
+- describe_check_kinds (src/content/describe): one purpose sentence per kind and one description per field, plus the common fields id ("Required. A short id, unique in the lesson (the compiler renames it <criterionId>/<n>)."), kind ("Required. One of the kinds below.") and failMessage ("Optional. Shown to the pupil instead of the built-in message when the check fails (not when it is unsure)."), and the reference SQL rules ("SQLite SQL run on the scenario's data: Yes/No values are -1/0, round with ACC_ROUND(x, n), today is ACC_DATE(), dates are ISO text ('2018-01-01'), add COLLATE NOCASE to text comparisons."). The full text is in src/content/describe.ts (DOCS), to be reviewed there.
+
 ## Check in real Access
 
 Wording to confirm against UK Access:
