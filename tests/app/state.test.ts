@@ -117,6 +117,25 @@ describe('op queue', () => {
     expect(commits).toEqual([['op1'], ['op1', 'op2']])
   })
 
+  it('drain waits for every queued operation, including ones queued while waiting', async () => {
+    let current = ws0()
+    const run = createOpQueue({ get: () => current, commit: (ws) => (current = ws), fail: () => {} })
+    await run.drain() // nothing queued: resolves
+    void run(async (ws): Promise<OpResult> => {
+      await delay(20)
+      void run(async (w): Promise<OpResult> => {
+        await delay(5)
+        return { ok: true, value: tag(w, 'op2') }
+      })
+      return { ok: true, value: tag(ws, 'op1') }
+    })
+    await run.drain()
+    expect(Object.keys(current.autoCounters)).toEqual(expect.arrayContaining(['op1', 'op2']))
+    // A failing op does not make drain reject.
+    void run(() => ({ ok: false, message: 'nope' }))
+    await expect(run.drain()).resolves.toBeUndefined()
+  })
+
   it('a failed operation reports and leaves the workspace unchanged', async () => {
     const start = ws0()
     let current = start

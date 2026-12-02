@@ -15,6 +15,8 @@ export interface AppApi {
   dispatch: (action: Action) => void
   /** Runs a workspace operation after every earlier one; commits it, or shows its error. */
   run: (op: Op) => Promise<OpResult>
+  /** Resolves once every workspace operation queued so far has finished. */
+  drain: () => Promise<void>
   /** Shows a message box and resolves with the `value` of the button chosen. */
   confirm: (spec: DialogSpec) => Promise<string>
   /** Called by the dialog component when the user answers the current dialog. */
@@ -109,9 +111,10 @@ export function AppProvider({
     return () => window.removeEventListener('beforeunload', warn)
   }, [unsaved])
 
+  const drain = run.drain
   const api = useMemo(
-    () => ({ state, getState, dispatch, run, confirm, answerDialog }),
-    [state, getState, dispatch, run, confirm, answerDialog],
+    () => ({ state, getState, dispatch, run, drain, confirm, answerDialog }),
+    [state, getState, dispatch, run, drain, confirm, answerDialog],
   )
   return <AppContext.Provider value={api}>{children}</AppContext.Provider>
 }

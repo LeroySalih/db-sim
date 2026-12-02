@@ -246,9 +246,15 @@ export type Op = (ws: Workspace) => Promise<OpResult> | OpResult
  * one is reported through `fail` and leaves the workspace unchanged. A thrown error counts as a
  * failure (its message is reported) and never blocks later operations.
  */
-export function createOpQueue(io: { get: () => Workspace; commit: (ws: Workspace) => void; fail: (message: string) => void }) {
+export interface OpQueue {
+  (op: Op): Promise<OpResult>
+  /** Resolves once every operation queued so far has finished (committed or failed). */
+  drain: () => Promise<void>
+}
+
+export function createOpQueue(io: { get: () => Workspace; commit: (ws: Workspace) => void; fail: (message: string) => void }): OpQueue {
   let tail: Promise<unknown> = Promise.resolve()
-  return function run(op: Op): Promise<OpResult> {
+  const run = function run(op: Op): Promise<OpResult> {
     const p = tail.then(async (): Promise<OpResult> => {
       let result: OpResult
       try {
@@ -262,5 +268,14 @@ export function createOpQueue(io: { get: () => Workspace; commit: (ws: Workspace
     })
     tail = p.catch(() => {})
     return p
+  } as OpQueue
+  // Ops queued while waiting are waited for too: wait until the tail stops moving.
+  run.drain = async () => {
+    let seen: Promise<unknown>
+    do {
+      seen = tail
+      await seen
+    } while (seen !== tail)
   }
+  return run
 }

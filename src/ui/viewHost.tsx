@@ -51,6 +51,8 @@ export interface DocHandlers {
 interface Entry {
   ribbon: RibbonGroup[]
   handlers: DocHandlers
+  /** A save of this document still running (Ctrl+S, File → Save): commitActive waits for it. */
+  saving: Promise<unknown> | null
 }
 
 interface ViewHostApi {
@@ -68,8 +70,9 @@ interface ViewHostApi {
    */
   handlersOf: (docId: string) => DocHandlers
   /**
-   * Commits the active document (its `commit` handler). Resolves false when it could not, and the
-   * pupil must stay on it. Every change of active document goes through this (see ./commands).
+   * Commits the active document (its `commit` handler), after any save of it that is still running
+   * (so e.g. Check straight after Ctrl+S sees the saved design). Resolves false when it could not,
+   * and the pupil must stay on it. Every change of active document goes through this (see ./commands).
    */
   commitActive: () => Promise<boolean>
   /** Runs a published command of the active document by id, using the latest closure. */
@@ -93,7 +96,7 @@ export function ViewHostProvider({ activeId, children }: { activeId: string | nu
   const [version, setVersion] = useState(0)
   const entry = (docId: string) => {
     let e = entries.current.get(docId)
-    if (!e) entries.current.set(docId, (e = { ribbon: [], handlers: {} }))
+    if (!e) entries.current.set(docId, (e = { ribbon: [], handlers: {}, saving: null }))
     return e
   }
   const live = (docId: string | null) => (docId !== null && docId === active.current ? entries.current.get(docId) : undefined)
@@ -105,7 +108,23 @@ export function ViewHostProvider({ activeId, children }: { activeId: string | nu
     if (changed) setVersion((v) => v + 1)
   }, [])
   const publishHandlers = useCallback((docId: string, handlers: DocHandlers) => {
-    entry(docId).handlers = handlers
+    const e = entry(docId)
+    const onSave = handlers.onSave
+    // Saves are tracked so commitActive can wait for one that is still running.
+    e.handlers = onSave
+      ? {
+          ...handlers,
+          onSave: () => {
+            const result = onSave()
+            if (!(result instanceof Promise)) return result
+            const p = result.finally(() => {
+              if (e.saving === p) e.saving = null
+            })
+            e.saving = p
+            return p
+          },
+        }
+      : handlers
   }, [])
   const unpublish = useCallback((docId: string) => {
     const had = (entries.current.get(docId)?.ribbon.length ?? 0) > 0
@@ -120,6 +139,8 @@ export function ViewHostProvider({ activeId, children }: { activeId: string | nu
   const handlersFor = useCallback((docId: string) => live(docId)?.handlers ?? {}, [])
   const handlersOf = useCallback((docId: string) => entries.current.get(docId)?.handlers ?? {}, [])
   const commitActive = useCallback(async () => {
+    const saving = live(active.current)?.saving
+    if (saving) await saving.catch(() => {})
     const commit = live(active.current)?.handlers.commit
     return commit ? await commit() : true
   }, [])

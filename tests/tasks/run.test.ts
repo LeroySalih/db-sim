@@ -73,6 +73,13 @@ describe('runTaskChecks', () => {
     expect(run.event.unsureCheckIds).toEqual([run.results[0].checkId])
   })
 
+  it('a task with no checks is not passed (an empty results list is never a pass)', async () => {
+    const run = await runTaskChecks({ ...t02, checks: [] }, startWorkspace(t02))
+    expect(run.results).toEqual([])
+    expect(run.allPassed).toBe(false)
+    expect(run.event.passed).toBe(false)
+  })
+
   it('event timestamp uses the injected now', async () => {
     const run = await runTaskChecks(t02, startWorkspace(t02), new Date('2026-03-04T05:06:07.000Z'))
     expect(run.event.timestamp).toBe('2026-03-04T05:06:07.000Z')

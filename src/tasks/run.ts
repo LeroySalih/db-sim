@@ -12,6 +12,9 @@ export interface TaskRun {
   event: AttemptEvent
 }
 
+/** The id of the single result shown when the checks could not run at all (its message is shown as is). */
+export const RUN_ERROR_ID = 'run-error'
+
 const FAILED_MESSAGE = 'Something went wrong while checking this task. Your work is safe — try Check again.'
 
 export async function runTaskChecks(
@@ -25,9 +28,10 @@ export async function runTaskChecks(
   try {
     results = await runChecks(task.checks, { model: structuredClone(ws.model), data: structuredClone(ws.data) })
   } catch {
-    results = [{ checkId: 'run-error', status: 'unsure', message: FAILED_MESSAGE, misconceptions: [] }]
+    results = [{ checkId: RUN_ERROR_ID, status: 'unsure', message: FAILED_MESSAGE, misconceptions: [] }]
   }
-  const allPassed = results.every((r) => r.status === 'pass')
+  // No results is not a pass (a task with no checks must never be ticked).
+  const allPassed = results.length > 0 && results.every((r) => r.status === 'pass')
   const ids = (s: CheckResult['status']) => results.filter((r) => r.status === s).map((r) => r.checkId)
   const event: AttemptEvent = {
     taskSetId,
