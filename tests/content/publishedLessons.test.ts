@@ -42,10 +42,16 @@ function publishedLessons(): Found[] {
 
 const found = publishedLessons()
 const window = new JSDOM('').window as unknown as WindowLike
+/** The sample lesson (scripts/seed-sample-lesson.ts), if the teacher has kept it published. */
+const sample = found.find((f) => f.lessonId === 'choose-a-primary-key')
+const NO_SAMPLE = 'skipped: the sample lesson (content/units/sample-primary-keys) is not published any more, which is fine once the teacher has their own lessons'
 
 describe('committed published lessons', () => {
-  it('there is at least the sample lesson, and the app shows exactly the published lessons after the 19 built-in tasks', () => {
+  it.skipIf(!sample)(`the sample lesson is published (${NO_SAMPLE.replace('skipped: ', 'skipped when ')})`, () => {
     expect(found.map((f) => f.lessonId)).toContain('choose-a-primary-key')
+  })
+
+  it('the app shows exactly the published lessons after the 19 built-in tasks', () => {
     expect(builtInTaskSet.tasks).toHaveLength(19)
     expect(taskSet.tasks.length).toBe(19 + found.length)
     expect(taskSet.tasks.slice(19).map((t) => t.id).sort()).toEqual(found.map((f) => `lesson:${f.lessonId}`).sort())
@@ -70,13 +76,15 @@ describe('committed published lessons', () => {
     for (const w of report.withExample ?? []) expect(w.status, `${file}: criterion ${w.criterionId} with the model answer (${w.message})`).toBe('pass')
   })
 
-  it('the review-document generator refuses a published lesson that does not validate', async () => {
-    const sample = found.find((f) => f.lessonId === 'choose-a-primary-key')!
-    const broken = structuredClone(sample.data) as Lesson
+  // Uses any published lesson (the sample when it is there); with none published there is nothing to break.
+  it.skipIf(found.length === 0)('the review-document generator refuses a published lesson that does not validate (skipped when no lesson is published)', async () => {
+    const one = sample ?? found[0]
+    const broken = structuredClone(one.data) as Lesson
     delete broken.exercise.example
-    const report = await checkLesson(broken, { unitTitle: sample.unitTitle })
+    const report = await checkLesson(broken, { unitTitle: one.unitTitle })
     expect(report.ok).toBe(false)
-    expect(() => assertLessonReady(sample.file, report)).toThrow(/choose-a-primary-key\.json does not validate: .*model answer/)
-    expect(() => assertLessonReady(sample.file, { ok: true, problems: [] })).not.toThrow()
+    const name = one.file.split('/').pop()!.replace(/[.]/g, '\\.')
+    expect(() => assertLessonReady(one.file, report)).toThrow(new RegExp(`${name} does not validate: .*model answer`))
+    expect(() => assertLessonReady(one.file, { ok: true, problems: [] })).not.toThrow()
   })
 })

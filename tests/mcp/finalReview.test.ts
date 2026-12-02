@@ -320,3 +320,27 @@ describe('check worker minors (M-c)', () => {
     }
   })
 })
+
+describe('the guide states the real limits and wording (M-b)', () => {
+  it('lists every text, picture and attribute limit from the constants, the removal wording and the heading levels', async () => {
+    const { authoringGuide } = await import('../../mcp/guide')
+    const { SANITIZE_LIMITS, MAX_DATA_IMAGE_CHARS } = await import('../../src/content/sanitize')
+    const { STORE_LIMITS } = await import('../../mcp/store')
+    const g = authoringGuide([])
+    const n = (x: number) => x.toLocaleString('en-GB')
+    for (const text of [
+      `${n(SANITIZE_LIMITS.maxChars)} characters`, `${n(SANITIZE_LIMITS.maxTags)} tags`, `${SANITIZE_LIMITS.maxDepth} levels of nesting`,
+      `${SANITIZE_LIMITS.maxAttributes} attributes`, `${n(SANITIZE_LIMITS.maxUrlChars)} characters`, `${SANITIZE_LIMITS.maxDisallowedTags} tags that are removed with their content`,
+      `${SANITIZE_LIMITS.maxImages} pictures`, `${STORE_LIMITS.assets} pictures in all`, `${n(MAX_DATA_IMAGE_CHARS)} characters`,
+      '"<b> changed to <strong>"', '"<script> element"', 'no spaces',
+      'The lesson title is shown above the text as a heading', 'use `<h3>` and `<h4>`',
+      'npm test', 'content/.deleted-ids.json', 'another authoring server',
+    ]) expect(g, text).toContain(text)
+    expect(g).not.toContain('the lesson title is the `<h1>`')
+    expect(g).not.toContain('(for example "<b> element")')
+  })
+  it('the author_lesson prompt asks for <h3> headings', async () => {
+    const { authorLessonPrompt } = await import('../../mcp/guide')
+    expect(authorLessonPrompt({ unitTitle: 'Q', learningGoal: 'sort' })).toContain('<h3> headings')
+  })
+})

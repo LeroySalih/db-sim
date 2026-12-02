@@ -11,6 +11,8 @@ listener, no accounts and no database: it reads and writes files in the reposito
 - `content/units/<unit>/unit.json`: a unit (a heading in the pupils' task list).
 - `content/units/<unit>/lessons/<lesson>.json`: a lesson (text, hints, the exercise, the model answer).
 - `public/lesson-assets/<hash>-<name>.png|jpg|gif|webp`: pictures used in lesson text.
+- `content/.deleted-ids.json`: the ids of deleted units and lessons, which are never given out again
+  (commit it with the rest).
 
 **Publishing = commit and push.** `publish_lesson` and `publish_unit` only mark the files as
 published. Pupils see the lesson after you commit those files and push them: the site is rebuilt
@@ -18,7 +20,9 @@ from the repository. The model answer is used for checking only and is never sen
 
 The sample lesson in `content/units/sample-primary-keys` ("Primary keys (sample)" → "Choose a primary
 key") was made through these tools by `scripts/seed-sample-lesson.ts`; read it to see what a
-finished lesson file looks like.
+finished lesson file looks like. **Keep it or replace it**: you can unpublish or delete the sample
+unit like any other once you have lessons of your own. The tests that look at the sample in
+particular are then skipped (they say why); every published lesson is still checked.
 
 ## Setting it up
 
@@ -101,7 +105,8 @@ sorting a query by price".
 - `--root <folder>` (or the environment variable `LESSON_ROOT`): the repository to write to. Without
   either, the server uses the repository it is in.
 - `LESSON_CHECK_TIMEOUT_MS` (default 20000): how long one lesson check may run before it is stopped.
-- `LESSON_CHECK_MEMORY_MB` (default 1024): how much memory one lesson check may use before it is stopped.
+- `LESSON_CHECK_MEMORY_MB` (default 1024, at least 256; a smaller value is ignored with one line on
+  the error stream): how much memory one lesson check may use before it is stopped.
 
 ## The tools
 
@@ -115,7 +120,7 @@ sorting a query by price".
 | `create_unit` | Makes a unit (a title, optionally a summary). New units are drafts. |
 | `update_unit` | Changes a unit's title or summary. |
 | `reorder_units` | Puts the units in a new order (give every unit id). |
-| `delete_unit` | Deletes a unit and its lessons. Without `confirm: true` it only says what would be deleted. |
+| `delete_unit` | Deletes a unit and its lessons (and anything else in its folder). Without `confirm: true` it only says what would be deleted. |
 | `publish_unit` / `unpublish_unit` | Shows or hides a unit (and so its lessons) for pupils. |
 | `create_lesson` | Makes a lesson in a unit (a title, optionally the text). New lessons are drafts. |
 | `get_lesson` | Reads a lesson back: text, hints, exercise and model answer. |
@@ -151,16 +156,18 @@ The client follows these steps (the guide `guide://authoring` has the details):
    **pass** with the model answer, and every reference SQL must run on the visible and the hidden
    data. Fix every problem it lists; warnings are worth reading but do not block.
 8. **Publish**: `publish_lesson`, then `publish_unit` if the unit is still a draft.
-9. **Commit and push** the files, for example:
+9. **Test, commit and push** the files. Run `npm test` before pushing: it checks every published
+   lesson file exactly as `validate_lesson` does (and the rest of the site). For example:
 
    ```sh
+   npm test
    git add content public/lesson-assets
    git commit -m "Add the lesson Sort a query"
    git push
    ```
 
    To try it first, run `npm run dev` and open http://localhost:5173: the lesson is listed after
-   the 19 built-in tasks under its unit heading. `npm test` also checks every lesson file.
+   the 19 built-in tasks under its unit heading.
 
 ### A worked example
 
@@ -189,6 +196,14 @@ The client follows these steps (the guide `guide://authoring` has the details):
   tool's `warnings` say what was removed, so the client can fix its HTML and send it again. Text
   that cannot be cleaned at all (too long, nested too deeply, too complicated) is refused with the
   reason, and nothing is saved.
+- **Limits on lesson text**: at most 100 KB (102,400 characters), 2,000 tags, 2,000 elements and 100
+  levels of nesting (and not too much text deep inside nested elements); at most 100 attributes on
+  one tag; at most 200 tags that are removed with their content (`<script>`, `<style>`, `<svg>`, form
+  controls …); at most 100 pictures; links and picture names of at most 2,000 characters with no
+  spaces inside; `class` names starting `lesson-` only (at most 8 names, 200 characters). Pictures
+  are at most 1 MB each and 200 in all. A raw `<` before ordinary words looks like a tag: write `&lt;`.
+- **Headings**: the lesson title is shown above the text as a heading, so use `<h3>` and `<h4>` for
+  headings inside the text.
 - **Inputs are ids and bytes, never paths.** Ids must be slugs (`sort-a-query`); the server only
   writes under `content/units/` and `public/lesson-assets/` of the root, and picture types are
   decided by their bytes.
@@ -198,10 +213,26 @@ The client follows these steps (the guide `guide://authoring` has the details):
 - **Nothing is published that does not validate**, and an edit that would break a published
   lesson's exercise is refused.
 - **Concurrent edits**: every unit and lesson has a `revision`; an update sent with an old
-  `expectedRevision` is refused instead of overwriting someone else's change.
+  `expectedRevision` is refused instead of overwriting someone else's change. You can run more than
+  one server on the same repository (for example Claude Desktop and Claude Code at once): every save
+  takes the lock file `content/.authoring.lock` (git-ignored), so saves happen one at a time and none
+  is lost, and two new lessons never get the same id. A server that has to wait more than about 5 s
+  says "Another authoring server … is saving a change right now": try again. A lock left behind by a
+  server that crashed is taken over automatically (its process is gone, or it is older than a minute).
+- **Deleted ids are never reused.** Pupils' saved progress is kept in their browsers by lesson id, so
+  `delete_lesson` and `delete_unit` record the ids in `content/.deleted-ids.json` and a new lesson with
+  the same title gets a new id (`intro-2`). Pupils who worked on a deleted lesson keep their progress,
+  but it is hidden.
+- **Pictures are public once pushed**: every file in `public/lesson-assets` is copied into the built
+  site (`dist/`), including pictures only a draft lesson uses. To make room when the 200-picture limit
+  is reached, delete unused files from `public/lesson-assets` in your repository.
 - The server needs **Node 22.15 or newer** (for its module hooks) and refuses to start on older versions.
 
 ## Troubleshooting
+
+- **Windows**: the server and its checks work, but the memory limit (`LESSON_CHECK_MEMORY_MB`) may
+  not apply: it is measured with `ps` and enforced with the `SIGUSR2` signal, which Windows does not
+  have. The time limit (`LESSON_CHECK_TIMEOUT_MS`) always applies.
 
 - **The tools do not appear in Claude Desktop.** Check the config file is valid JSON (no trailing
   commas), the paths are absolute and point at your copy, and restart Claude Desktop fully (quit it,

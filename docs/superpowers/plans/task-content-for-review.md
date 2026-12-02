@@ -789,7 +789,7 @@ Lessons written with the authoring tools (mcp/README.md) and published under con
 
 #### Lesson text
 
-##### What is a primary key?
+###### What is a primary key?
 
 A **primary key** is the field that picks out one record in a table. No two records can have the same value in it, and it can never be left empty.
 

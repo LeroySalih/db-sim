@@ -7,7 +7,7 @@
 // (`/content/units/…/<lesson>.json?import…`). Tests that need different content (an unsafe payload, an
 // unpublished lesson) replace that one module with `page.route` before the page loads. Nothing in the
 // app changes for tests, and a production build is unaffected (there is no override switch to leave on).
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { TOTAL_TASKS } from './taskCount.ts'
@@ -15,7 +15,16 @@ import { TOTAL_TASKS } from './taskCount.ts'
 const UNIT_TITLE = 'Primary keys (sample)'
 const LESSON_FILE = 'content/units/sample-primary-keys/lessons/choose-a-primary-key.json'
 const LESSON_TASK_ID = 'lesson:choose-a-primary-key'
-const LESSON = JSON.parse(readFileSync(resolve(import.meta.dirname, '..', LESSON_FILE), 'utf8')) as Record<string, unknown>
+const readIfThere = (file: string) => {
+  const p = resolve(import.meta.dirname, '..', file)
+  return existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>) : null
+}
+const LESSON = readIfThere(LESSON_FILE) ?? {}
+const SAMPLE_PUBLISHED = LESSON.status === 'published' && readIfThere('content/units/sample-primary-keys/unit.json')?.status === 'published'
+
+// These tests use the sample lesson. A teacher may unpublish or delete it once they have their own
+// lessons; then they are skipped (every published lesson is still checked by npm test and tasks.spec.ts).
+test.skip(!SAMPLE_PUBLISHED, 'the sample lesson (content/units/sample-primary-keys) is not published any more')
 
 const ribbon = (page: Page) => page.getByRole('region', { name: 'Ribbon', exact: true })
 const ribbonButton = (page: Page, name: string) => ribbon(page).getByRole('button', { name, exact: true })

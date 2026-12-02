@@ -102,7 +102,8 @@ Read a lesson back at any time with \`get_lesson\`.`)
 - \`create_unit\` makes a draft unit at the end of the list. The id is made from the title (e.g. "Queries" → \`queries\`) and never changes, even if the title does: always use the \`unitId\` the result gives you.
 - \`update_unit\` changes the title or summary (\`summary: ""\` removes it). Titles are at most ${LIMITS.title} characters and summaries at most ${LIMITS.summary}; two units cannot have the same title.
 - \`reorder_units\` takes EVERY unit id in the new order; a list with a missing, unknown or repeated id is refused.
-- \`delete_unit\` deletes the unit and all its lessons. Call it first WITHOUT \`confirm\`: it changes nothing and returns what would be deleted. Show that to the teacher, and only then call it again with \`confirm: true\`.
+- \`delete_unit\` deletes the unit and all its lessons (and anything else in its folder). Call it first WITHOUT \`confirm\`: it changes nothing and returns what would be deleted, including unreadable files and any other files in the folder (\`otherFiles\`). Show that to the teacher, and only then call it again with \`confirm: true\`.
+- Deleted unit and lesson ids are retired: they are listed in \`content/.deleted-ids.json\` and a new unit or lesson never gets them (a new "Intro" after a deleted "Intro" gets \`intro-2\`), because pupils' saved progress is kept by lesson id. Pupils who worked on a deleted lesson keep their progress in their browsers, but it is hidden.
 - \`publish_unit\` shows the unit's published lessons to pupils; \`unpublish_unit\` hides the whole unit again (its lessons keep their own status).`)
 
   s.push(`## Lessons
@@ -111,26 +112,37 @@ Read a lesson back at any time with \`get_lesson\`.`)
 - \`get_lesson\` returns the whole lesson, including the exercise and the model answer.
 - \`update_lesson\` replaces the title, \`bodyHtml\` and/or \`hints\` (at most ${LIMITS.hints} hints of at most ${LIMITS.hint} characters each, shown to the pupil one at a time). These edits are allowed on published lessons too, and the lesson stays published (a published lesson cannot be left without text).
 - \`reorder_lessons\` takes EVERY lesson id of the unit in the new order.
-- \`delete_lesson\` works like \`delete_unit\`: without \`confirm: true\` it only says what would be deleted.`)
+- \`delete_lesson\` works like \`delete_unit\`: without \`confirm: true\` it only says what would be deleted. Its id is retired (see Units).`)
 
   s.push(`## Lesson text (HTML)
 
 The text is HTML. It is cleaned when you save it and again when a pupil's browser shows it. Only these tags are kept:
 ${GUIDE_TAGS.map(t => `\`<${t}>\``).join(', ')}.
 
-- Use \`<h2>\`–\`<h4>\` for headings (the lesson title is the \`<h1>\`), \`<strong>\` and \`<em>\` (not \`<b>\`/\`<i>\`), \`<ul>\`/\`<ol>\` for steps, \`<table>\` with \`<thead>\`/\`<tbody>\`/\`<tr>\`/\`<th>\`/\`<td>\` for small tables, \`<code>\` for field names and typed values, \`<blockquote>\` for a tip.
-- Attributes: \`class\` on any tag, but only class names that start with \`lesson-\` (e.g. \`class="lesson-tip"\`; at most ${SANITIZE_LIMITS.maxClassTokens} names and ${n(SANITIZE_LIMITS.maxClassChars)} characters); \`href\` on \`<a>\` (only https://, http:// or mailto: addresses; \`rel="noopener noreferrer"\` is added for you; \`target="_blank"\` is allowed); \`src\`, \`alt\`, \`width\`, \`height\` on \`<img>\`. No \`style\`, \`id\`, event handlers (\`onclick\`), scripts, forms, iframes or SVG.
+- The lesson title is shown above the text as a heading (an \`<h2>\`), so use \`<h3>\` and \`<h4>\` for headings inside the text (an \`<h1>\` becomes an \`<h2>\`). Use \`<strong>\` and \`<em>\` (not \`<b>\`/\`<i>\`), \`<ul>\`/\`<ol>\` for steps, \`<table>\` with \`<thead>\`/\`<tbody>\`/\`<tr>\`/\`<th>\`/\`<td>\` for small tables, \`<code>\` for field names and typed values, \`<blockquote>\` for a tip.
+- Attributes: \`class\` on any tag, but only class names that start with \`lesson-\` (e.g. \`class="lesson-tip"\`; at most ${SANITIZE_LIMITS.maxClassTokens} names and ${n(SANITIZE_LIMITS.maxClassChars)} characters); \`href\` on \`<a>\` (only https://, http:// or mailto: addresses of at most ${n(SANITIZE_LIMITS.maxUrlChars)} characters with no spaces or control characters inside; \`rel="noopener noreferrer"\` is added for you; \`target="_blank"\` is allowed); \`src\`, \`alt\`, \`width\`, \`height\` on \`<img>\`. No \`style\`, \`id\`, event handlers (\`onclick\`), scripts, forms, iframes or SVG.
 - To show a literal angle bracket (for example a criterion such as \`&lt;50\` or a code sample), write \`&lt;\` and \`&gt;\`: a raw \`<\` followed by a letter counts as a tag.
-- Limits: at most ${n(SANITIZE_LIMITS.maxChars)} characters, ${n(SANITIZE_LIMITS.maxTags)} tags (opening and closing tags both count) and ${SANITIZE_LIMITS.maxDepth} levels of nesting.
-- Anything that is not allowed is removed, the cleaned text is saved, and the result's \`warnings\` say what was removed (for example "<b> element"): fix your HTML and send it again. Text that cannot be cleaned at all (too long, too deep) is refused with the reason and nothing is saved.`)
+- Limits (text over them is refused with the reason, and nothing is saved):
+  - at most ${n(SANITIZE_LIMITS.maxChars)} characters (${n(SANITIZE_LIMITS.maxChars / 1024)} KB) before and after cleaning;
+  - at most ${n(SANITIZE_LIMITS.maxTags)} tags (opening and closing tags both count) and ${n(SANITIZE_LIMITS.maxElements)} elements;
+  - at most ${SANITIZE_LIMITS.maxDepth} levels of nesting, and not too much text deep inside nested elements (close each element when it ends);
+  - at most ${SANITIZE_LIMITS.maxAttributes} attributes on one tag (a raw \`<\` before ordinary words can look like a tag with many attributes: write \`&lt;\`);
+  - at most ${SANITIZE_LIMITS.maxDisallowedTags} tags that are removed with their content (\`<script>\`, \`<style>\`, \`<svg>\`, form controls …);
+  - at most ${SANITIZE_LIMITS.maxImages} pictures in one lesson's text;
+  - links and picture file names of at most ${n(SANITIZE_LIMITS.maxUrlChars)} characters, with no spaces inside; \`class\` as above.
+- Anything that is not allowed is removed, the cleaned text is saved, and the result's \`warnings\` say what was removed or changed, for example "<b> changed to <strong>", "<script> element" or "onclick attribute": fix your HTML and send it again.`)
 
   s.push(`## Pictures
 
 1. Call \`add_image\` with \`filename\`, \`dataBase64\` (the picture's bytes as base64) and \`alt\` (what the picture shows, for pupils who cannot see it).
-2. Pictures are PNG, JPEG, GIF or WebP, at most 1 MB each (${STORE_LIMITS.assets} pictures in all). The type is decided by the bytes; SVG and other files are refused. Identical pictures are stored once.
+2. Pictures are PNG, JPEG, GIF or WebP, at most ${n(STORE_LIMITS.assetBytes / (1024 * 1024))} MB each (${STORE_LIMITS.assets} pictures in all, in \`public/lesson-assets\`; when that is full, the teacher deletes unused files there). The type is decided by the bytes; SVG and other files are refused. Identical pictures are stored once. A lesson's text can show at most ${SANITIZE_LIMITS.maxImages} pictures.
 3. The result gives \`url\` ("lesson-assets/…") and \`html\` (a ready \`<img>\` tag): put the \`html\` in \`bodyHtml\`.
 
-Images in lesson text may only point at \`lesson-assets/…\` files from \`add_image\`, or be small \`data:image/png|jpeg|gif|webp;base64,…\` images of at most ${n(MAX_DATA_IMAGE_CHARS)} characters. Pictures from other websites are removed.`)
+Images in lesson text may only point at \`lesson-assets/…\` files from \`add_image\`, or be small \`data:image/png|jpeg|gif|webp;base64,…\` images of at most ${n(MAX_DATA_IMAGE_CHARS)} characters. Pictures from other websites are removed.
+
+Pictures are public once pushed: every file in \`public/lesson-assets\` is copied into the built site, even if only a draft lesson uses it.
+
+On a published lesson, new text whose picture does not exist (or does not start with lowercase \`lesson-assets/\`) is refused and nothing is saved; on a draft it is a warning.`)
 
   s.push(`## The exercise: the start database
 
@@ -203,17 +215,19 @@ ${json(ex.example)}`)
 - \`validate_lesson\` changes nothing. It reports \`ok\`, \`problems\` (each one blocks publishing), \`atStart\` (each checked criterion must be "fail"), \`withExample\` (each must be "pass") and \`warnings\`. It checks that the lesson has text, that every check is well-formed, that nothing is already done at the start, that the model answer passes, and that every reference SQL runs on the visible AND hidden data (and does not pick records by ID number).
 - \`publish_lesson\` runs the same validation and is refused, with the report, while there are problems. A lesson with no text ("Add the lesson text first.") cannot be published. A lesson in a draft unit is saved as published but stays hidden until \`publish_unit\`.
 - A published lesson stays published when you edit it. Title, text and hints can always be changed. A change to its exercise (\`set_exercise_start\`, \`set_success_criteria\`, \`set_example_solution\`) is saved only if the lesson still validates; otherwise nothing is saved and the report comes back. To rework an exercise, \`unpublish_lesson\` first.
-- \`unpublish_lesson\` hides the lesson again. Pupils' saved work is kept either way.`)
+- \`unpublish_lesson\` hides the lesson again. Pupils' saved work is kept either way.
+- A published lesson's new text must keep its pictures: a missing or wrong-case picture is refused (see Pictures).`)
 
   s.push(`## Making it live: commit and push
 
-Publishing only changes files in the teacher's copy of the repository: \`content/units/<unit>/unit.json\`, \`content/units/<unit>/lessons/<lesson>.json\` and pictures in \`public/lesson-assets/\`. ${PUBLISH_NOTE} Remind the teacher to commit and push after publishing (for example: \`git add content public/lesson-assets\`, \`git commit -m "Add lesson …"\`, \`git push\`).`)
+Publishing only changes files in the teacher's copy of the repository: \`content/units/<unit>/unit.json\`, \`content/units/<unit>/lessons/<lesson>.json\` and pictures in \`public/lesson-assets/\`. ${PUBLISH_NOTE} Remind the teacher to run \`npm test\` (it checks every published lesson the way \`validate_lesson\` does), then commit and push after publishing (for example: \`npm test\`, \`git add content public/lesson-assets\`, \`git commit -m "Add lesson …"\`, \`git push\`). \`git add content\` also includes \`content/.deleted-ids.json\` (the retired ids), which must be committed too.`)
 
   s.push(`## Errors, revisions and retries
 
 - A refused call returns \`isError: true\` and \`{ "errors": [ { "path", "message" } ] }\`: the path names the field (e.g. \`criteria[0].checks[1].kind\`) and the message says how to fix it. Fix the input; do not just send the same call again.
 - Every result echoes the stored id, revision and status. Ids are slugs (lowercase letters, digits and hyphens); they are never file paths and are never trimmed for you.
-- Each unit and lesson has a \`revision\` that goes up by one on every change. Pass the revision you last read as \`expectedRevision\` on updates: if someone else changed it meanwhile, nothing is saved and the error has path \`revision\`. Only then: call \`get_lesson\` (or \`get_unit\`) again, re-apply your change to what you read, and send it with the new revision.`)
+- Each unit and lesson has a \`revision\` that goes up by one on every change. Pass the revision you last read as \`expectedRevision\` on updates: if someone else changed it meanwhile, nothing is saved and the error has path \`revision\`. Only then: call \`get_lesson\` (or \`get_unit\`) again, re-apply your change to what you read, and send it with the new revision.
+- The teacher may run another authoring server on the same repository (Claude Desktop and Claude Code at once). Saves are taken one at a time across servers, so no change is lost; if the other server is busy for more than a few seconds the call is refused ("Another authoring server … is saving a change right now"): just try again.`)
 
   s.push(`## Tool reference
 
@@ -232,7 +246,7 @@ Work through these steps with the authoring tools, and show me (the teacher) wha
 1. Read the resource ${GUIDE_URI}. Call list_scenarios and describe_check_kinds.
 2. Call list_units. If a unit called "${unitTitle}" exists, use its id; otherwise create_unit with that title.
 3. create_lesson in that unit with a short title. Use the lessonId it returns.
-4. update_lesson with the lesson text as HTML (short paragraphs, <h2> headings, numbered steps) and two or three hints that get more specific. If a picture helps, add it with add_image and paste its html. Fix anything listed in "warnings".
+4. update_lesson with the lesson text as HTML (short paragraphs, <h3> headings, numbered steps) and two or three hints that get more specific. If a picture helps, add it with add_image and paste its html. Fix anything listed in "warnings".
 5. set_exercise_start: choose the scenario and what the pupil starts with, so the task is NOT already done.
 6. set_success_criteria: one pupil-friendly sentence per outcome, each with the checks that decide it; add a self-check item if useful.
 7. set_example_solution: the database a pupil would end with after doing it right.

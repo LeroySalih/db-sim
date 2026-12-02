@@ -37,7 +37,7 @@ export interface SeedResult {
 }
 
 const bodyHtml = (img: string) => [
-  '<h2>What is a primary key?</h2>',
+  '<h3>What is a primary key?</h3>',
   '<p>A <strong>primary key</strong> is the field that picks out one record in a table. No two records can have the same value in it, and it can never be left empty.</p>',
   '<p>In the picture, <strong>LoanID</strong> is the primary key of <strong>tblLoans</strong>: Design view shows a key symbol next to it. Your copy of tblLoans already has this key, so you can open it and look.</p>',
   img,
