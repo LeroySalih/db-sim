@@ -88,12 +88,16 @@ export const fixtures: Record<string, QueryFixture> = {
     ],
   },
   t12: {
-    correct: [t12(['Poetry'], ['', '<5'])],
-    equivalent: [{ name: 'lower-case genre, Price row first', queries: [t12(['', '"poetry"'], ['<5'])] }],
+    correct: [t12(['Poetry'], ['', '<7.50'])],
+    equivalent: [
+      { name: 'lower-case genre, Price row first', queries: [t12(['', '"poetry"'], ['<7.50'])] },
+      { name: 'price written <7.5', queries: [t12(['Poetry'], ['', '<7.5'])] },
+    ],
     wrong: [
-      { name: 'OR criteria on the same row', queries: [t12(['Poetry'], ['<5'])], checkId: 't12-query', misconception: 'criteria-should-be-or' },
+      { name: 'OR criteria on the same row', queries: [t12(['Poetry'], ['<7.50'])], checkId: 't12-query', misconception: 'criteria-should-be-or' },
+      { name: '<= instead of < (boundary at £7.50)', queries: [t12(['Poetry'], ['', '<=7.50'])], checkId: 't12-query', misconception: 'boundary', fragment: '12' },
       { name: 'only the Poetry criterion', queries: [t12(['Poetry'], [])], checkId: 't12-query', fragment: 'Check your criteria' },
-      { name: 'Price hidden', queries: [q(T12, [b('Title'), b('Genre', { criteria: ['Poetry'] }), hidden('Price', ['', '<5'])])], checkId: 't12-structure', fragment: "doesn't show the Price field" },
+      { name: 'Price hidden', queries: [q(T12, [b('Title'), b('Genre', { criteria: ['Poetry'] }), hidden('Price', ['', '<7.50'])])], checkId: 't12-structure', fragment: "doesn't show the Price field" },
     ],
   },
   t13: {
@@ -129,6 +133,7 @@ export const fixtures: Record<string, QueryFixture> = {
         name: 'counts Title, prompt typed with = and other case',
         queries: [totals([b('Title', { total: 'Count' }), b('Genre', { total: 'GroupBy' })]), search(['=[enter GENRE]'])],
       },
+      { name: 'counts BookID, grouped column sorted', queries: [totals([b('Genre', { total: 'GroupBy', sort: 'asc' }), b('BookID', { total: 'Count' })]), goodSearch] },
     ],
     wrong: [
       { name: 'totals: Sum of Price instead of a count', queries: [totals([b('Genre', { total: 'GroupBy' }), b('Price', { total: 'Sum' })]), goodSearch], checkId: 't15-totals', fragment: "columns don't match" },

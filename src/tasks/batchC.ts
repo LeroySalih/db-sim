@@ -36,8 +36,8 @@ const t10: TaskDef = {
   ],
   hints: [
     'Create a new query in Design view and add **tblBooks**. Add the fields you need to the grid.',
-    'Genre is needed to choose the books, but it must not appear in the results. Put the genre in its Criteria row and untick its Show box.',
-    'Add Title, Author, Price and Genre to the grid. Type Sci-Fi in the Criteria row under Genre and untick Show for Genre. Save as qrySciFiBooks.',
+    'Genre is needed to choose the books, but it must not appear in the results. Put the genre in its Criteria row, in quotation marks ("Sci-Fi"), and untick its Show box.',
+    'Add Title, Author, Price and Genre to the grid. Type "Sci-Fi" (with the quotation marks) in the Criteria row under Genre and untick Show for Genre. Save as qrySciFiBooks.',
   ],
   start: START,
   checks: [
@@ -84,23 +84,23 @@ const t12: TaskDef = {
   title: 'Poetry or cheap books',
   skill: 'Query with OR criteria',
   instructions: [
-    'The library is planning a display of poetry and cheap books. Create a query using **tblBooks** to find every book that is in the Poetry genre or that has a price less than £5.',
+    'The library is planning a display of poetry and cheap books. Create a query using **tblBooks** to find every book that is in the Poetry genre or that has a price less than £7.50.',
     'Show only the **Title**, **Genre** and **Price** fields. Save the query as **qryPoetryOrCheap**.',
   ],
   hints: [
     'A book should be listed if either condition is true. Criteria on different rows of the grid are joined with OR.',
     'Put the Genre criterion in the Criteria row and the Price criterion in the "or" row below it, so they are on different rows.',
-    'Type Poetry in the Criteria row under Genre. Type <5 in the "or" row under Price (one row lower). Save as qryPoetryOrCheap.',
+    'Type Poetry in the Criteria row under Genre. Type <7.50 in the "or" row under Price (one row lower). Save as qryPoetryOrCheap.',
   ],
   start: START,
   checks: [
-    queryCheck('t12-query', 'qryPoetryOrCheap', "SELECT Title, Genre, Price FROM tblBooks WHERE Genre = 'Poetry' COLLATE NOCASE OR Price < 5"),
+    queryCheck('t12-query', 'qryPoetryOrCheap', "SELECT Title, Genre, Price FROM tblBooks WHERE Genre = 'Poetry' COLLATE NOCASE OR Price < 7.5"),
     { id: 't12-structure', kind: 'queryStructure', query: 'qryPoetryOrCheap', showsFields: ['Title', 'Genre', 'Price'] },
   ],
   reference:
-    'Reference: Genre = "Poetry" OR Price < 5, unordered. In the visible data one poetry book also costs under £5, so it must appear once. '
-    + 'Both criteria on the same row (AND) report the "criteria should be OR" misconception. No visible or hidden book costs exactly £5.00, so <5 and <=5 give the same answer; the boundary is not tested here. '
-    + 'Hidden data includes a £0 book and a null price (not under £5).',
+    'Reference: Genre = "Poetry" OR Price < 7.50, unordered. In the visible data one poetry book also costs under £7.50, so it must appear once. '
+    + 'Both criteria on the same row (AND) report the "criteria should be OR" misconception. Books cost exactly £7.50 in the data, so <=7.50 fails with the boundary misconception (12 rows against 11). '
+    + 'Hidden data includes a £0 book and a null price (not under £7.50).',
 }
 
 const t13: TaskDef = {
@@ -113,7 +113,7 @@ const t13: TaskDef = {
     'Show only the **Title**, **Author** and **Published** fields. Save the query as **qryTitlesStartingS**.',
   ],
   hints: [
-    'Use the Like operator with the * wildcard to match the start of a title. Use Between ... And ... for a range of dates.',
+    'Use the Like operator with the * wildcard to match the start of a title, and put the pattern in quotation marks, for example Like "B*". Use Between ... And ... for a range of dates.',
     'In Access, dates in criteria go between # signs. Between includes both end dates.',
     'Type Like "S*" in the Criteria row under Title and Between #01/01/2000# And #31/12/2009# in the same row under Published. Save as qryTitlesStartingS.',
   ],
@@ -139,7 +139,7 @@ const t14: TaskDef = {
   skill: 'Calculated field',
   instructions: [
     'Create a query using **tblBooks** that shows the **Title** and **Price** of each book and a calculated field called **PriceWithVAT**, which is the Price multiplied by 1.2.',
-    'Only show the books where PriceWithVAT is more than 18. Save the query as **qryPriceWithVAT**.',
+    'Only show the books where PriceWithVAT is more than £18. Save the query as **qryPriceWithVAT**.',
   ],
   hints: [
     'A calculated field is typed in the Field row of an empty column as Name: calculation. Field names in a calculation go in [square brackets].',
@@ -153,7 +153,7 @@ const t14: TaskDef = {
   ],
   reference:
     'Reference: Title, Price and Price*1.2 AS PriceWithVAT where Price*1.2 > 18, unordered; values compare with a small tolerance, so [Price]+[Price]*0.2 or [Price]*120/100 pass, as does >15 under Price. '
-    + 'No visible or hidden book costs exactly £15, so the boundary is not tested. The calculated field must be named PriceWithVAT (structure check); a wrong name still passes the result check because columns are matched by their values. '
+    + 'The £18 boundary is not tested: no book costs exactly £15, and 15*1.2 is not exactly 18 in floating point anyway, so a >= pupil is not caught. The calculated field must be named PriceWithVAT (structure check); a wrong name still passes the result check because columns are matched by their values. '
     + '>"18" (number in quotes) under the calculation returns no rows in the simulator and reports the quoted-number misconception. Real Access behaviour for a quoted number against a calculated field is on the teacher test list. Hidden data has a null Price (no VAT price, excluded).',
 }
 
@@ -163,7 +163,7 @@ const t15: TaskDef = {
   title: 'Count by genre and search by genre',
   skill: 'Totals query and parameter query',
   instructions: [
-    'Create a totals query using **tblBooks** that shows each **Genre** and the number of books in that genre. Save it as **qryBooksPerGenre**.',
+    'Create a totals query using **tblBooks** that shows each **Genre** and the number of books in that genre, by counting the **BookID** field. Save it as **qryBooksPerGenre**.',
     'Create a second query using **tblBooks** that shows the **Title**, **Author** and **Price** of the books in a genre that the user types in when the query runs. The prompt must be exactly [Enter genre]. Save it as **qryGenreSearch**.',
   ],
   hints: [
@@ -184,8 +184,8 @@ const t15: TaskDef = {
     { id: 't15-param', kind: 'queryStructure', query: 'qryGenreSearch', showsFields: ['Title', 'Author', 'Price'], hasParameter: true },
   ],
   reference:
-    'Totals reference: Genre with COUNT(BookID) grouped by Genre, unordered. Counting Title gives the same answer (no null titles); counting Author does not on the hidden data (one null author), '
-    + 'which gives the "only works for this data" message. Grouping is case-insensitive, so the hidden sci-fi/SCI-FI/Sci-Fi books form one group, as in Access. '
+    'Totals reference: Genre with COUNT(BookID) grouped by Genre, unordered. The instruction says to count BookID because counting Author or Price gives different answers on the hidden data (nulls) and would get a misleading "only works for this data" message; counting Title gives the same answer (no null titles) and passes. '
+    + ' Grouping is case-insensitive, so the hidden sci-fi/SCI-FI/Sci-Fi books form one group, as in Access. '
     + 'Parameter reference: Genre = [Enter genre], run twice (Poetry, then sci-fi in lower case). A prompt worded differently is reported as "expects a different prompt" (unsure, not fail); '
     + 'typing a genre instead of a prompt fails the result check on the second run and the parameter structure check.',
 }
