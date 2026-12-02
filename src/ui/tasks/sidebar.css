@@ -351,6 +351,12 @@
   background: var(--bg-hover);
 }
 
+.ts-lesson-missing {
+  margin: 0 0 6px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 .ts-lesson-chevron {
   min-width: 1em;
   color: var(--text-muted);
@@ -419,12 +425,16 @@
 .lesson-body {
   line-height: 1.45;
   overflow-wrap: anywhere;
+  /* A table wider than the sidebar scrolls sideways inside the lesson text. */
+  overflow-x: auto;
 }
 
 .lesson-body[hidden] {
   display: none;
 }
 
+/* Lesson headings keep their h2-h4 meaning for screen readers but are shown no bigger than body
+   text, below the sidebar's own task title. */
 .lesson-body h2,
 .lesson-body h3,
 .lesson-body h4 {

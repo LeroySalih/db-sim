@@ -19,6 +19,12 @@ export interface SavedProgress {
   tasks: Record<string, SavedTask>
   events: AttemptEvent[]
   currentTaskId: string | null
+  /**
+   * Saved tasks whose id is not in the task set right now (an unpublished or deleted lesson), set by
+   * validateProgress. They are kept, not shown: they come back if the lesson is published again.
+   * Saved data itself keeps them in `tasks` (see toSavedProgress).
+   */
+  orphanTasks?: Record<string, SavedTask>
 }
 
 export interface MetaRecord {
@@ -40,6 +46,28 @@ export interface Store {
 }
 
 export const SCHEMA_VERSION = 1
+
+/** At most this many attempt events of tasks not in the task set are kept (the oldest go first). */
+export const MAX_ORPHAN_EVENTS = 5000
+/** At most this many saved tasks not in the task set are kept (the least recently changed go first). */
+export const MAX_ORPHAN_TASKS = 500
+
+/** An id that may name a kept task record that is not in the task set (never "__proto__" and the like). */
+export const isOrphanTaskId = (id: string) => /^[A-Za-z0-9][A-Za-z0-9:_-]{0,99}$/.test(id) && id !== 'constructor' && id !== 'prototype'
+
+const byTimestamp = <T extends { timestamp: string }>(a: T, b: T) => (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0)
+
+/** The newest MAX_ORPHAN_EVENTS events, in time order (stable for equal times). */
+export function boundOrphanEvents(events: AttemptEvent[]): AttemptEvent[] {
+  return [...events].sort(byTimestamp).slice(-MAX_ORPHAN_EVENTS)
+}
+
+/** At most MAX_ORPHAN_TASKS records with safe ids, the most recently changed; a plain object of own keys. */
+export function boundOrphanTasks(tasks: Iterable<[string, SavedTask]>): Record<string, SavedTask> {
+  const list = [...tasks].filter(([id, t]) => isOrphanTaskId(id) && t.taskId === id)
+  list.sort((a, b) => (a[1].lastModified < b[1].lastModified ? -1 : a[1].lastModified > b[1].lastModified ? 1 : 0))
+  return Object.fromEntries(list.slice(-MAX_ORPHAN_TASKS))
+}
 
 /** At most this many self-check ticks are kept per saved task (a lesson has at most 12 criteria). */
 export const MAX_SELF_CHECKS = 50
@@ -118,17 +146,21 @@ export function validateProgress(x: unknown, taskSet: TaskSet): ProgressResult {
     if (x.taskSetId !== taskSet.id) return { ok: false, reason: REASON_SET }
     const known = new Set(taskSet.tasks.map((t) => t.id))
     const tasks: Record<string, SavedTask> = {}
+    const orphans: [string, SavedTask][] = []
     for (const [id, raw] of Object.entries(x.tasks)) {
-      if (!known.has(id)) continue
+      if (!known.has(id) && !isOrphanTaskId(id)) continue
       const t = cleanSavedTask(raw)
-      if (t && t.taskId === id) tasks[id] = t
+      if (!t || t.taskId !== id) continue
+      if (known.has(id)) tasks[id] = t
+      else orphans.push([id, t])
     }
-    const events = x.events.map(cleanEvent).filter((e): e is AttemptEvent => e !== null)
+    const all = x.events.map(cleanEvent).filter((e): e is AttemptEvent => e !== null)
+    // Events of tasks not in the set are kept too (bounded): they belong to a lesson that may come back.
+    const events = [...all.filter((e) => known.has(e.taskId)), ...boundOrphanEvents(all.filter((e) => !known.has(e.taskId)))]
     const cur = isStr(x.currentTaskId) && known.has(x.currentTaskId) ? x.currentTaskId : null
-    return {
-      ok: true,
-      progress: { schemaVersion: 1, taskSetId: x.taskSetId, taskSetVersion: x.taskSetVersion, tasks, events, currentTaskId: cur },
-    }
+    const progress: SavedProgress = { schemaVersion: 1, taskSetId: x.taskSetId, taskSetVersion: x.taskSetVersion, tasks, events, currentTaskId: cur }
+    if (orphans.length) progress.orphanTasks = boundOrphanTasks(orphans)
+    return { ok: true, progress }
   } catch {
     return { ok: false, reason: REASON_SHAPE }
   }

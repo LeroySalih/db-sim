@@ -242,10 +242,10 @@ describe('LessonPanel', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('text the sanitiser refuses shows nothing and warns in development', () => {
+  it('text the sanitiser refuses shows a neutral line (no HTML) and warns in development', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { container } = render(<LessonPanel task={panelTask('<br>'.repeat(SANITIZE_LIMITS.maxTags + 1))} />)
-    expect(container).toBeEmptyDOMElement()
+    expect(container.innerHTML).toBe('<p class="ts-lesson-missing">This lesson\'s text could not be shown.</p>')
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('lesson:keys-and-rules'))
   })
 })
@@ -459,5 +459,76 @@ describe('lesson styles', () => {
     }
     // Pictures fit the sidebar.
     expect(rules.find((r) => r.selector === '.lesson-body img')?.body.replace(/\s+/g, ' ').trim()).toBe('max-width: 100%; height: auto;')
+  })
+})
+
+// ---- fix round 1 ---------------------------------------------------------------------------------
+
+describe('lessons: review fixes', () => {
+  it('(I1) unpublish -> reload -> a save -> republish: the lesson\'s events, work, pass and tick survive (IndexedDB)', async () => {
+    const ts = makeSet()
+    const store = await openStore()
+    const task = lessonTask(ts)
+    const ws = startWorkspace(task)
+    ws.model.tables.find((t) => t.name === 'tblLoans')!.primaryKey = ['LoanID']
+    const price = ws.model.tables.find((t) => t.name === 'tblBooks')!.fields.find((f) => f.name === 'Price')!
+    price.validationRule = 'Between 0 And 50'
+    price.validationText = 'Price must be between £0 and £50'
+    await seed(store, ts, LESSON, ws, { selfChecks: ['explain'] })
+    const first = await mount(ts, store)
+    await first.user.click(sb().getByRole('button', { name: 'Check' }))
+    expect(await sb().findByText('All checks passed ✓')).toBeInTheDocument()
+    await waitFor(async () => expect((await store.load())?.events.map((e) => e.taskId)).toEqual([LESSON]), { timeout: 3000 })
+    first.unmount()
+
+    // The teacher unpublishes the unit: the lesson is not in the set; the pupil takes a hint on task 1.
+    const hidden = buildTaskSet(builtInTaskSet, loadContent({ ...units, '/content/units/proto/lessons/tostring.json': protoLesson() }))
+    const s2 = await openStore()
+    const second = await mount(hidden, s2)
+    expect(sb().getByText('Task 1 of 20')).toBeInTheDocument()
+    expect(sb().queryByRole('button', { name: /^Task \d+: Keys and rules/ })).toBeNull()
+    await second.user.click(sb().getByRole('button', { name: 'Hint' }))
+    await waitFor(async () => expect((await s2.load())?.tasks.t01?.hintsShown).toBe(1), { timeout: 3000 })
+    const mid = await s2.load()
+    expect(mid?.events.map((e) => e.taskId)).toEqual([LESSON])
+    expect(mid?.tasks[LESSON]?.passed).toBe(true)
+    second.unmount()
+
+    // Republished: all back.
+    const s3 = await openStore()
+    const third = await mount(ts, s3)
+    await selectTask(third.user, 20, 21)
+    expect(taskButton(20)).toHaveAccessibleName(/done$/)
+    expect(sb().getByRole('checkbox', { name: 'I can explain why LoanID is a good key.' })).toBeChecked()
+    expect((await s3.load())?.events.map((e) => e.taskId)).toEqual([LESSON])
+    third.unmount()
+  })
+
+  it('(m1) text the sanitiser refuses: pupils see a neutral line; the dev banner names the lesson and the reason', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const ts = makeSet({}, '<br>'.repeat(SANITIZE_LIMITS.maxTags + 1))
+    const { user } = await mount(ts, createMemoryStore(true))
+    const banner = sb().getByRole('region', { name: 'Lesson files that could not be used' })
+    expect(banner).toHaveTextContent(/lesson:keys-and-rules \(Keys and rules\): the text could not be shown: The text is too complicated/)
+    await selectTask(user, 20, 21)
+    expect(sb().getByText("This lesson's text could not be shown.")).toBeInTheDocument()
+    expect(sb().queryByRole('button', { name: 'Lesson' })).toBeNull()
+  })
+
+  it('(m3) an unsafe base path is treated as "/"', () => {
+    const t = lessonTask(makeSet())
+    for (const [base, want] of [
+      ['//evil.example/', '/lesson-assets/3f2a9c1d-design-view.png'],
+      ['javascript:alert(1)//', '/lesson-assets/3f2a9c1d-design-view.png'],
+      ['data:text/html,x/', '/lesson-assets/3f2a9c1d-design-view.png'],
+      ['https://cdn.example/app/', 'https://cdn.example/app/lesson-assets/3f2a9c1d-design-view.png'],
+      ['/app', '/app/lesson-assets/3f2a9c1d-design-view.png'],
+      ['./', './lesson-assets/3f2a9c1d-design-view.png'],
+    ]) {
+      vi.stubEnv('BASE_URL', base)
+      const { unmount } = render(<LessonPanel task={t} />)
+      expect(screen.getByRole('img', { name: 'Design view' })).toHaveAttribute('src', want)
+      unmount()
+    }
   })
 })

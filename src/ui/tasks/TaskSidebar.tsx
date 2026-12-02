@@ -11,7 +11,7 @@ import { progressOf } from '../../tasks/session'
 import type { LessonInfo } from '../../tasks/types'
 import { useViewHost } from '../viewHost'
 import { CheckResults } from './CheckResults'
-import { LessonPanel } from './LessonPanel'
+import { LessonPanel, lessonRenderProblems } from './LessonPanel'
 import { TaskList } from './TaskList'
 import { ANOTHER_TAB, SAVE_FAILED, SAVE_FIRST, STORAGE_UNAVAILABLE, useTasks, type TasksApi } from './TaskProvider'
 import './sidebar.css'
@@ -122,9 +122,11 @@ function SuccessCriteria({ lesson, run, ticked, onTick }: { lesson: LessonInfo; 
   )
 }
 
-/** Content files that could not be used: shown only in development builds. */
-function DevProblems({ problems }: { problems: string[] | undefined }) {
-  if (!import.meta.env.DEV || !problems?.length) return null
+/** Content files that could not be used, and lesson text the sanitiser refuses: development builds only. */
+function DevProblems({ taskSet }: { taskSet: TasksApi['taskSet'] }) {
+  if (!import.meta.env.DEV) return null
+  const problems = [...(taskSet.problems ?? []), ...lessonRenderProblems(taskSet)]
+  if (!problems.length) return null
   return (
     <section className="ts-banner ts-banner-warn ts-dev-problems" aria-label={DEV_PROBLEMS_LABEL}>
       <p>{DEV_PROBLEMS_INTRO}</p>
@@ -310,7 +312,7 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
       </div>
 
       <Banners t={t} />
-      <DevProblems problems={taskSet.problems} />
+      <DevProblems taskSet={taskSet} />
 
       <TaskList
         tasks={taskSet.tasks}

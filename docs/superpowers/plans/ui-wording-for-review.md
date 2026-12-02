@@ -564,6 +564,8 @@ Refusals are `{ errors: [{ path, message }] }` with isError; `<…>` marks a val
 - Development-only banner (ui/tasks/TaskSidebar; only in development builds; region "Lesson files that could not be used"): Development only: these lesson files could not be used, so pupils will not see them. Then one line per file (below).
 - Console warning (src/tasks/index.ts, every build): Some lesson files could not be used: <one line per file>
 - Lesson text not shown (ui/tasks/LessonPanel, development console only): The text of lesson:<id> was not shown: <sanitiser message>
+- Lesson text not shown (ui/tasks/LessonPanel, shown to pupils in place of the text, muted): This lesson's text could not be shown.
+- Lesson text not shown (ui/tasks/TaskSidebar development-only banner line): lesson:<id> (<lesson title>): the text could not be shown: <sanitiser message>
 - File not valid JSON / not a lesson (src/content/load): <file>: the file is not valid lesson data (is it valid JSON?), so it was skipped.
 - Unit file not valid JSON (src/content/load): <file>: the file is not valid unit data (is it valid JSON?), so it was skipped.
 - Stray file (src/content/load): <file>: not a unit or lesson file, so it was ignored.
@@ -572,6 +574,11 @@ Refusals are `{ errors: [{ path, message }] }` with isError; `<…>` marks a val
 - Lesson without a unit file (src/content/load): <file>: its unit "<unitId>" has no unit.json, so it was skipped.
 - Lesson id used twice (src/content/load): <file>: the lesson id "<id>" is already used by <first file>, so it was skipped.
 - Lesson that does not compile (src/content/load): <file>: the lesson could not be used: <path>: <compiler message>[; …][ (and N more)]
+
+### Check in real use (Plan 5 Task 5, lessons)
+
+- Task numbers of lessons are positions in the list and can change when lessons are published or unpublished.
+- A lesson that is unpublished or deleted disappears from the list, but the pupil's work, pass, ticks and attempt history for it are kept (saved, exported and imported unchanged) and come back if it is published again. Reset everything clears them too.
 
 ## Check in real Access
 

@@ -13,6 +13,7 @@ import { hasUnsavedDesign, type AppState, type DialogSpec } from '../../app/stat
 import { buildExport, createMemoryStore, openStore, parseImport, type AcquireWriterLock, type Store } from '../../storage'
 import { runTaskChecks, type TaskRun } from '../../tasks/run'
 import {
+  mergeOrphans,
   newSession,
   recordAttempt,
   resetAll as resetAllSession,
@@ -282,7 +283,8 @@ function LoadedTasks({
             const t = saved.tasks[id]
             return t ? store.saveTask(t) : store.clearTask(id)
           }),
-          store.saveMeta({ currentTaskId: s.currentTaskId, events: s.events, taskSetId: taskSet.id, taskSetVersion: taskSet.version }),
+          // saved.events also holds hidden lessons' events (never dropped by a save).
+          store.saveMeta({ currentTaskId: s.currentTaskId, events: saved.events, taskSetId: taskSet.id, taskSetVersion: taskSet.version }),
         ])
         setSaveFailed(false)
       } catch {
@@ -569,7 +571,8 @@ function LoadedTasks({
         }
         syncFromApp()
         if (hasProgress(sessionRef.current) && !(await ask(IMPORT_QUESTION))) return false
-        await replaceSession(newSession(taskSet, parsed.progress))
+        // Progress of lessons hidden right now is kept (the pupil cannot see it to choose to replace it).
+        await replaceSession(mergeOrphans(newSession(taskSet, parsed.progress), sessionRef.current))
         setNotice({ kind: 'info', text: IMPORT_DONE })
         return true
       }),

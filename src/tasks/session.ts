@@ -1,6 +1,6 @@
 // Headless task session: pure, serialisable state and transitions. No React, no storage, no clock
 // (callers pass `now` as an ISO string). Every function returns a new session; inputs are never mutated.
-import type { SavedProgress, SavedTask } from '../storage/schema'
+import { boundOrphanEvents, boundOrphanTasks, cleanSavedTask, type SavedProgress, type SavedTask } from '../storage/schema'
 import type { Workspace } from '../workspace/types'
 import type { TaskRun } from './run'
 import { startWorkspace } from './snapshot'
@@ -21,7 +21,15 @@ export interface TaskSession {
   taskSetId: string
   currentTaskId: string
   tasks: Record<string, TaskState>
+  /** Attempt events of tasks in the task set (shown and counted). */
   events: AttemptEvent[]
+  /**
+   * Progress for tasks that are not in the task set right now (an unpublished or deleted lesson):
+   * never shown or counted, but saved, exported and imported unchanged, so nothing is lost if the
+   * lesson comes back. Reset everything clears them.
+   */
+  orphanEvents: AttemptEvent[]
+  orphanTasks: Record<string, SavedTask>
 }
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -58,11 +66,24 @@ export function newSession(taskSet: TaskSet, saved?: SavedProgress | null): Task
     tasks[task.id] = st
   }
   const known = (id: string | null | undefined): id is string => !!id && id in tasks
+  const ids = new Set(taskSet.tasks.map((t) => t.id))
+  const allEvents = structuredClone(saved?.events ?? [])
+  // Saved records of unknown tasks: from the store's load (in `tasks`) or from validateProgress (`orphanTasks`).
+  const orphanEntries: [string, SavedTask][] = []
+  for (const source of [saved?.tasks, saved?.orphanTasks]) {
+    for (const [id, raw] of Object.entries(source ?? {})) {
+      if (ids.has(id)) continue
+      const t = cleanSavedTask(structuredClone(raw))
+      if (t) orphanEntries.push([id, t])
+    }
+  }
   return {
     taskSetId: taskSet.id,
     currentTaskId: known(saved?.currentTaskId) ? saved.currentTaskId : taskSet.tasks[0].id,
     tasks,
-    events: structuredClone(saved?.events ?? []).filter((e) => e.taskId in tasks),
+    events: allEvents.filter((e) => ids.has(e.taskId)),
+    orphanEvents: boundOrphanEvents(allEvents.filter((e) => !ids.has(e.taskId))),
+    orphanTasks: boundOrphanTasks(orphanEntries),
   }
 }
 
@@ -118,7 +139,26 @@ export function resetTask(s: TaskSession, task: TaskDef): TaskSession {
   return withTask(s, task.id, { workspace: startWorkspace(task), hintsShown: 0, touched: false })
 }
 
-/** Everything back to a brand-new session, including passed status and events. */
+const eventKey = (e: AttemptEvent) => JSON.stringify([e.taskId, e.timestamp, e.passed, e.taskSetVersion, e.failedCheckIds, e.unsureCheckIds])
+
+/**
+ * `into` with the orphans of `from` added (Import keeps the progress of hidden lessons the pupil cannot
+ * see to replace): `into`'s own record wins for the same task, and identical events are kept once.
+ */
+export function mergeOrphans(into: TaskSession, from: TaskSession): TaskSession {
+  const tasks = new Map(Object.entries(from.orphanTasks))
+  for (const [id, t] of Object.entries(into.orphanTasks)) tasks.set(id, t)
+  for (const id of Object.keys(into.tasks)) tasks.delete(id)
+  const seen = new Set(into.orphanEvents.map(eventKey))
+  const extra = from.orphanEvents.filter((e) => !(e.taskId in into.tasks) && !seen.has(eventKey(e)))
+  return {
+    ...into,
+    orphanTasks: boundOrphanTasks(structuredClone([...tasks.entries()])),
+    orphanEvents: boundOrphanEvents(structuredClone([...into.orphanEvents, ...extra])),
+  }
+}
+
+/** Everything back to a brand-new session, including passed status, events and hidden lessons' progress. */
 export function resetAll(_s: TaskSession, taskSet: TaskSet): TaskSession {
   return newSession(taskSet, null)
 }
@@ -141,12 +181,20 @@ export function toSavedProgress(s: TaskSession, taskSet: TaskSet): SavedProgress
     if (ticks.length) out.selfChecks = [...ticks]
     tasks[task.id] = out
   }
+  // Hidden lessons' records and events are saved unchanged (Object.fromEntries: own keys only).
+  const known = new Set(taskSet.tasks.map((t) => t.id))
+  const orphans = Object.entries(s.orphanTasks ?? {}).filter(([id]) => !known.has(id))
+  const allTasks = orphans.length ? { ...Object.fromEntries(structuredClone(orphans)), ...tasks } : tasks
+  const orphanEvents = s.orphanEvents ?? []
+  const events = orphanEvents.length
+    ? [...structuredClone(orphanEvents), ...structuredClone(s.events)].sort((a, b) => (a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0))
+    : structuredClone(s.events)
   return {
     schemaVersion: 1,
     taskSetId: taskSet.id,
     taskSetVersion: taskSet.version,
-    tasks,
-    events: structuredClone(s.events),
+    tasks: allTasks,
+    events,
     currentTaskId: s.currentTaskId,
   }
 }

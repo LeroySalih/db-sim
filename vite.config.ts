@@ -11,9 +11,10 @@ import { contentFileKind, stripContentJson } from './src/content/stripExamples.t
  */
 export function stripExamples(opts: { readUnit?: (path: string) => string } = {}): Plugin {
   const readUnit = opts.readUnit ?? ((path: string) => readFileSync(path, 'utf8'))
+  const unitFile = (lessonFile: string) => join(dirname(dirname(lessonFile)), 'unit.json')
   const unitPublished = (lessonFile: string) => {
     try {
-      const unit: unknown = JSON.parse(readUnit(join(dirname(dirname(lessonFile)), 'unit.json')))
+      const unit: unknown = JSON.parse(readUnit(unitFile(lessonFile)))
       return typeof unit === 'object' && unit !== null && (unit as { status?: unknown }).status === 'published'
     } catch {
       return false
@@ -26,6 +27,8 @@ export function stripExamples(opts: { readUnit?: (path: string) => string } = {}
       const kind = contentFileKind(id)
       if (kind === null) return null
       const file = id.split('?')[0]
+      // `vite dev`: publishing or unpublishing the unit re-runs this for its lessons (no restart).
+      if (kind === 'lesson' && typeof this?.addWatchFile === 'function') this.addWatchFile(unitFile(file))
       return { code: stripContentJson(code, kind, { unitPublished: kind === 'lesson' && unitPublished(file) }), map: null }
     },
   }

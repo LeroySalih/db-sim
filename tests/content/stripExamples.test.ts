@@ -116,4 +116,15 @@ describe('the stripExamples Vite plugin', () => {
     const t2 = missing.transform as (code: string, id: string) => { code: string } | null
     expect(JSON.parse(t2(lessonJson(), '/repo/content/units/u1/lessons/l1.json')!.code).status).toBe('draft')
   })
+
+  it('watches the unit.json of each lesson it transforms (vite dev picks up publishing)', () => {
+    const p = stripExamples({ readUnit: () => JSON.stringify({ status: 'published' }) })
+    const watched: string[] = []
+    const ctx = { addWatchFile: (f: string) => watched.push(f.replaceAll('\\', '/')) }
+    const transform = p.transform as unknown as (this: typeof ctx, code: string, id: string) => { code: string } | null
+    transform.call(ctx, lessonJson(), '/repo/content/units/u1/lessons/l1.json')
+    transform.call(ctx, JSON.stringify({ id: 'u1' }), '/repo/content/units/u1/unit.json')
+    transform.call(ctx, '{}', '/repo/src/data.json')
+    expect(watched).toEqual(['/repo/content/units/u1/unit.json'])
+  })
 })
