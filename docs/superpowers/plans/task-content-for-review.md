@@ -721,7 +721,7 @@ In the **Group Footer** for each genre, show the total (Sum) of **Price**. In th
 
 ### Author's notes
 
-Structure: a group on Genre with its header and footer on, a sort on Title (ascending) after it, a Report Header label containing "Books by genre", portrait, a text box =Sum([Price]) in the Genre footer and any =Count(...) in the Report Footer. Totals are found by their Control Source (=Sum(Price), =sum([price]) all count), never by their name. Totals: the pupil's report is built on the visible data and on hidden data and the printed Sci-Fi and Biography sums and the book count are compared with SQL by value (£ and decimal places do not matter). The hidden genres sci-fi/SCI-FI/Sci-Fi form one group, as in Access; the hidden Biography group has a book with no price. The hidden data has two books fewer (38) than the visible data (40), so a count typed in as 40 fails. The Report Wizard's Count(*) rows count every book; =Count([Title]) also passes, =Count([Price]) would fail on the hidden data (a missing price is not counted). Extra totals (the Wizard also adds a Sum in the Report Footer) are allowed.
+Structure: a group on Genre with its header and footer on, a sort on Title (ascending) after it, a Report Header label containing "Books by genre", portrait, a text box =Sum([Price]) in the Genre footer and any =Count(...) in the Report Footer. Totals are found by their Control Source (=Sum(Price), =sum([price]) all count), never by their name. Totals: the pupil's report is built on the visible data and on hidden data and the printed Sci-Fi and Biography sums and the book count are compared with SQL by value (£ and decimal places do not matter). The hidden genres sci-fi/SCI-FI/Sci-Fi form one group, as in Access; the hidden Biography group has a book with no price. The hidden data has two books fewer (38) than the visible data (40), so a count typed in as 40 fails. The Report Wizard's Count(*) rows count every book; =Count([Title]) also passes, =Count([Price]) fails on the hidden data (a missing price is not counted) with feedback saying so and suggesting =Count(*), not the typed-in-total message. Extra totals (the Wizard also adds a Sum in the Report Footer) are allowed.
 
 ### Fixtures and the feedback they get
 
@@ -735,6 +735,7 @@ Structure: a group on Genre with its header and footer on, a sort on Title (asce
 - Wrong answer "landscape": `t18-structure` fails: "The report rptBooksByGenre should be portrait. Choose Portrait on the Page Setup tab."
 - Wrong answer "the Sci-Fi total typed in: every group shows the same number": `t18-totals` fails: "The Group Footer for Genre should show the Sum of Price." Misconception: `typed-total` "A number typed into a report stays the same when the data changes. Use a calculated text box such as =Sum([Price]) so Access works the total out.".
 - Wrong answer "the number of books typed in as 40: right for the visible data only": `t18-totals` fails: "Your report's totals are right for this data, but not for other data. Check each total is worked out by Access, for example =Sum([Price]), and not typed in." Misconception: `typed-total` "A number typed into a report stays the same when the data changes. Use a calculated text box such as =Sum([Price]) so Access works the total out.".
+- Wrong answer "the Report Footer counts =Count([Price]): right on the visible data, but a hidden book has no price": `t18-totals` fails: "=Count([Price]) counts only the records that have a Price, so it gives the wrong number when a Price is missing. To count every record, use =Count(*)."
 
 ## Task 19: Expensive books with VAT
 
@@ -755,26 +756,25 @@ Add a calculated text box to the **Detail** section that shows each price includ
 
 ### Checks
 
-- `t19-layout`: Report: a saved report on **qryExpensive** (any name; if there are several, any one may pass): sorted by Title ascending (exactly these sorts); landscape; no control past the right margin of the page.
-  - Message when it fails: the checker's own message (examples under Fixtures)
-- `t19-vat`: Report: a saved report on **qryExpensive** (any name; if there are several, any one may pass): a Detail text box prints the same as `=[Price]*1.2` for every record on the visible and hidden data, and a label contains "Price inc VAT".
+- `t19-report`: Report: a saved report on **qryExpensive** (any name; if there are several, any one may pass): sorted by Title ascending (exactly these sorts); a Detail text box prints the same as `=[Price]*1.2` for every record on the visible and hidden data, and a label contains "Price inc VAT"; landscape; no control past the right margin of the page.
   - Message when it fails: the checker's own message (examples under Fixtures)
 
 ### Author's notes
 
-Any report whose Record Source is qryExpensive (a report from tblBooks does not count). Layout: exactly one sort, Title ascending; landscape; no control past the right margin (the same rule as the "wider than the page" warning in Design view and Print Preview). The calculated text box is checked by building the report on the visible and hidden data: some text box in the Detail section must print the same as =[Price]*1.2 for every book, so =Price*1.2, =1.2*[Price] or =[Price]+[Price]*0.2 also pass. The label is any label in the report containing "Price inc VAT". The pupil's own copy of qryExpensive is not used: the report is built on the task's qryExpensive, so changing the query does not change the result.
+One check (t19-report): a single report must meet every point below; a landscape report without the VAT box plus a portrait report with it does not pass. Any report whose Record Source is qryExpensive (a report from tblBooks does not count). Layout: exactly one sort, Title ascending; landscape; no control past the right margin (the same rule as the "wider than the page" warning in Design view and Print Preview). The calculated text box is checked by building the report on the visible and hidden data: some text box in the Detail section must print the same as =[Price]*1.2 for every book, so =Price*1.2, =1.2*[Price] or =[Price]+[Price]*0.2 also pass. The label is any label in the report containing "Price inc VAT". The pupil's own copy of qryExpensive is not used: the report is built on the task's qryExpensive, so changing the query does not change the result.
 
 ### Fixtures and the feedback they get
 
-- Correct answer (fixture): passes all 2 checks.
-- Also accepted: the calculation written as =Price*1.2 with no Currency format: passes all 2 checks.
-- Wrong answer "no report made": `t19-layout` fails: "There is no report based on qryExpensive yet. Create one with the Report Wizard."
-- Wrong answer "made from tblBooks instead of qryExpensive": `t19-layout` fails: "There is no report based on qryExpensive yet. Create one with the Report Wizard."
-- Wrong answer "left as portrait": `t19-layout` fails: "The report rptExpensive should be landscape. Choose Landscape on the Page Setup tab."
-- Wrong answer "sorted Z to A": `t19-layout` fails: "The report rptExpensive should be sorted by Title (Ascending). Add a sort in Group, Sort, and Total."
-- Wrong answer "the VAT text box stretched past the edge of the page": `t19-layout` fails: "Some controls on rptExpensive go past the right edge of the page. Make them narrower or move them left so the report fits the page."
-- Wrong answer "only the VAT worked out (=[Price]*0.2)": `t19-vat` fails: "The Detail section of rptExpensive has no text box showing =[Price]*1.2."
-- Wrong answer "label missing": `t19-vat` fails: "rptExpensive has no label saying "Price inc VAT"."
+- Correct answer (fixture): passes its one check.
+- Also accepted: the calculation written as =Price*1.2 with no Currency format: passes its one check.
+- Wrong answer "no report made": `t19-report` fails: "There is no report based on qryExpensive yet. Create one with the Report Wizard."
+- Wrong answer "made from tblBooks instead of qryExpensive": `t19-report` fails: "There is no report based on qryExpensive yet. Create one with the Report Wizard."
+- Wrong answer "left as portrait": `t19-report` fails: "The report rptExpensive should be landscape. Choose Landscape on the Page Setup tab."
+- Wrong answer "sorted Z to A": `t19-report` fails: "The report rptExpensive should be sorted by Title (Ascending). Add a sort in Group, Sort, and Total."
+- Wrong answer "the VAT text box stretched past the edge of the page": `t19-report` fails: "Some controls on rptExpensive go past the right edge of the page. Make them narrower or move them left so the report fits the page."
+- Wrong answer "only the VAT worked out (=[Price]*0.2)": `t19-report` fails: "The Detail section of rptExpensive has no text box showing =[Price]*1.2."
+- Wrong answer "label missing": `t19-report` fails: "rptExpensive has no label saying "Price inc VAT"."
+- Wrong answer "two reports, neither complete: a landscape one without the VAT box and a portrait one with it": `t19-report` fails: "The report rptExpensivePortrait should be landscape. Choose Landscape on the Page Setup tab."
 
 ## Datasets
 
