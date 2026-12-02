@@ -1,10 +1,11 @@
 // Dry-run lesson validation, checkLesson (Plan 5 Task 2).
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { runChecks } from '../../src/checks/runChecks'
 import { compileLesson } from '../../src/content/compile'
 import { resolveStart } from '../../src/content/scenarios'
 import type { ExerciseStart } from '../../src/content/types'
-import { checkLesson, findKeyLiteral, lintReferenceSql, referenceDependsOnKeys } from '../../src/content/validateLesson'
+import { checkLesson, findKeyLiteral, KEY_OFFSET, lintReferenceSql, referenceDependsOnKeys } from '../../src/content/validateLesson'
+import { AccessDb } from '../../src/engine/database'
 import type { QueryDef } from '../../src/model/types'
 import { batchA } from '../../src/tasks/batchA'
 import { batchC } from '../../src/tasks/batchC'
@@ -555,8 +556,8 @@ describe('checkLesson: quoted key spellings are refused (round 3)', () => {
 
 // ----- fix round 4 (Task 2 re-review round 3): text lint gaps and the key-shuffle net -----
 
-const SHUFFLE = 'Criterion "right-books", check 1: The reference query returns different records when the ID numbers are different (it probably picks records by their ID numbers), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead.'
-const EXAMPLE_SHUFFLE = 'Criterion "right-books", check 1: The model answer\'s query returns different records when the ID numbers are different (it probably picks records by their ID numbers); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead.'
+const SHUFFLE = 'Criterion "right-books", check 1: The reference query returns different records when the ID numbers are different (it probably picks records by their ID numbers), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead. If picking by ID number is really what you want, set "allowKeyLiterals": true on this check.'
+const EXAMPLE_SHUFFLE = 'Criterion "right-books", check 1: The model answer\'s query returns different records when the ID numbers are different (it probably picks records by their ID numbers); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead. If picking by ID number is really what you want, set "allowKeyLiterals": true on this check.'
 /** The t10 model answer with one hidden extra column carrying a criterion. */
 const exampleWith = (field: string, criterion: string): QueryDef => ({ name: 'qrySciFiBooks', sources: ['tblBooks'], joins: [], totals: false, columns: [
   { field: 'Title', table: 'tblBooks', show: true, criteria: [] }, { field: 'Author', table: 'tblBooks', show: true, criteria: [] },
@@ -602,10 +603,29 @@ describe('checkLesson round 4: each spelling gives exactly one problem', () => {
     const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
     expect(report.problems).toEqual([SHUFFLE])
   })
-  it('a reference with LIMIT that depends on IDs is only a warning', async () => {
+  const LIMIT_WARNING = 'Criterion "right-books", check 1: The reference query returns different records when the ID numbers are different; it uses LIMIT with random() or a sort that can tie, so this may only be the order of tied rows. Check it does not pick records by their ID numbers. If picking by ID number is really what you want, set "allowKeyLiterals": true on this check.'
+  it('a reference with LIMIT and no sort that depends on IDs is a problem (scan order follows the IDs)', async () => {
     const l = queryWithSql("SELECT Title, Author, Price FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE AND BookID - 4 >= 2 LIMIT 10")
     const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
-    expect(report.warnings).toEqual(['Criterion "right-books", check 1: The reference query returns different records when the ID numbers are different; it uses LIMIT, so this may only be the order of tied rows. Check it does not pick records by their ID numbers.'])
+    expect(report.problems).toEqual([SHUFFLE])
+    expect(report.warnings).toEqual([])
+  })
+  it('LIMIT with a sort that can tie is only a warning', async () => {
+    const l = queryWithSql("SELECT Title, Author, Price FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE AND BookID - 4 >= 2 ORDER BY Price LIMIT 10")
+    const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
+    expect(report.warnings).toEqual([LIMIT_WARNING])
+    expect(report.problems.filter((p) => p.includes('ID numbers'))).toEqual([])
+  })
+  it('LIMIT with random() is never more than a warning (a random pick may or may not differ)', async () => {
+    const l = queryWithSql("SELECT Title, Author, Price FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE ORDER BY random() LIMIT 3")
+    const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
+    expect([[], [LIMIT_WARNING]]).toContainEqual(report.warnings)
+    expect(report.problems.filter((p) => p.includes('ID numbers'))).toEqual([])
+  })
+  it('LIMIT sorted by the key ends in a problem (the order is fixed)', async () => {
+    const l = queryWithSql("SELECT Title, Author, Price FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE AND BookID - 4 >= 2 ORDER BY Price, BookID LIMIT 10")
+    const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
+    expect(report.problems).toContain(SHUFFLE)
   })
   it.each([
     ['BookID', 'In (?, 5)'], ['BookID', 'Not Between 5 And 8'], ['BookID', 'Is 5'], ['BookID', 'Is Not 5'],
@@ -663,5 +683,63 @@ describe('key-shuffle net: no false positives', () => {
     const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
     expect(report.problems).toEqual([])
     expect(Date.now() - t0).toBeLessThan(3000)
+  })
+})
+
+// ----- fix round 5 (Task 2 re-review round 4): parameters, offset, minors -----
+
+describe('ID-shift test round 5', () => {
+  const lib = startOf({ scenario: 'library', relationships: true })
+  it('a parameter lookup by ID is legitimate; a hard-coded one is not; a non-key parameter is unaffected', async () => {
+    expect(await referenceDependsOnKeys('SELECT Title FROM tblBooks WHERE BookID = ?', lib.model, lib.data, [[5]])).toBe(false)
+    expect(await referenceDependsOnKeys('SELECT Title FROM tblBooks WHERE BookID = ? OR MemberID = ?', lib.model, lib.data, [[5, 7]])).toBe(false)
+    expect(await referenceDependsOnKeys("SELECT Title FROM tblBooks WHERE Genre = ? COLLATE NOCASE AND BookID IN (SELECT 5 UNION SELECT 6)", lib.model, lib.data, [['Sci-Fi']])).toBe(true)
+    expect(await referenceDependsOnKeys('SELECT Title FROM tblBooks WHERE BookID IN (SELECT 5) AND Price > ?', lib.model, lib.data, [[1]])).toBe(true)
+    expect(await referenceDependsOnKeys('SELECT FirstName FROM tblMembers WHERE Year = ?', lib.model, lib.data, [[7]])).toBe(false)
+  })
+  it.each([
+    'BookID % 2 = 0', 'BookID % 4 = 0', 'BookID % 5 = 0', 'BookID % 10 = 0', 'BookID % 100 = 5', 'BookID & 1 = 1',
+    'BookID % 3 = 0', 'BookID % 7 = 0', 'BookID % 9 = 0', 'BookID % 11 = 0',
+  ])('flags %s', async (where) => {
+    expect(await referenceDependsOnKeys(`SELECT Title FROM tblBooks WHERE ${where}`, lib.model, lib.data)).toBe(true)
+  })
+  it.each([
+    'SELECT MAX(BookID) FROM tblBooks',
+    'SELECT MAX(BookID), MIN(LoanID) FROM tblLoans',
+    'SELECT rowid, Title FROM tblBooks WHERE Price > 10',
+    'SELECT b.BookID, COUNT(l.LoanID) FROM tblBooks b LEFT JOIN tblLoans l ON l.BookID = b.BookID GROUP BY b.BookID',
+  ])('does not flag %s', async (sql) => expect(await referenceDependsOnKeys(sql, lib.model, lib.data)).toBe(false))
+  it('the offset is prime-sized so small moduli change', () => {
+    for (const m of [2, 3, 4, 5, 7, 8, 9, 10, 11, 16, 20, 100]) expect(KEY_OFFSET % m, String(m)).not.toBe(0)
+  })
+  it('a parameter lookup by ID through checkLesson passes (reference and model answer)', async () => {
+    const l = queryWithSql('SELECT Title, Author, Price FROM tblBooks WHERE BookID = ?', {
+      parameterRuns: [{ pupil: { 'Enter book ID': '5' }, reference: [5] }, { pupil: { 'Enter book ID': '8' }, reference: [8] }] })
+    const report = await checkLesson(withExample(l, withQueries(l, [exampleWith('BookID', '[Enter book ID]')])) as never)
+    expect(report.problems).toEqual([])
+    expect(report.warnings).toEqual([])
+  })
+  it('a calculated label containing the ID is still flagged, with the escape hatch', async () => {
+    const l = queryWithSql("SELECT 'B-' || BookID AS Code, Title, Author, Price FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE")
+    const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
+    expect(report.problems).toEqual([SHUFFLE])
+    expect(SHUFFLE).toContain('set "allowKeyLiterals": true on this check.')
+  })
+  it('a moved copy that cannot be built is a warning, not silence', async () => {
+    const real = AccessDb.create.bind(AccessDb)
+    const spy = vi.spyOn(AccessDb, 'create').mockImplementation(async (model, data) => {
+      if (Object.values(data).some((rows) => rows.some((r) => Object.values(r).some((v) => typeof v === 'number' && v >= KEY_OFFSET)))) throw new Error('disk full')
+      return real(model, data)
+    })
+    try {
+      const l = queryLesson()
+      const report = await checkLesson(withExample(l, withQueries(l, fixturesC.t10.correct)) as never)
+      expect(report.warnings).toEqual([
+        'Criterion "right-books", check 1: could not run the ID-shift test: disk full',
+      ])
+      expect(report.problems).toEqual([])
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

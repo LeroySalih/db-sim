@@ -67,11 +67,12 @@ const MSG = {
   exampleKeyProblem: (label: string, fragment: string) =>
     `${label}: The model answer's query picks records by ID numbers (${fragment}); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead.`,
   keyShuffle: (label: string, what: string, check: 'query' | 'report') =>
-    `${label}: ${what} ${check === 'query' ? 'returns different records' : 'gives a different total'} when the ID numbers are different (it probably picks records by their ID numbers), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead.`,
+    `${label}: ${what} ${check === 'query' ? 'returns different records' : 'gives a different total'} when the ID numbers are different (it probably picks records by their ID numbers), but the hidden data has different IDs, so a correct pupil answer would be marked wrong. Describe the records by their values instead. If picking by ID number is really what you want, set "allowKeyLiterals": true on this check.`,
   keyShuffleLimit: (label: string, what: string) =>
-    `${label}: ${what} returns different records when the ID numbers are different; it uses LIMIT, so this may only be the order of tied rows. Check it does not pick records by their ID numbers.`,
+    `${label}: ${what} returns different records when the ID numbers are different; it uses LIMIT with random() or a sort that can tie, so this may only be the order of tied rows. Check it does not pick records by their ID numbers. If picking by ID number is really what you want, set "allowKeyLiterals": true on this check.`,
+  keyShiftFailed: (label: string, why: string) => `${label}: could not run the ID-shift test: ${why}`,
   exampleKeyShuffle: (label: string) =>
-    `${label}: The model answer's query returns different records when the ID numbers are different (it probably picks records by their ID numbers); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead.`,
+    `${label}: The model answer's query returns different records when the ID numbers are different (it probably picks records by their ID numbers); a pupil who describes the records by their values would be marked wrong when the hidden data has different IDs. Describe the records by their values instead. If picking by ID number is really what you want, set "allowKeyLiterals": true on this check.`,
   mayBeCreated: (label: string, name: string, check: 'query' | 'report') =>
     `${label}: if this lesson's exercise creates "${name}", note that ${check} checks only see the start database (see describe_check_kinds); otherwise check the spelling.`,
   noRows: (label: string, what: string, dataset: string) => `${label}: ${what} gives no rows on the ${dataset} data; the first column of the first row is the expected total.`,
@@ -342,16 +343,37 @@ function exampleKeyLiteral(c: QueryCheck, example: { model: DatabaseModel }): st
 
 // ----- the key-shuffle net: does a result depend on the ID numbers themselves? -----
 
-/** Added to every ID value; results are mapped back by subtracting it from integers at least this big. */
-const KEY_OFFSET = 1_000_000
+/**
+ * Added to every ID value; results are mapped back by subtracting it from integers at least this big.
+ * 1,000,003 is prime, so moving the IDs also changes BookID % m and BookID & 1 for every small m (an
+ * offset such as 1,000,000 would leave % 2, % 5, % 100 … unchanged and let them through).
+ */
+export const KEY_OFFSET = 1_000_003
 
-/** A copy of the data with every key-named number field (in any table, so foreign keys follow) moved up by KEY_OFFSET. */
-function remapKeys(model: DatabaseModel, data: Dataset): Dataset {
+/**
+ * The fields moved by the ID-shift test, per table: every Number/AutoNumber field named like a primary-key
+ * or AutoNumber field (so same-named foreign keys follow), plus the many side of any relationship whose
+ * one side is moved.
+ */
+function shiftedFields(model: DatabaseModel): Map<string, Set<string>> {
   const keys = new Set(keyNames(model).map(lower))
+  const numeric = (t: string, f: string) => {
+    const field = model.tables.find((x) => x.name === t)?.fields.find((x) => x.name === f)
+    return field?.type === 'AutoNumber' || field?.type === 'Number'
+  }
+  const out = new Map<string, Set<string>>()
+  const add = (t: string, f: string) => { if (!out.has(t)) out.set(t, new Set()); out.get(t)!.add(f) }
+  for (const t of model.tables) for (const f of t.fields) if (keys.has(lower(f.name)) && numeric(t.name, f.name)) add(t.name, f.name)
+  for (const r of model.relationships) if (out.get(r.oneTable)?.has(r.oneField) && numeric(r.manyTable, r.manyField)) add(r.manyTable, r.manyField)
+  return out
+}
+
+/** A copy of the data with every shifted field moved up by KEY_OFFSET. */
+function remapKeys(model: DatabaseModel, data: Dataset): Dataset {
+  const fields = shiftedFields(model)
   const out: Dataset = {}
   for (const [name, rows] of Object.entries(data)) {
-    const table = model.tables.find((t) => t.name === name)
-    const cols = (table?.fields ?? []).filter((f) => keys.has(lower(f.name)) && (f.type === 'AutoNumber' || f.type === 'Number')).map((f) => f.name)
+    const cols = [...(fields.get(name) ?? [])]
     out[name] = rows.map((r) => {
       const n = { ...r }
       for (const col of cols) if (typeof n[col] === 'number') n[col] = (n[col] as number) + KEY_OFFSET
@@ -361,54 +383,121 @@ function remapKeys(model: DatabaseModel, data: Dataset): Dataset {
   return out
 }
 
+/** Every ID value in the data (values of the shifted fields). */
+function keyValues(model: DatabaseModel, data: Dataset): Set<number> {
+  const out = new Set<number>()
+  for (const [table, cols] of shiftedFields(model)) {
+    for (const row of data[table] ?? []) for (const col of cols) if (typeof row[col] === 'number') out.add(row[col] as number)
+  }
+  return out
+}
+
 const unmapKey = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= KEY_OFFSET ? v - KEY_OFFSET : v)
 const resultKey = (rows: unknown[][]) => rows.map((r) => rowKey(r.map(unmapKey))).sort().join('\n')
 
 /**
- * True when `run` gives a different result (as a multiset of rows, key values mapped back) on the data
- * and on the same data with every ID moved. Errors count as "no difference" (other gates report them).
+ * The parameter sets to try on the moved data: a parameter that is an ID value may be an ID the pupil is
+ * asked for (Enter book ID), or a number that only happens to equal one (Year = 7), so every way of
+ * moving those parameters is tried (all subsets up to 4 of them, else none and all).
  */
-async function differsWhenKeysMove(model: DatabaseModel, data: Dataset, run: (db: AccessDb) => unknown[][]): Promise<boolean> {
+function parameterVariants<T>(values: T[], movable: (v: T) => boolean, move: (v: T) => T): T[][] {
+  const idx = values.flatMap((v, i) => (movable(v) ? [i] : []))
+  const masks = idx.length <= 4 ? Array.from({ length: 1 << idx.length }, (_, m) => m) : [0, (1 << idx.length) - 1]
+  return masks.map((mask) => values.map((v, i) => {
+    const k = idx.indexOf(i)
+    return k >= 0 && (mask >> k) & 1 ? move(v) : v
+  }))
+}
+
+/** `differs` when the result changes with the IDs whatever is moved; `error` when the moved copy could not be built. */
+export interface KeyShiftResult { differs: boolean; error?: string }
+
+/**
+ * Runs `original` on the data and each of `shifted` on the data with every ID moved. The result depends
+ * on the IDs when NO shifted variant gives the same rows (as a multiset, key values mapped back). An
+ * error on the original data counts as "no difference" (other gates report it).
+ */
+async function keyShift(model: DatabaseModel, data: Dataset, original: (db: AccessDb) => unknown[][], shifted: ((db: AccessDb) => unknown[][])[]): Promise<KeyShiftResult> {
   let a: AccessDb | undefined
   let b: AccessDb | undefined
   try {
-    a = await AccessDb.create(model, data)
-    b = await AccessDb.create(model, remapKeys(model, data))
-    return resultKey(run(a)) !== resultKey(run(b))
-  } catch {
-    return false
+    let want: string
+    try {
+      a = await AccessDb.create(model, data)
+      want = resultKey(original(a))
+    } catch {
+      return { differs: false }
+    }
+    try {
+      b = await AccessDb.create(model, remapKeys(model, data))
+    } catch (e) {
+      return { differs: false, error: errorText(e) }
+    }
+    for (const run of shifted) {
+      try {
+        if (resultKey(run(b)) === want) return { differs: false }
+      } catch {
+        // this variant does not run: try the next
+      }
+    }
+    return { differs: true }
   } finally {
     a?.close()
     b?.close()
   }
 }
 
+/** The ID-shift test for a reference SQL, for each parameter run (see keyShift). */
+export async function referenceKeyShift(sql: string, model: DatabaseModel, data: Dataset, runs: (string | number)[][] = [[]]): Promise<KeyShiftResult> {
+  const ids = keyValues(model, data)
+  for (const params of runs.length ? runs : [[]]) {
+    const variants = parameterVariants(params, (p) => typeof p === 'number' && ids.has(p), (p) => (p as number) + KEY_OFFSET)
+    const r = await keyShift(model, data, (db) => db.exec(sql, params).rows, variants.map((v) => (db: AccessDb) => db.exec(sql, v).rows))
+    if (r.differs || r.error !== undefined) return r
+  }
+  return { differs: false }
+}
+
 /**
- * Whether a reference SQL's result depends on the ID numbers themselves (whatever its spelling): it is
- * run on the data and on a copy whose primary-key/AutoNumber values (and fields of the same name in other
- * tables) are moved, for each parameter run. Never mutates its inputs.
+ * Whether a reference SQL's result depends on the ID numbers themselves (whatever its spelling): it is run
+ * on the data and on a copy whose IDs are moved by KEY_OFFSET (parameters that are IDs may move with them),
+ * for each parameter run. Never mutates its inputs.
  */
 export async function referenceDependsOnKeys(sql: string, model: DatabaseModel, data: Dataset, runs: (string | number)[][] = [[]]): Promise<boolean> {
-  for (const params of runs.length ? runs : [[]]) {
-    if (await differsWhenKeysMove(model, data, (db) => db.exec(sql, params).rows)) return true
-  }
-  return false
+  return (await referenceKeyShift(sql, model, data, runs)).differs
 }
 
 /** The same test for the model answer's saved query, compiled as the query check compiles it. */
-async function exampleDependsOnKeys(c: QueryCheck, example: { model: DatabaseModel }): Promise<boolean> {
+async function exampleKeyShift(c: QueryCheck, example: { model: DatabaseModel }): Promise<KeyShiftResult> {
   const q = example.model.queries.find((x) => lower(x.name) === lower(c.query))
-  if (!q) return false
+  if (!q) return { differs: false }
   let cq: ReturnType<typeof compileQuery>
   try {
     cq = compileQuery(q, { ...c.referenceModel, queries: example.model.queries })
   } catch {
-    return false
+    return { differs: false }
   }
+  const ids = keyValues(c.referenceModel, c.visible)
   for (const run of c.parameterRuns ?? [{ pupil: {}, reference: [] }]) {
-    if (await differsWhenKeysMove(c.referenceModel, c.visible, (db) => runQuery(db, cq, run.pupil).rows)) return true
+    const entries = Object.entries(run.pupil)
+    const isId = ([, v]: [string, string]) => /^\s*\d+\s*$/.test(v) && ids.has(Number(v))
+    const variants = parameterVariants(entries, isId, ([k, v]) => [k, String(Number(v) + KEY_OFFSET)] as [string, string])
+    const r = await keyShift(c.referenceModel, c.visible, (db) => runQuery(db, cq, run.pupil).rows,
+      variants.map((v) => (db: AccessDb) => runQuery(db, cq, Object.fromEntries(v)).rows))
+    if (r.differs || r.error !== undefined) return r
   }
-  return false
+  return { differs: false }
+}
+
+/** True when a LIMIT result may legitimately change with the IDs: random order, or a sort whose last key can tie. */
+function limitMayTie(sql: string, keys: string[]): boolean {
+  const blank = blankStrings(sql)
+  if (/\brandom\s*\(/i.test(blank)) return true
+  const order = /\border\s+by\s+([\s\S]*?)(?:\blimit\b|$)/i.exec(blank)
+  if (!order) return false // scan order follows the IDs, which keep their order when moved
+  const items = order[1].split(',').map((x) => x.trim().replace(/\s+(asc|desc)\s*$/i, '').split('.').pop()!.replace(/^[[`"]|[\]`"]$/g, '').trim())
+  const last = items[items.length - 1]
+  return !keys.some((k) => lower(k) === lower(last))
 }
 
 // ----- reference SQL on the scenario's data -----
@@ -476,12 +565,16 @@ async function referenceFindings(c: Check, created: Set<string>): Promise<Findin
     if (ids !== undefined) {
       f.keyLiteral = true
       f.problems.push(MSG.keyLiteral(label, What, ids))
-    } else if (await referenceDependsOnKeys(job.sql, model, visible, job.runs)) {
-      // Spelling-independent: the result changes when only the ID numbers change.
-      if (/\blimit\b/i.test(blankStrings(job.sql))) f.warnings.push(MSG.keyShuffleLimit(label, What))
-      else {
-        f.keyLiteral = true
-        f.problems.push(MSG.keyShuffle(label, What, job.check))
+    } else {
+      // Spelling-independent: does the result change when only the ID numbers change?
+      const shift = await referenceKeyShift(job.sql, model, visible, job.runs)
+      if (shift.error !== undefined) f.warnings.push(MSG.keyShiftFailed(label, shift.error))
+      else if (shift.differs) {
+        if (/\blimit\b/i.test(blankStrings(job.sql)) && limitMayTie(job.sql, keys)) f.warnings.push(MSG.keyShuffleLimit(label, What))
+        else {
+          f.keyLiteral = true
+          f.problems.push(MSG.keyShuffle(label, What, job.check))
+        }
       }
     }
   }
@@ -681,7 +774,12 @@ export async function checkLesson(input: Lesson, opts: CheckLessonOptions = {}):
     for (const c of task.checks) {
       if (c.kind !== 'query' || (c as QueryCheckOptIns).allowKeyLiterals) continue
       const ids = exampleKeyLiteral(c, example)
-      if (ids === undefined && !(await exampleDependsOnKeys(c, example))) continue
+      if (ids === undefined) {
+        const shift = await exampleKeyShift(c, example)
+        const failed = shift.error !== undefined ? MSG.keyShiftFailed(labelOf(c.id), shift.error) : undefined
+        if (failed !== undefined && !warnings.includes(failed)) warnings.push(failed)
+        if (!shift.differs) continue
+      }
       // When the reference is flagged too, that problem already stops the lesson: a warning is enough.
       if (keyFlagged.has(c.id)) {
         if (ids !== undefined) warnings.push(MSG.exampleKeyLiteral(labelOf(c.id), ids))
