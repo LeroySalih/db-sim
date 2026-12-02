@@ -174,37 +174,158 @@ function srcProblem(v: string): string | null {
 /** "<name> element", with a long name cut short. */
 const elementNote = (name: string) => `<${short(name)}> element`
 
-const isSpace = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f'
+/** Raw text and RCDATA elements: their content is text up to the matching end tag (not inside <svg>/<math>). */
+const RAW_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'])
+
+const isSpaceCode = (c: number) => c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d
+const isAsciiLetter = (c: number) => (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a)
 
 /**
- * Counts the attributes of the tag whose name ends at `from`, the way the HTML tokenizer reads them
- * (names, `=`, quoted or unquoted values) up to the closing '>'. Returns where the tag ends, or -1
- * when it has more than maxAttributes attributes.
+ * A small HTML tokenizer (the states of the HTML spec that matter for cost), linear in the text:
+ * data; tag open; end tag open; tag name; before / after attribute name ('=' where a name should
+ * start begins a name); attribute name; before attribute value; double / single quoted and
+ * unquoted values; self-closing start tag; comments (`<!--` … `-->` or `--!>`, with `<!-->` and
+ * `<!--->`); bogus comments (`<!…>`, `<?…>`, `</` + non-letter); raw text / RCDATA elements
+ * (script, style, textarea, title, xmp, iframe, noembed, noframes) whose content ends only at the
+ * matching `</name` followed by whitespace, '/' or '>' (not inside <svg>/<math>); plaintext.
+ * <noscript> is markup here, as in DOMParser (scripting off). Where this differs from the real
+ * tokenizer (script escapes, CDATA in foreign content, leaving foreign content) it reads MORE text
+ * as markup, so attribute counts are over-counts, never under-counts.
+ * Returns the largest number of attributes on one tag (start or end; duplicates counted; stops
+ * once above `limit`) and which characters are inside tags (for nesting work).
  */
-function countAttributes(s: string, from: number): number {
+function tokenize(s: string, limit: number): { maxAttributes: number; inTag: Uint8Array } {
   const n = s.length
-  let k = from
-  let count = 0
-  while (k < n) {
-    const ch = s[k]
-    if (ch === '>') return k + 1
-    if (isSpace(ch) || ch === '/') { k++; continue }
-    if (++count > SANITIZE_LIMITS.maxAttributes) return -1
-    while (k < n && !isSpace(s[k]) && s[k] !== '/' && s[k] !== '>' && s[k] !== '=') k++
-    let m = k
-    while (m < n && isSpace(s[m])) m++
-    if (s[m] === '=') {
-      m++
-      while (m < n && isSpace(s[m])) m++
-      const q = s[m]
-      if (q === '"' || q === "'") { const e = s.indexOf(q, m + 1); m = e < 0 ? n : e + 1 }
-      else while (m < n && !isSpace(s[m]) && s[m] !== '>') m++
-      k = m
-    } else if (m === k) k++ // a lone '=' or similar: always move on
-    else k = m
+  const inTag = new Uint8Array(n)
+  const lower = s.toLowerCase()
+  let maxAttributes = 0
+  let svg = 0
+  let math = 0
+  let i = 0
+  while (i < n) {
+    const lt = s.indexOf('<', i)
+    if (lt < 0) break
+    const c = s.charCodeAt(lt + 1)
+    if (Number.isNaN(c)) break
+    if (c === 0x21 /* ! */) {
+      if (s.startsWith('--', lt + 2)) {
+        const k = lt + 4
+        if (s[k] === '>') { i = k + 1; continue }
+        if (s[k] === '-' && s[k + 1] === '>') { i = k + 2; continue }
+        const e1 = s.indexOf('-->', k)
+        const e2 = s.indexOf('--!>', k)
+        const ends = [e1 < 0 ? n : e1 + 3, e2 < 0 ? n : e2 + 4]
+        i = Math.min(...ends)
+        continue
+      }
+      const e = s.indexOf('>', lt + 2)
+      i = e < 0 ? n : e + 1
+      continue
+    }
+    if (c === 0x3f /* ? */) { const e = s.indexOf('>', lt + 2); i = e < 0 ? n : e + 1; continue }
+    let k: number
+    let close = false
+    if (c === 0x2f /* / */) {
+      const d = s.charCodeAt(lt + 2)
+      if (d === 0x3e /* > */) { i = lt + 3; continue }
+      if (Number.isNaN(d)) break
+      if (!isAsciiLetter(d)) { const e = s.indexOf('>', lt + 2); i = e < 0 ? n : e + 1; continue }
+      close = true
+      k = lt + 2
+    } else if (isAsciiLetter(c)) k = lt + 1
+    else { i = lt + 1; continue } // '<' as text
+    // Tag name.
+    const nameStart = k
+    while (k < n) {
+      const d = s.charCodeAt(k)
+      if (isSpaceCode(d) || d === 0x2f || d === 0x3e) break
+      k++
+    }
+    const name = lower.slice(nameStart, k)
+    // Attributes: a state machine over the rest of the tag.
+    let count = 0
+    let selfClosing = false
+    let state = 0 // 0 before name, 1 name, 2 after name, 3 before value, 4 "value", 5 'value', 6 unquoted, 7 after quoted, 8 self-closing
+    let end = n
+    while (k < n) {
+      const d = s.charCodeAt(k)
+      if (state === 0) {
+        if (isSpaceCode(d)) { k++; continue }
+        if (d === 0x2f || d === 0x3e) { state = 2; continue } // reconsume in after attribute name
+        count++; state = 1; k++ // '=' here starts a name too
+        continue
+      }
+      if (state === 1) {
+        if (isSpaceCode(d) || d === 0x2f || d === 0x3e) { state = 2; continue }
+        if (d === 0x3d /* = */) { state = 3; k++; continue }
+        k++; continue
+      }
+      if (state === 2) {
+        if (isSpaceCode(d)) { k++; continue }
+        if (d === 0x2f) { state = 8; k++; continue }
+        if (d === 0x3d) { state = 3; k++; continue }
+        if (d === 0x3e) { end = k + 1; break }
+        count++; state = 1; k++; continue
+      }
+      if (state === 3) {
+        if (isSpaceCode(d)) { k++; continue }
+        if (d === 0x22) { state = 4; k++; continue }
+        if (d === 0x27) { state = 5; k++; continue }
+        if (d === 0x3e) { end = k + 1; break }
+        state = 6; continue
+      }
+      if (state === 4 || state === 5) {
+        const e = s.indexOf(state === 4 ? '"' : "'", k)
+        if (e < 0) { k = n; break }
+        k = e + 1; state = 7; continue
+      }
+      if (state === 6) {
+        if (isSpaceCode(d)) { state = 0; k++; continue }
+        if (d === 0x3e) { end = k + 1; break }
+        k++; continue
+      }
+      if (state === 7) {
+        if (isSpaceCode(d)) { state = 0; k++; continue }
+        if (d === 0x2f) { state = 8; k++; continue }
+        if (d === 0x3e) { end = k + 1; break }
+        state = 0; continue
+      }
+      // state 8: self-closing start tag
+      if (d === 0x3e) { selfClosing = true; end = k + 1; break }
+      state = 0
+    }
+    if (count > maxAttributes) maxAttributes = count
+    if (maxAttributes > limit) return { maxAttributes, inTag }
+    const stop = Math.min(end, n)
+    inTag.fill(1, lt, stop)
+    if (k >= n && end === n) break // the tag runs to the end of the text
+    i = stop
+    if (close) {
+      if (name === 'svg' && svg > 0) svg--
+      if (name === 'math' && math > 0) math--
+      continue
+    }
+    if (name === 'svg' && !selfClosing) svg++
+    else if (name === 'math' && !selfClosing) math++
+    if (svg + math > 0) continue
+    if (name === 'plaintext') break
+    if (RAW_TEXT_ELEMENTS.has(name)) {
+      // Text up to the first matching end tag: '</name' followed by whitespace, '/' or '>' (or the end).
+      let from = i
+      for (;;) {
+        const e = lower.indexOf('</' + name, from)
+        if (e < 0) { i = n; break }
+        const after = s.charCodeAt(e + 2 + name.length)
+        if (Number.isNaN(after) || isSpaceCode(after) || after === 0x2f || after === 0x3e) { i = e; break }
+        from = e + 2
+      }
+    }
   }
-  return n
+  return { maxAttributes, inTag }
 }
+
+/** The largest number of attributes the tokenizer reads on one tag (exported for the differential test). */
+export const maxAttributesPerTag = (s: string): number => tokenize(s, Infinity).maxAttributes
 
 /**
  * One linear pass over the raw text that OVER-counts, never under-counts: every '<' followed by a
@@ -238,9 +359,11 @@ function scan(s: string): { error?: string; names: Set<string> } {
   let images = 0
   let work = 0
   let lastTagEnd = 0
-  // Where the last counted attribute list ended: a '<' inside it (in a quoted value) is still a tag
-  // for the counts above, but its own attributes are not scanned again (keeps the scan linear).
-  let attrScanEnd = 0
+  // Attributes are counted by a real (small) tokenizer, which also tells which characters are inside
+  // tags: character references there are attribute values, not text insertions (no nesting work).
+  const tokens = tokenize(s, SANITIZE_LIMITS.maxAttributes)
+  if (tokens.maxAttributes > SANITIZE_LIMITS.maxAttributes) return { error: ERR.tooManyAttributes, names }
+  const inTag = tokens.inTag
   for (let j = s.indexOf('<'); j >= 0; j = s.indexOf('<', j + 1)) {
     const c = s[j + 1]
     if (c === undefined) break
@@ -248,9 +371,9 @@ function scan(s: string): { error?: string; names: Set<string> } {
     if (!(close || c === '!' || c === '?' || /[a-zA-Z]/.test(c))) continue
     // Nesting work for this tag and for the text (each entity is a separate insertion) before it.
     const depth = 1 + stack.length + unclosedFormatting
-    for (let e = s.indexOf('&', lastTagEnd); e >= 0 && e < j; e = s.indexOf('&', e + 1)) if (isCharRef(s, e)) work += depth
+    for (let e = s.indexOf('&', lastTagEnd); e >= 0 && e < j; e = s.indexOf('&', e + 1)) if (!inTag[e] && isCharRef(s, e)) work += depth
     work += depth
-    lastTagEnd = Math.max(lastTagEnd, j + 1)
+    lastTagEnd = j + 1
     if (work > SANITIZE_LIMITS.maxNestingWork) return { error: ERR.tooMuchNesting, names }
     if (++tags > SANITIZE_LIMITS.maxTags) return { error: ERR.tooManyTags, names }
     if (c === '!' || c === '?') continue
@@ -259,13 +382,6 @@ function scan(s: string): { error?: string; names: Set<string> } {
     if (!m) continue
     const name = m[1].toLowerCase()
     names.add(name)
-    if (j >= attrScanEnd) {
-      const end = countAttributes(s, nameRe.lastIndex)
-      if (end < 0) return { error: ERR.tooManyAttributes, names }
-      attrScanEnd = end
-      // Character references in attribute values are not text insertions: skip them for nesting work.
-      lastTagEnd = Math.max(lastTagEnd, end)
-    }
     if (!close && DROP.has(name) && ++disallowed > SANITIZE_LIMITS.maxDisallowedTags) return { error: ERR.tooManyDisallowed, names }
     if (!close && name === 'img' && ++images > SANITIZE_LIMITS.maxImages) return { error: ERR.tooManyImages, names }
     const at = close ? stack.lastIndexOf(name) : -1
@@ -303,7 +419,7 @@ function scan(s: string): { error?: string; names: Set<string> } {
   // The text after the last tag.
   const depth = 1 + stack.length + unclosedFormatting
   for (let e = s.indexOf('&', lastTagEnd); e >= 0; e = s.indexOf('&', e + 1)) {
-    if (!isCharRef(s, e)) continue
+    if (inTag[e] || !isCharRef(s, e)) continue
     work += depth
     if (work > SANITIZE_LIMITS.maxNestingWork) return { error: ERR.tooMuchNesting, names }
   }

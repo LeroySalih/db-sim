@@ -38,7 +38,9 @@ const VOCAB = [
   'x', 'text ', 'word &amp;', '&amp;', '&lt;', 'y'.repeat(40), ' ',
   // Round 5: long runs of spaces/control characters inside links, long attribute lists.
   '<a href="https://e.x/a' + ' '.repeat(20_000) + 'b">', '<a href="https://e.x/a' + '\u0001'.repeat(5_000) + 'b">', '<a href="  https://e.x/' + 'q'.repeat(1990) + '  ">',
-  '<p ' + attrList(99) + '>', '<p ' + attrList(150) + '>', '<img src="lesson-assets/a.png" ' + attrList(98) + '>', '<p title="' + '&amp;'.repeat(200) + '">',
+  '<p ' + attrList(99) + '>', '<p ' + attrList(150) + '>',
+  // Round 6: valueless attributes before '>', a leading '=', fake tags in comments and raw text.
+  '<td nowrap>', '<input type=checkbox checked>', '<td class=xl65 x:num>', '<p ="' + 'abc '.repeat(120) + '">', "<!-- <p a='-->", "<script><p a='</script>", "' x='>'>", '<img src="lesson-assets/a.png" ' + attrList(98) + '>', '<p title="' + '&amp;'.repeat(200) + '">',
 ]
 const tagCount = (s: string) => (s.match(/<[a-zA-Z/!?]/g) ?? []).length
 
@@ -157,6 +159,10 @@ const KNOWN: [string, string][] = [
   ['<a href> with 100,000 \\u0001 inside', '<a href="https://e.x/a' + '\u0001'.repeat(100_000) + 'b">x</a>'],
   ['<p> with 14,000 attributes (review 4, I1)', '<p ' + Array.from({ length: 14_000 }, (_, i) => `a${i}`).join(' ') + '>x</p>'],
   ['<p> with 100 attributes × 100', ('<p ' + attrList(100) + '>x</p>').repeat(100)],
+  ['<p ="…25,000 names…"> (review 5, leading =)', '<p ="' + 'abc '.repeat(25_000) + '">x</p>'],
+  ['comment confuser + 20,000 names (review 5)', "<!-- <p a='--><p " + 'abc '.repeat(20_000) + " x='>'>x</p>"],
+  ['script confuser + 14,000 names (review 5)', "<script><p a='</script><p " + 'abc '.repeat(14_000) + " x='>'>x</p>"],
+  ['<td nowrap> + 99 words × 60 (review 5)', ('<td nowrap>A</td><p>' + 'word '.repeat(99) + '</p>').repeat(60)],
   ['Word list, 150 items with <![if]>', Array.from({ length: 150 }, (_, k) => `<p class="MsoListParagraph"><![if !supportLists]>·&nbsp;<![endif]>Item ${k}<o:p></o:p></p>`).join('')],
 ]
 console.log('\nKnown shapes (median of 3)')

@@ -76,4 +76,10 @@ export const REALISTIC_EXTRAS: { name: string; html: string }[] = [
   { name: 'step-by-step lesson (about 1,700 tags)', html: steps(85) },
   { name: 'inline styles everywhere', html: Array.from({ length: 20 }, (_, k) => `<p style="color:#333;font-size:14px"><span style="font-weight:bold">Point ${k}</span> <a href="https://example.com/${k}" style="color:blue">more</a></p>`).join('') },
   { name: 'comments and self-closing <br/>', html: '<!-- lesson start --><p>Line one<br/>Line two<br />Line three</p><!-- lesson end -->' },
+  // Round 6: valueless attributes (the last one right before '>') and unquoted values, as real pastes have them.
+  { name: 'Excel paste (x:num, unquoted classes)', html: '<table border=0 cellpadding=0 cellspacing=0 width=256>' + Array.from({ length: 60 }, (_, r) => `<tr height=20><td height=20 class=xl65 width=64 x:num>${r}</td><td class=xl66 x:str>Book ${r}</td><td class=xl65 align=right x:num="4.5">4.50</td><td nowrap>Fiction</td></tr>`).join('') + '</table>' },
+  { name: 'checkbox steps (checked)', html: Array.from({ length: 30 }, (_, k) => `<p><input type=checkbox checked> step ${k}: ` + 'open the table and check the field type before you save it '.repeat(2) + '</p>').join('') },
+  { name: 'nowrap cells then a long paragraph', html: '<table><tbody><tr><td nowrap>A</td><td nowrap>B</td></tr></tbody></table><p>' + 'word '.repeat(150) + '</p>' },
+  { name: 'download link', html: '<p><a href="https://example.com/library.accdb" download>Download the database</a> and open it. ' + 'Then follow the steps below carefully. '.repeat(20) + '</p>' },
+  { name: 'details open', html: '<details open><summary>Answer</summary><p>' + 'The primary key is BookID because it is unique. '.repeat(20) + '</p></details>' },
 ]

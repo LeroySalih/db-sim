@@ -2,7 +2,7 @@
 // The lesson HTML sanitiser (Plan 5 Task 1). Lesson HTML comes from a tool call and is rendered in
 // pupils' browsers, so everything outside a small allow-list must go, and what goes is reported.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { MAX_DATA_IMAGE_CHARS, SANITIZE_LIMITS, sanitizeLessonHtml } from '../../src/content/sanitize'
+import { MAX_DATA_IMAGE_CHARS, SANITIZE_LIMITS, maxAttributesPerTag, sanitizeLessonHtml } from '../../src/content/sanitize'
 import { REALISTIC_EXTRAS, REALISTIC_LESSONS } from './realisticLessons'
 import type { SanitizeStats } from '../../src/content/sanitize'
 
@@ -627,8 +627,8 @@ describe('sanitizeLessonHtml: work stays linear (review fix round 4)', () => {
   }, WATCHDOG)
 })
 
-describe('sanitizeLessonHtml: pasted and legacy content (22 extras)', () => {
-  it('has 22 extras', () => expect(REALISTIC_EXTRAS.length).toBe(22))
+describe('sanitizeLessonHtml: pasted and legacy content (27 extras)', () => {
+  it('has 27 extras', () => expect(REALISTIC_EXTRAS.length).toBe(27))
   for (const { name, html } of REALISTIC_EXTRAS) {
     it(`accepts "${name}" safely and stably`, () => {
       const r = sanitizeLessonHtml(html)
@@ -759,5 +759,67 @@ describe('sanitizeLessonHtml: review fix round 5', () => {
       const r = sanitizeLessonHtml('<div>'.repeat(50) + `<p title="${'&amp;'.repeat(5_000)}">x</p>` + '</div>'.repeat(50))
       expect(r.error).toBeUndefined()
     })
+  })
+})
+
+// Round 6: attributes are counted by a small tokenizer (the HTML spec's states), never under the
+// parser's count, and valueless attributes before '>' no longer swallow the following text.
+describe('sanitizeLessonHtml: attribute tokenizer (review fix round 6)', () => {
+  const names = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `a${i + from}`).join(' ')
+  it('counts valueless attributes and stops at the ">" after them', () => {
+    expect(maxAttributesPerTag('<p a0 a1>x</p>')).toBe(2)
+    expect(maxAttributesPerTag('<td nowrap>A</td><p>' + 'word '.repeat(200) + '</p>')).toBe(1)
+    expect(maxAttributesPerTag('<input type=checkbox checked> step one two three')).toBe(2)
+    expect(maxAttributesPerTag('<a href="x" download>d</a>')).toBe(2)
+    expect(maxAttributesPerTag('<td class=xl65 x:num>12</td>')).toBe(2)
+    expect(sanitizeLessonHtml('<p ' + names(99) + '>x</p>')).toEqual({ html: '<p>x</p>', removed: expect.any(Array) })
+    expect(sanitizeLessonHtml('<p ' + names(100) + '>x</p>').error).toBeUndefined()
+    expect(sanitizeLessonHtml('<p ' + names(101) + '>x</p>').error).toBe(TOO_MANY_ATTRIBUTES)
+  })
+  it('a "=" where a name should start begins a name (no hiding names in a fake value)', () => {
+    expect(maxAttributesPerTag('<p ="' + names(300) + '">x</p>')).toBe(300) // '="a0', a1 … a299
+    expect(sanitizeLessonHtml('<p ="' + 'abc '.repeat(25_000) + '">x</p>').error).toBe(TOO_MANY_ATTRIBUTES)
+    expect(sanitizeLessonHtml('<a href="https://e.x" ="' + 'abc '.repeat(20_000) + '">x</a>').error).toBe(TOO_MANY_ATTRIBUTES)
+  })
+  it('a fake tag in a comment or raw text does not hide the real tag', () => {
+    expect(sanitizeLessonHtml("<!-- <p a='--><p " + 'abc '.repeat(20_000) + " x='>'>x</p>").error).toBe(TOO_MANY_ATTRIBUTES)
+    expect(sanitizeLessonHtml("<script><p a='</script><p " + 'abc '.repeat(14_000) + " x='>'>x</p>").error).toBe(TOO_MANY_ATTRIBUTES)
+    expect(sanitizeLessonHtml("<style><p a='</style><p " + 'abc '.repeat(14_000) + " x='>'>x</p>").error).toBe(TOO_MANY_ATTRIBUTES)
+    // Inside <svg>, <style> is not raw text: its markup is counted.
+    expect(maxAttributesPerTag('<svg><style><p ' + names(150) + '>')).toBe(150)
+    // <noscript> is markup for DOMParser (scripting off).
+    expect(maxAttributesPerTag('<noscript><p ' + names(150) + '>')).toBe(150)
+    // Raw text ends only at '</name' followed by whitespace, '/' or '>'.
+    expect(maxAttributesPerTag('<script></scriptx><p ' + names(150) + '></script>')).toBe(0)
+  })
+  it('never counts fewer attributes than the parser gives an element (differential, 3,000 inputs)', async () => {
+    const FRAGS = ['<p', '<a', '<td', '<svg', '<math', '<style', '<script', '<textarea', '<title', '<noscript', '<template', '<SCRIPT', '<P',
+      '</script>', '</style>', '</svg>', '</p>', '</', '<!--', '-->', '--!>', '<!', '<?', '>', '/>', ' ', ' ', ' ', '=', '="', "='", '"', "'", '`',
+      'a', 'b', 'c=1', 'd', 'x:num', 'nowrap', 'checked', '\u0000', '<', 'q', 'href=x', '/', '\t', '\n', 'ab=cd', 'e="f g"', "h='<p z y'"]
+    let seed = 6
+    const rand = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff }
+    const parser = new DOMParser()
+    for (let t = 0; t < 3000; t++) {
+      if (t % 100 === 0) await new Promise(r => setTimeout(r, 0))
+      let html = ''
+      const len = 1 + Math.floor(rand() * 25)
+      for (let k = 0; k < len; k++) html += FRAGS[Math.floor(rand() * FRAGS.length)]
+      const doc = parser.parseFromString('<!DOCTYPE html><html><head></head><body>' + html, 'text/html')
+      let actual = 0
+      const walk = (root: ParentNode) => {
+        for (const el of Array.from(root.querySelectorAll('*'))) {
+          const tag = el.localName.toLowerCase()
+          if (tag !== 'html' && tag !== 'head' && tag !== 'body') actual = Math.max(actual, el.attributes.length)
+          if (el instanceof HTMLTemplateElement) walk(el.content)
+        }
+      }
+      walk(doc)
+      expect(maxAttributesPerTag(html), JSON.stringify(html)).toBeGreaterThanOrEqual(actual)
+    }
+  }, 60_000)
+  it('is linear: 100 KB of tags with quotes, "=" and "<" in values is counted quickly', () => {
+    const t0 = performance.now()
+    maxAttributesPerTag(('<p a="<p b=\'" c=\'"\' =d e>').repeat(3000))
+    expect(performance.now() - t0).toBeLessThan(1_000)
   })
 })
