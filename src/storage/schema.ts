@@ -58,6 +58,11 @@ export function isWorkspace(w: unknown): w is Workspace {
     if (!Array.isArray(arr)) return false
     if (!arr.every((o) => isObj(o) && (key === 'relationships' || isStr(o.name)))) return false
   }
+  for (const key of ['forms', 'reports']) {
+    const arr = model[key]
+    if (arr === undefined) continue
+    if (!Array.isArray(arr) || !arr.every((o) => isObj(o) && isStr(o.name))) return false
+  }
   if (!(model.tables as Record<string, unknown>[]).every((t) => Array.isArray(t.fields) && Array.isArray(t.primaryKey))) return false
   if (!isObj(data)) return false
   for (const rows of Object.values(data)) {

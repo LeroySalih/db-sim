@@ -1,4 +1,5 @@
-import type { DatabaseModel, Dataset, QueryDef, Table } from '../model/types'
+import { formsOf, reportsOf } from '../model/types'
+import type { DatabaseModel, Dataset, FormDef, QueryDef, ReportDef, Table } from '../model/types'
 import type { OpResult, Workspace } from './types'
 
 export type { OpResult, Workspace } from './types'
@@ -31,10 +32,32 @@ export function checkObjectName(ws: Workspace, name: string, ignore?: string): s
   if (FORBIDDEN.test(name)) return "A name cannot contain a period (.), exclamation mark (!), square brackets ([ ]) or a grave accent (`)."
   const lower = name.toLowerCase()
   const ign = ignore?.toLowerCase()
-  const taken = [...ws.model.tables.map((t) => t.name), ...ws.model.queries.map((q) => q.name)].some(
+  const taken = [
+    ...ws.model.tables.map((t) => t.name),
+    ...ws.model.queries.map((q) => q.name),
+    ...formsOf(ws.model).map((f) => f.name),
+    ...reportsOf(ws.model).map((r) => r.name),
+  ].some(
     (n) => n.toLowerCase() === lower && n.toLowerCase() !== ign,
   )
   if (taken) return `The object '${name}' already exists. Use a different name.`
+  return null
+}
+
+/** Forms and reports with their record source renamed. Absent arrays stay absent. */
+function renameSources(model: DatabaseModel, re: (n: string) => string): { forms?: FormDef[]; reports?: ReportDef[] } {
+  const out: { forms?: FormDef[]; reports?: ReportDef[] } = {}
+  if (model.forms) out.forms = model.forms.map((f) => (re(f.source) === f.source ? f : { ...f, source: re(f.source) }))
+  if (model.reports) out.reports = model.reports.map((r) => (re(r.source) === r.source ? r : { ...r, source: re(r.source) }))
+  return out
+}
+
+/** A message when a form or report reads from `name` (a table or query), else null. */
+function usedByFormOrReport(ws: Workspace, kind: 'table' | 'query', name: string): string | null {
+  const f = formsOf(ws.model).find((x) => x.source === name)
+  if (f) return `The ${kind} '${name}' is used by the form '${f.name}'. Delete the form first.`
+  const r = reportsOf(ws.model).find((x) => x.source === name)
+  if (r) return `The ${kind} '${name}' is used by the report '${r.name}'. Delete the report first.`
   return null
 }
 
@@ -77,9 +100,11 @@ export function renameTable(ws: Workspace, oldName: string, newName: string): Op
     ok: true,
     value: {
       model: {
+        ...ws.model,
         tables: ws.model.tables.map((t) => (t.name === oldName ? { ...t, name: newName } : t)),
         relationships: ws.model.relationships.map((r) => ({ ...r, oneTable: re(r.oneTable), manyTable: re(r.manyTable) })),
         queries,
+        ...renameSources(ws.model, re),
       },
       data,
       autoCounters,
@@ -102,6 +127,13 @@ export function deleteTable(ws: Workspace, name: string): OpResult {
   const blocker = users.find((q) => ws.model.queries.some((o) => o.name !== q.name && o.sources.includes(q.name)))
   if (blocker) {
     return { ok: false, message: `The table '${name}' is used by the query '${blocker.name}'. Delete the query first.` }
+  }
+  const inUse = usedByFormOrReport(ws, 'table', name)
+  if (inUse) return { ok: false, message: inUse }
+  // Queries that go with the table must not leave a form or report without its source.
+  for (const q of users) {
+    const qUse = usedByFormOrReport(ws, 'query', q.name)
+    if (qUse) return { ok: false, message: qUse }
   }
   const removed = new Set(users.map((q) => q.name))
   const data = { ...ws.data }
@@ -141,7 +173,7 @@ export function renameQuery(ws: Workspace, oldName: string, newName: string): Op
     joins: q.joins.map((j) => ({ ...j, leftTable: re(j.leftTable), rightTable: re(j.rightTable) })),
     columns: q.columns.map((c) => (c.table === undefined ? c : { ...c, table: re(c.table), field: reStar(c.field) })),
   }))
-  return { ok: true, value: { ...ws, model: { ...ws.model, queries } } }
+  return { ok: true, value: { ...ws, model: { ...ws.model, queries, ...renameSources(ws.model, re) } } }
 }
 
 export function deleteQuery(ws: Workspace, name: string): OpResult {
@@ -152,6 +184,8 @@ export function deleteQuery(ws: Workspace, name: string): OpResult {
   if (user) {
     return { ok: false, message: `The query '${name}' is used by the query '${user.name}'. Delete that query first.` }
   }
+  const inUse = usedByFormOrReport(ws, 'query', name)
+  if (inUse) return { ok: false, message: inUse }
   return {
     ok: true,
     value: { ...ws, model: { ...ws.model, queries: ws.model.queries.filter((q) => q.name !== name) } },

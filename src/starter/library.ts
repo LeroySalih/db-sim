@@ -64,6 +64,8 @@ const libraryModel: DatabaseModel = {
     },
   ],
   queries: [],
+  forms: [],
+  reports: [],
 }
 
 const book = (BookID: number, Title: string, Author: string, Genre: string, Price: number, Published: string, InStock: boolean) =>

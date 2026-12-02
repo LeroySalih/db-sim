@@ -34,6 +34,21 @@ should never reach.
 - Rename a query that is open in a tab or used by an open unsaved query design (ui/commands renameObject): You can't rename the query 'X' while it is open.
 - Delete a query that is open in a tab or used by an open unsaved query design (ui/commands deleteObject; shown instead of the delete question): You can't delete the query 'X' while it is open. Close it, and then delete it.
 
+### Forms and reports (workspace operations)
+
+- Delete a table that a form uses (workspace/deleteTable): The table 'X' is used by the form 'Y'. Delete the form first.
+- Delete a table that a report uses (workspace/deleteTable): The table 'X' is used by the report 'Y'. Delete the report first.
+- Delete a query that a form uses, or delete a table whose saved query a form uses (workspace/deleteQuery, deleteTable): The query 'X' is used by the form 'Y'. Delete the form first.
+- Delete a query that a report uses, or delete a table whose saved query a report uses (workspace/deleteQuery, deleteTable): The query 'X' is used by the report 'Y'. Delete the report first.
+- Rename or delete a form that does not exist (workspace/forms; defensive): The form 'X' does not exist.
+- Rename or delete a report that does not exist (workspace/reports; defensive): The report 'X' does not exist.
+- Save a form that has two controls with the same id (workspace/saveForm; defensive): Two controls on this form have the same id 'X'.
+- Save a report that has two controls with the same id (workspace/saveReport; defensive): Two controls on this report have the same id 'X'.
+- A form's control is bound to a field its record source no longer has (workspace/formSourceProblem): The field 'F' used by the control 'C' is not in 'S'.
+- A report's control is bound to a field its record source no longer has (workspace/reportSourceProblem): The field 'F' used by the control 'C' is not in 'S'.
+- A report groups on a field its record source no longer has (workspace/reportSourceProblem): The field 'F' used for grouping is not in 'S'.
+- A report sorts on a field its record source no longer has (workspace/reportSourceProblem): The field 'F' used for sorting is not in 'S'.
+
 ### Shell
 
 - Title of every message box (ui/Dialog, store errorDialog): Database Practice

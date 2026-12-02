@@ -10,7 +10,12 @@ import {
   renameTable,
 } from '../../src/workspace/workspace'
 import { starterLibrary, starterLibraryNoRelationships } from '../../src/starter/library'
+import { formsOf, reportsOf } from '../../src/model/types'
 import type { DatabaseModel, QueryDef } from '../../src/model/types'
+import { formDef, reportDef } from '../fixtures/formsReports'
+import { saveForm } from '../../src/workspace/forms'
+import { saveReport } from '../../src/workspace/reports'
+import { saveQuery } from '../../src/workspace/queries'
 
 const query = (over: Partial<QueryDef> = {}): QueryDef => ({
   name: 'qryBooks',
@@ -213,7 +218,7 @@ describe('deleteTable', () => {
 
 describe('starter library', () => {
   it('matches the fixture and has a relationship-free variant', () => {
-    expect(starterLibrary.model).toEqual(libraryModel)
+    expect(starterLibrary.model).toEqual({ ...libraryModel, forms: [], reports: [] })
     expect(starterLibrary.data).toEqual(visibleData)
     expect(starterLibraryNoRelationships.model.relationships).toEqual([])
     expect(starterLibraryNoRelationships.model.tables).toEqual(libraryModel.tables)
@@ -292,3 +297,84 @@ describe('star columns follow a rename (M2)', () => {
   })
 })
 
+
+describe('forms and reports in the workspace', () => {
+  const base = () => newWorkspace(noRels(), visibleData)
+  const withBoth = () => {
+    let ws = base()
+    const f = saveForm(ws, formDef())
+    if (!f.ok) throw new Error(f.message)
+    const r = saveReport(f.value, reportDef())
+    if (!r.ok) throw new Error(r.message)
+    return r.value
+  }
+  const qOver = () => {
+    const r = saveQuery(withBoth(), query({ name: 'qryAll' }))
+    if (!r.ok) throw new Error(r.message)
+    return r.value
+  }
+
+  it('names are unique across all four object kinds (case-insensitive)', () => {
+    const ws = withBoth()
+    expect(checkObjectName(ws, 'FRMBOOKS')).toBe("The object 'FRMBOOKS' already exists. Use a different name.")
+    expect(checkObjectName(ws, 'rptbooks')).toBe("The object 'rptbooks' already exists. Use a different name.")
+    expect(checkObjectName(ws, 'TBLBOOKS')).not.toBeNull()
+    expect(checkObjectName(ws, 'frmBooks', 'frmBooks')).toBeNull()
+    expect(createTable(ws, { name: 'rptBooks', fields: [], primaryKey: [] }).ok).toBe(false)
+    expect(renameTable(ws, 'tblMembers', 'frmBooks').ok).toBe(false)
+    expect(saveQuery(ws, query({ name: 'RPTBOOKS' })).ok).toBe(false)
+  })
+
+  it('renameTable updates form and report sources', () => {
+    const r = renameTable(withBoth(), 'tblBooks', 'tblTitles')
+    if (!r.ok) throw new Error(r.message)
+    expect(formsOf(r.value.model)[0].source).toBe('tblTitles')
+    expect(reportsOf(r.value.model)[0].source).toBe('tblTitles')
+    // unrelated tables leave sources alone
+    const r2 = renameTable(withBoth(), 'tblMembers', 'tblPeople')
+    if (!r2.ok) throw new Error(r2.message)
+    expect(formsOf(r2.value.model)[0].source).toBe('tblBooks')
+  })
+
+  it('renameQuery updates form and report sources', () => {
+    let ws = qOver()
+    ws = { ...ws, model: { ...ws.model, forms: [formDef({ name: 'frmQ', source: 'qryAll' })], reports: [reportDef({ name: 'rptQ', source: 'qryAll' })] } }
+    const r = renameQuery(ws, 'qryAll', 'qryEverything')
+    if (!r.ok) throw new Error(r.message)
+    expect(formsOf(r.value.model)[0].source).toBe('qryEverything')
+    expect(reportsOf(r.value.model)[0].source).toBe('qryEverything')
+  })
+
+  it('deleteTable refused while a form uses it, message names the form', () => {
+    expect(deleteTable(withBoth(), 'tblBooks')).toEqual({ ok: false, message: "The table 'tblBooks' is used by the form 'frmBooks'. Delete the form first." })
+    const onlyReport = { ...withBoth(), model: { ...withBoth().model, forms: [] } }
+    expect(deleteTable(onlyReport, 'tblBooks')).toEqual({ ok: false, message: "The table 'tblBooks' is used by the report 'rptBooks'. Delete the report first." })
+    expect(deleteTable(withBoth(), 'tblMembers').ok).toBe(true)
+  })
+
+  it('deleteTable is refused when a query it would delete is used by a form or report', () => {
+    let ws = qOver()
+    ws = { ...ws, model: { ...ws.model, forms: [], reports: [reportDef({ name: 'rptQ', source: 'qryAll' })] } }
+    expect(deleteTable(ws, 'tblBooks')).toEqual({ ok: false, message: "The query 'qryAll' is used by the report 'rptQ'. Delete the report first." })
+  })
+
+  it('deleteQuery refused while a report uses it', () => {
+    let ws = qOver()
+    ws = { ...ws, model: { ...ws.model, forms: [], reports: [reportDef({ name: 'rptQ', source: 'qryAll' })] } }
+    expect(deleteQuery(ws, 'qryAll')).toEqual({ ok: false, message: "The query 'qryAll' is used by the report 'rptQ'. Delete the report first." })
+    ws = { ...ws, model: { ...ws.model, reports: [], forms: [formDef({ name: 'frmQ', source: 'qryAll' })] } }
+    expect(deleteQuery(ws, 'qryAll')).toEqual({ ok: false, message: "The query 'qryAll' is used by the form 'frmQ'. Delete the form first." })
+    ws = { ...ws, model: { ...ws.model, forms: [] } }
+    expect(deleteQuery(ws, 'qryAll').ok).toBe(true)
+  })
+
+  it('rename and delete keep forms and reports that are unrelated, and tolerate a model without them', () => {
+    const r = deleteTable(withBoth(), 'tblMembers')
+    if (!r.ok) throw new Error(r.message)
+    expect(formsOf(r.value.model)).toHaveLength(1)
+    expect(reportsOf(r.value.model)).toHaveLength(1)
+    const plain = newWorkspace(noRels(), visibleData)
+    expect(plain.model.forms).toBeUndefined()
+    expect(deleteTable(plain, 'tblMembers').ok).toBe(true)
+  })
+})

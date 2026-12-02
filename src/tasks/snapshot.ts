@@ -70,7 +70,11 @@ export function withoutTable(s: Snapshot, name: string): Snapshot {
   o.model.tables = o.model.tables.filter((t) => t.name !== name)
   delete o.data[name]
   o.model.relationships = o.model.relationships.filter((r) => !relTouches(r, name))
+  const gone = new Set(o.model.queries.filter((q) => queryTouchesTable(q, name)).map((q) => q.name))
   o.model.queries = o.model.queries.filter((q) => !queryTouchesTable(q, name))
+  const unusable = (source: string) => source === name || gone.has(source)
+  if (o.model.forms) o.model.forms = o.model.forms.filter((f) => !unusable(f.source))
+  if (o.model.reports) o.model.reports = o.model.reports.filter((r) => !unusable(r.source))
   return o
 }
 

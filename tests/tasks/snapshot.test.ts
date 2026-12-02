@@ -6,6 +6,7 @@ import {
   withoutField, withoutPrimaryKeys, withoutRelationships, withoutTable,
 } from '../../src/tasks/snapshot'
 import type { TaskDef } from '../../src/tasks/types'
+import { formDef, reportDef } from '../fixtures/formsReports'
 
 function deepFreeze<T>(o: T): T {
   if (o && typeof o === 'object') {
@@ -193,5 +194,45 @@ describe('snapshot helpers', () => {
     expect(() => withFieldChanged(s, 'tblBooks', 'Nope', {})).toThrow(/Nope/)
     expect(() => withRecordsRemoved(s, 'nope')).toThrow(/nope/)
     expect(() => onlyTables(s, ['tblBooks', 'nope'])).toThrow(/nope/)
+  })
+})
+
+describe('snapshot helpers and forms/reports', () => {
+  const withFR = () => {
+    const s = baseSnapshot()
+    s.model.forms = [formDef(), formDef({ name: 'frmMembers', source: 'tblMembers', detail: { height: 40, controls: [] } })]
+    s.model.reports = [reportDef(), reportDef({ name: 'rptMembers', source: 'tblMembers', groups: [], groupHeaders: [], groupFooters: [] })]
+    return s
+  }
+  it('snapshot clone keeps forms and reports, as deep copies', () => {
+    const s = withFR()
+    const o = withoutRelationships(s)
+    expect(o.model.forms).toEqual(s.model.forms)
+    expect(o.model.reports).toEqual(s.model.reports)
+    expect(o.model.forms).not.toBe(s.model.forms)
+    const kept = withFieldChanged(s, 'tblBooks', 'Title', { required: true })
+    expect(kept.model.forms).toHaveLength(2)
+    expect(withRecordsRemoved(s, 'tblBooks', 1).model.reports).toHaveLength(2)
+    expect(withoutPrimaryKeys(s).model.forms).toHaveLength(2)
+  })
+  it('withoutTable and onlyTables also drop forms and reports that use the table', () => {
+    const o = withoutTable(withFR(), 'tblBooks')
+    expect(o.model.forms?.map((f) => f.name)).toEqual(['frmMembers'])
+    expect(o.model.reports?.map((r) => r.name)).toEqual(['rptMembers'])
+    const only = onlyTables(withFR(), ['tblMembers'])
+    expect(only.model.forms?.map((f) => f.name)).toEqual(['frmMembers'])
+  })
+  it('does not mutate a frozen snapshot', () => {
+    const s = deepFreeze(withFR())
+    expect(withoutTable(s, 'tblBooks').model.forms).toHaveLength(1)
+    expect(s.model.forms).toHaveLength(2)
+  })
+  it('startWorkspace keeps forms and reports and shares nothing', () => {
+    const s = withFR()
+    const task = { start: { model: s.model, data: s.data } } as unknown as TaskDef
+    const a = startWorkspace(task)
+    expect(a.model.forms).toHaveLength(2)
+    a.model.forms![0].name = 'changed'
+    expect(s.model.forms![0].name).toBe('frmBooks')
   })
 })
