@@ -12,7 +12,7 @@ const ribbon = (page: Page) => page.getByRole('region', { name: 'Ribbon', exact:
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Navigation Pane' })
 
 test('review screenshots', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?start=library')
   await expect(nav(page).getByText('tblBooks', { exact: true })).toBeVisible()
   await shot(page, '01-shell')
 

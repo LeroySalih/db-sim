@@ -246,6 +246,53 @@ describe('task sidebar', () => {
     await waitFor(async () => expect((await store.load())?.tasks.t01).toBeUndefined())
   })
 
+  it('Reset task commits pending input first and stays put when the commit fails', async () => {
+    const { store } = spyStore()
+    const { user } = await mount(store)
+    const grid = await openTable(user, 'tblMembers')
+    await user.click(cell(grid, 0, 'Year'))
+    await user.keyboard('{Control>}a{/Control}abc') // not a number: the commit is refused
+    await user.click(sb().getByRole('button', { name: 'Reset task' }))
+    const err = await screen.findByRole('dialog')
+    expect(err).toHaveTextContent("The value you entered isn't valid for this field.")
+    expect(err).not.toHaveTextContent('Reset this task?')
+    await user.click(within(err).getByRole('button', { name: 'OK' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // Nothing was reset: the half-typed value is still being edited.
+    expect(screen.getByRole('textbox', { name: 'Year' })).toHaveValue('abc')
+    // A good value commits, then the question is asked.
+    await user.keyboard('{Control>}a{/Control}8')
+    await user.click(sb().getByRole('button', { name: 'Reset task' }))
+    expect(await dialog()).toHaveTextContent('Reset this task?')
+    await answer(user, 'Cancel')
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Year' })).toBeNull())
+    expect(cell(await openTable(user, 'tblMembers'), 0, 'Year')).toHaveTextContent('8')
+  })
+
+  it('Export commits pending input first; a failed commit exports nothing', async () => {
+    const blobs: Blob[] = []
+    Object.assign(URL, { createObjectURL: vi.fn((b: Blob) => (blobs.push(b), 'blob:progress')), revokeObjectURL: vi.fn() })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const { store } = spyStore()
+    const { user } = await mount(store)
+    const grid = await openTable(user, 'tblMembers')
+    await user.click(cell(grid, 0, 'Year'))
+    await user.keyboard('{Control>}a{/Control}abc')
+    await user.click(sb().getByRole('button', { name: 'More' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Export progress' }))
+    const err = await screen.findByRole('dialog')
+    expect(err).toHaveTextContent("The value you entered isn't valid for this field.")
+    await user.click(within(err).getByRole('button', { name: 'OK' }))
+    expect(blobs).toHaveLength(0)
+    // Half-typed but valid: committed, then in the file.
+    await user.keyboard('{Control>}a{/Control}12')
+    await user.click(sb().getByRole('button', { name: 'More' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Export progress' }))
+    await waitFor(() => expect(blobs).toHaveLength(1))
+    const file = JSON.parse(await blobs[0].text())
+    expect(JSON.stringify(file)).toContain('"Year":12')
+  })
+
   it('Reset everything clears progress after confirmation', async () => {
     const { store } = spyStore()
     const t02 = taskById('t02')!

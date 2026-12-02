@@ -103,7 +103,7 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
         y: r?.bottom ?? 0,
         label: 'More',
         items: [
-          { label: 'Export progress', onSelect: () => t.exportProgress() },
+          { label: 'Export progress', onSelect: () => void t.exportProgress() },
           { label: 'Import progress…', onSelect: () => fileRef.current?.click() },
           { label: 'Reset everything', onSelect: () => void t.resetAll() },
         ],

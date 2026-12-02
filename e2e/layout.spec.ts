@@ -18,7 +18,7 @@ async function openDesign(page: Page, table: string) {
 }
 
 test('datasheet headings stay on one line with their sort button', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?start=library')
   for (const table of ['tblBooks', 'tblLoans', 'tblMembers']) {
     await page.getByRole('navigation', { name: 'Navigation Pane' }).getByText(table, { exact: true }).dblclick()
     const grid = page.getByRole('grid', { name: table, exact: true })
@@ -36,7 +36,7 @@ test('datasheet headings stay on one line with their sort button', async ({ page
 })
 
 test('every General field property is visible without scrolling', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?start=library')
   for (const [table, field] of [
     ['tblBooks', 1], // Short Text
     ['tblLoans', 1], // Number

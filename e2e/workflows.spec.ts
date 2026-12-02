@@ -65,7 +65,7 @@ async function resultRows(page: Page, query: string): Promise<string[][]> {
 }
 
 test('design a table and enter data', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?start=library')
   await ribbonTab(page, 'Create').click()
   await ribbonButton(page, 'Table Design').click()
 
@@ -187,7 +187,7 @@ test('create a relationship with referential integrity', async ({ page }) => {
 })
 
 test('build and run a query', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?start=library')
   await newBooksQuery(page)
   const grid = page.getByRole('grid', { name: 'Query design grid' })
 
@@ -205,7 +205,7 @@ test('build and run a query', async ({ page }) => {
 })
 
 test('parameter query', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?start=library')
 
   // The library has no Fantasy books yet: add one in the datasheet.
   await openFromNavPane(page, 'tblBooks')

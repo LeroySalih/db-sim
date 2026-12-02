@@ -19,13 +19,10 @@ export function chooseStart(search: string, dev: boolean): StartDatabase {
 
 /**
  * Whether the page opens the guided tasks (Plan 3) rather than the plain workspace. Production builds
- * always do. Development builds open the plain workspace for `?start=`, and also when the browser
- * is driven by automation (`navigator.webdriver`, the Plan 2 end-to-end tests load `/`) unless the
- * address asks for the tasks with `?tasks`.
+ * always do. Development builds open the plain workspace, with no task layer, when the address has
+ * `?start=` (`?start=library`, `?start=library-norelationships`): the Plan 2 end-to-end tests use it.
  */
-export function opensTasks(search: string, dev: boolean, automated: boolean): boolean {
+export function opensTasks(search: string, dev: boolean): boolean {
   if (!dev) return true
-  const params = new URLSearchParams(search)
-  if (params.has('start')) return false
-  return !automated || params.has('tasks')
+  return !new URLSearchParams(search).has('start')
 }

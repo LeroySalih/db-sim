@@ -71,7 +71,7 @@ export interface TasksApi {
   hint: () => void
   resetTask: () => Promise<void>
   resetAll: () => Promise<void>
-  exportProgress: () => void
+  exportProgress: () => Promise<void>
   importProgress: (file: File) => Promise<void>
   /** Bridge plumbing (WorkspaceBridge). */
   registerApp: (bridge: AppBridge | null) => void
@@ -106,6 +106,19 @@ function readFile(file: File): Promise<string> {
     r.onerror = () => reject(r.error)
     r.readAsText(file)
   })
+}
+
+/** Saves the export file through a Blob link (nothing goes over the network). */
+function downloadExport(text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = EXPORT_FILE_NAME
+  a.rel = 'noopener'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
 /** Whether the session holds anything an import would overwrite. */
@@ -352,7 +365,12 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
     () =>
       exclusive(undefined, async () => {
         const task = taskSet.tasks.find((t) => t.id === sessionRef.current.currentTaskId)
-        if (!task || !(await ask(RESET_TASK_QUESTION))) return
+        if (!task) return
+        // Commit pending input first, as Check does: a failed commit shows its own message and the
+        // pupil stays put (no question, nothing reset).
+        const app = appRef.current
+        if (app && !(await app.commitActive())) return
+        if (!(await ask(RESET_TASK_QUESTION))) return
         setCheckView(null)
         setNotice(null)
         setSession(resetTaskSession(sessionRef.current, task))
@@ -397,19 +415,18 @@ function LoadedTasks({ taskSet, store, initial, children }: { taskSet: TaskSet; 
     [ask, exclusive, replaceSession, taskSet],
   )
 
-  const exportProgress = useCallback(() => {
-    syncFromApp()
-    const text = buildExport(toSavedProgress(sessionRef.current, taskSet))
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = EXPORT_FILE_NAME
-    a.rel = 'noopener'
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 0)
-  }, [syncFromApp, taskSet])
+  const exportProgress = useCallback(
+    () =>
+      exclusive(undefined, async () => {
+        // Commit pending input first so a half-typed record is in the file. A failed commit shows
+        // its own message and nothing is exported.
+        const app = appRef.current
+        if (app && !(await app.commitActive())) return
+        syncFromApp()
+        downloadExport(buildExport(toSavedProgress(sessionRef.current, taskSet)))
+      }),
+    [exclusive, syncFromApp, taskSet],
+  )
 
   const importProgress = useCallback(
     (file: File) =>

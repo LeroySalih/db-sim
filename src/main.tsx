@@ -8,10 +8,10 @@ import { TaskApp } from './ui/tasks/TaskApp'
 import { TaskProvider } from './ui/tasks/TaskProvider'
 import { newWorkspace } from './workspace/workspace'
 
-// Development builds only (for the end-to-end tests): `?start=` opens the plain workspace on a known
-// database without the task layer, as does a browser driven by automation unless `?tasks` is given.
-// Production builds always open the tasks.
-const plainStart = !opensTasks(window.location.search, import.meta.env.DEV, navigator.webdriver === true)
+// Development builds only (for the end-to-end tests): `?start=library` or `?start=library-norelationships`
+// opens the plain workspace on a known database without the task layer. Production builds always
+// open the tasks and never read `?start=`.
+const plainStart = !opensTasks(window.location.search, import.meta.env.DEV)
 
 function Root() {
   if (plainStart) {

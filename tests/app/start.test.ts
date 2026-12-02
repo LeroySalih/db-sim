@@ -12,6 +12,10 @@ describe('chooseStart', () => {
     expect(chooseStart('?start=library-norelationships', true)).toBe(starterLibraryNoRelationships)
   })
 
+  it('accepts ?start=library in development builds', () => {
+    expect(chooseStart('?start=library', true)).toBe(starterLibrary)
+  })
+
   it('ignores ?start= in production builds', () => {
     expect(chooseStart('?start=library-norelationships', false)).toBe(starterLibrary)
   })
@@ -23,17 +27,15 @@ describe('chooseStart', () => {
 })
 
 describe('opensTasks', () => {
-  it('production builds always open the tasks', () => {
-    expect(opensTasks('', false, false)).toBe(true)
-    expect(opensTasks('?start=library', false, true)).toBe(true)
+  it('production builds always open the tasks, whatever the address says', () => {
+    expect(opensTasks('', false)).toBe(true)
+    expect(opensTasks('?start=library', false)).toBe(true)
+    expect(opensTasks('?start=library-norelationships', false)).toBe(true)
   })
   it('a development build opens the tasks unless ?start= is given', () => {
-    expect(opensTasks('', true, false)).toBe(true)
-    expect(opensTasks('?start=library', true, false)).toBe(false)
-  })
-  it('a development build under browser automation opens the plain workspace unless ?tasks is given', () => {
-    expect(opensTasks('', true, true)).toBe(false)
-    expect(opensTasks('?tasks', true, true)).toBe(true)
-    expect(opensTasks('?tasks&start=library', true, true)).toBe(false)
+    expect(opensTasks('', true)).toBe(true)
+    expect(opensTasks('?tasks', true)).toBe(true)
+    expect(opensTasks('?start=library', true)).toBe(false)
+    expect(opensTasks('?start=library-norelationships', true)).toBe(false)
   })
 })
