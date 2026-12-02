@@ -119,6 +119,33 @@ describe('paginate', () => {
     expect(r.warnings).toEqual([TALL_SECTION])
   })
 
+  it('summary report (no Detail): Group Headers in a row break between pages normally', () => {
+    const bands = Array.from({ length: 200 }, () => gh(20))
+    const r = paginate(input(bands))
+    expect(r.pages.length).toBeGreaterThan(1)
+    expect(r.warnings).toEqual([])
+    expect(r.pages.flat()).toEqual(bands.map((_, i) => i))
+    for (const page of r.pages) expect(page.reduce((s, i) => s + bands[i].height, 0)).toBeLessThanOrEqual(r.usableHeight)
+    // 947 / 20 = 47 headers a page.
+    expect(r.pages[0]).toHaveLength(47)
+  })
+
+  it('summary report with two levels: an outer header stays with its first inner header only', () => {
+    // 46 x 20 = 920 used; the next outer + inner pair (40) does not fit, so both move.
+    const bands = [...Array.from({ length: 46 }, () => gh(20, 1)), gh(20, 0), gh(20, 1), gh(20, 1), gh(20, 0), gh(20, 1)]
+    const r = paginate(input(bands))
+    expect(r.pages).toEqual([Array.from({ length: 46 }, (_, i) => i), [46, 47, 48, 49, 50]])
+    expect(r.warnings).toEqual([])
+    // With room for the outer header alone, it is not left at the bottom.
+    const tight = [...Array.from({ length: 46 }, () => gh(20, 1)), gh(10, 0), gh(20, 1)]
+    expect(paginate(input(tight)).pages[1]).toEqual([46, 47])
+  })
+
+  it('a Group Header followed by a Group Footer stays with it', () => {
+    const bands = [...Array.from({ length: 9 }, () => d()), gh(30), gf(30)]
+    expect(paginate(input(bands)).pages[1]).toEqual([9, 10])
+  })
+
   it('does not change its input', () => {
     const bands = [d(), gh(), d(2000)]
     const i = input(bands)

@@ -318,6 +318,127 @@ describe('totals', () => {
 
 // ---- values and formats ----
 
+describe('totals against Totals queries (Review Focus 1)', () => {
+  it('group footer Min, Max and Count([field]) equal the Totals query', async () => {
+    const books = [book(1, 'A', 3.5), book(2, 'A', null), book(3, 'A', 1.25), book(4, 'B', 9), book(5, 'C', null)]
+    const ws = booksWs(books)
+    const r = await build(ws, plain({
+      groups: [{ field: 'Genre', dir: 'asc', header: false, footer: true }],
+      groupHeaders: [null],
+      groupFooters: [band(20, tb('Genre'), tb('=Min([Price])'), tb('=Max([Price])'), tb('=Count([Price])'), tb('=Min([Title])'), tb('=Max([Published])'))],
+    }))
+    const totals = await queryRows(ws, query('t', ['tblBooks'], [
+      col('tblBooks', 'Genre', { total: 'GroupBy' }),
+      col('tblBooks', 'Price', { total: 'Min' }),
+      col('tblBooks', 'Price', { total: 'Max' }),
+      col('tblBooks', 'Price', { total: 'Count' }),
+      col('tblBooks', 'Title', { total: 'Min' }),
+      col('tblBooks', 'Published', { total: 'Max' }),
+    ], { totals: true }))
+    const footers = flowBands(r).filter((b) => b.kind === 'groupFooter').map(texts)
+    const date = (v: CellValue) => formatValue({ name: 'x', type: 'DateTime' }, v)
+    expect(footers).toEqual(totals.map(([g, min, max, n, t, p]) => [g, money(min), money(max), String(n), t, date(p)]))
+    expect(footers[0]).toEqual(['A', '£1.25', '£3.50', '2', 'Book 1', '01/01/2020'])
+    expect(footers[2]).toEqual(['C', '', '', '0', 'Book 5', '01/01/2020'])
+  })
+
+  it('a case-variant group (Mystery / mystery) totals the merged group, like the Totals query', async () => {
+    const books = [book(1, 'Mystery', 5), book(2, 'mystery', 7.25), book(3, 'MYSTERY', 1.1), book(4, 'Cookery', 2)]
+    const ws = booksWs(books)
+    const r = await build(ws, plain({
+      groups: [{ field: 'Genre', dir: 'asc', header: true, footer: true }],
+      groupHeaders: [band(20, tb('Genre'))],
+      groupFooters: [band(20, tb('=Sum([Price])'), tb('=Count(*)'), tb('=Avg([Price])'))],
+    }))
+    const totals = await queryRows(ws, query('t', ['tblBooks'], [
+      col('tblBooks', 'Genre', { total: 'GroupBy' }),
+      col('tblBooks', 'Price', { total: 'Sum' }),
+      col('tblBooks', 'BookID', { total: 'Count' }),
+      col('tblBooks', 'Price', { total: 'Avg' }),
+    ], { totals: true }))
+    expect(totals).toHaveLength(2)
+    const footers = flowBands(r).filter((b) => b.kind === 'groupFooter').map(texts)
+    expect(footers).toEqual(totals.map(([, s, n, a]) => [money(s), String(n), money(a)]))
+    expect(footers[1]).toEqual(['£13.35', '3', '£4.45'])
+    expect(flowBands(r).filter((b) => b.kind === 'groupHeader')).toHaveLength(2)
+  })
+
+  it('a group spanning a page break totals all its rows', async () => {
+    const books = manyBooks(130, (i) => (i < 5 ? 'A' : i < 125 ? 'B' : 'C'))
+    const ws = booksWs(books)
+    const r = await build(ws, plain({
+      groups: [{ field: 'Genre', dir: 'asc', header: true, footer: true }],
+      groupHeaders: [band(20, tb('Genre'))],
+      groupFooters: [band(20, tb('Genre'), tb('=Sum([Price])'), tb('=Count(*)'))],
+    }))
+    expect(r.pages.length).toBeGreaterThan(2)
+    const totals = await queryRows(ws, query('t', ['tblBooks'], [
+      col('tblBooks', 'Genre', { total: 'GroupBy' }),
+      col('tblBooks', 'Price', { total: 'Sum' }),
+      col('tblBooks', 'BookID', { total: 'Count' }),
+    ], { totals: true }))
+    const footers = flowBands(r).filter((b) => b.kind === 'groupFooter').map(texts)
+    expect(footers).toEqual(totals.map(([g, s, n]) => [g, money(s), String(n)]))
+    // Group B starts on page 1 and ends on a later page.
+    const pageOf = (kind: string, text: string) => r.pages.findIndex((p) => p.bands.some((b) => b.kind === kind && b.controls[0].text === text))
+    expect(pageOf('groupFooter', 'B')).toBeGreaterThan(pageOf('groupHeader', 'B'))
+    expect(footers[1][2]).toBe('120')
+  })
+
+  it('Currency Sum and Avg show no floating-point noise', async () => {
+    // 0.1 + 0.2 = 0.30000000000000004 and 1.1 + 2.2 = 3.3000000000000003 in floating point.
+    const books = [book(1, 'A', 0.1), book(2, 'A', 0.2), book(3, 'B', 1.1), book(4, 'B', 2.2), book(5, 'B', 3.35)]
+    const r = await build(booksWs(books), plain({
+      groups: [{ field: 'Genre', dir: 'asc', header: false, footer: true }],
+      groupHeaders: [null],
+      groupFooters: [band(20, tb('=Sum([Price])'), tb('=Avg([Price])'), tb('=Sum([Price])', { style: { format: 'General Number' } }))],
+      reportFooter: band(20, tb('=Sum([Price])'), tb('=Avg([Price])')),
+    }))
+    const all = flowBands(r).filter((b) => b.kind === 'groupFooter' || b.kind === 'reportFooter').map(texts)
+    expect(all).toEqual([['£0.30', '£0.15', '0.3'], ['£6.65', '£2.22', '6.65'], ['£6.95', '£1.39']])
+  })
+})
+
+describe('summary reports (no Detail)', () => {
+  it('200 Group Headers and no Detail paginate over several pages', async () => {
+    const books = Array.from({ length: 200 }, (_, i) => book(i + 1, `G${String(i).padStart(3, '0')}`, 1))
+    const r = await build(booksWs(books), plain({
+      groups: [{ field: 'Genre', dir: 'asc', header: true, footer: false }],
+      groupHeaders: [band(20, tb('Genre'), tb('=Count(*)'))],
+      groupFooters: [null],
+      detail: band(0, tb('Title')),
+    }))
+    const usable = 1123 - 96 - 24 - 24
+    expect(r.pages.length).toBeGreaterThan(1)
+    expect(r.warnings).toEqual([])
+    const headers = flowBands(r).filter((b) => b.kind === 'groupHeader').map((b) => b.controls[0].text)
+    expect(headers).toEqual(books.map((b) => b.Genre))
+    for (const p of r.pages) {
+      const used = p.bands.filter((b) => b.kind !== 'pageHeader' && b.kind !== 'pageFooter').reduce((s, b) => s + b.height, 0)
+      expect(used).toBeLessThanOrEqual(usable)
+    }
+  })
+
+  it('two-level headers with no Detail: an outer header keeps its first inner header; the next outer header breaks normally', async () => {
+    // 60 genres x 2 authors: 180 headers of 20px.
+    const books = Array.from({ length: 120 }, (_, i) => book(i + 1, `G${String(Math.floor(i / 2)).padStart(2, '0')}`, 1, `t${i}`, i % 2 ? 'Bo' : 'Al'))
+    const r = await build(booksWs(books), plain({
+      groups: [{ field: 'Genre', dir: 'asc', header: true, footer: false }, { field: 'Author', dir: 'asc', header: true, footer: false }],
+      groupHeaders: [band(20, tb('Genre')), band(20, tb('Author'))],
+      groupFooters: [null, null],
+      detail: band(0),
+    }))
+    expect(r.pages.length).toBeGreaterThan(1)
+    expect(r.warnings).toEqual([])
+    expect(flowBands(r)).toHaveLength(180)
+    for (const p of r.pages) {
+      const flow = p.bands.filter((b) => b.kind === 'groupHeader')
+      // An outer header never ends a page.
+      expect(flow.at(-1)!.level).toBe(1)
+    }
+  })
+})
+
 describe('values and formats', () => {
   it('calculated detail control [Price]*2', async () => {
     const r = await build(ws0(), plain({
