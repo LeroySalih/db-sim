@@ -181,7 +181,7 @@ const LESSON_REQUIRED = ['id', 'unitId', 'title', 'order', 'status', 'revision',
 const EXERCISE_REQUIRED = ['start', 'successCriteria'] as const
 const EXERCISE_OPTIONAL = ['example'] as const
 const START_REQUIRED = ['scenario', 'relationships'] as const
-const START_OPTIONAL = ['tables', 'savedQueries', 'forms', 'reports'] as const
+const START_OPTIONAL = ['tables', 'withoutKeys', 'savedQueries', 'forms', 'reports'] as const
 const CRITERION_REQUIRED = ['id', 'text'] as const
 const CRITERION_OPTIONAL = ['checks', 'selfCheck'] as const
 const EXAMPLE_REQUIRED = ['model', 'data'] as const
@@ -204,6 +204,10 @@ function validateStart(c: Ctx, path: string, x: unknown): ExerciseStart | undefi
   if (x.tables !== undefined) {
     const ts = list(c, join(path, 'tables'), x.tables)
     if (ts) start.tables = ts.map((t, i) => text(c, join(join(path, 'tables'), i), t, 1, LIMITS.tableName)!)
+  }
+  if (x.withoutKeys !== undefined) {
+    const ts = list(c, join(path, 'withoutKeys'), x.withoutKeys)
+    if (ts) start.withoutKeys = ts.map((t, i) => text(c, join(join(path, 'withoutKeys'), i), t, 1, LIMITS.tableName)!)
   }
   if (x.savedQueries !== undefined) start.savedQueries = objectList(c, join(path, 'savedQueries'), x.savedQueries)
   if (x.forms !== undefined) start.forms = objectList(c, join(path, 'forms'), x.forms)
@@ -317,10 +321,18 @@ export function slugify(title: string, taken: Set<string>): string {
  * model and the visible/hidden datasets are NOT written by the author: the compiler fills them in from
  * the lesson's scenario.
  */
-type Authored<C> = C extends { kind: 'query' } ? Omit<C, 'referenceModel' | 'visible' | 'hidden'>
+type Authored<C> = C extends { kind: 'query' } ? Omit<C, 'referenceModel' | 'visible' | 'hidden'> & QueryCheckOptIns
   : C extends { kind: 'report' } ? Omit<C, 'result'> & { result?: { totals: ReportTotal[] } }
   : C
 export type AuthoredCheck = Authored<Check>
+
+/** Lesson-only switches on a query check, read by checkLesson (the check itself ignores them). */
+export interface QueryCheckOptIns {
+  /** The right answer really is no rows: do not report an empty reference result. */
+  allowEmptyResult?: boolean
+  /** The right answer really is every record of the table: do not warn about it. */
+  allowAllRows?: boolean
+}
 
 // ----- messages (drafted wording, listed in docs/superpowers/plans/ui-wording-for-review.md) -----
 const CHECK_MSG = {
@@ -508,13 +520,15 @@ const CHECK_SPECS: { [K in Check['kind']]: KindSpec } = {
     },
   },
   query: {
-    required: ['query', 'referenceSql', 'orderMatters', 'columnOrderMatters'], optional: ['sortKeys', 'parameterRuns'], filled: FILLED_IN,
+    required: ['query', 'referenceSql', 'orderMatters', 'columnOrderMatters'], optional: ['sortKeys', 'parameterRuns', 'allowEmptyResult', 'allowAllRows'], filled: FILLED_IN,
     check: (c, p, x) => {
       nonBlank(c, join(p, 'query'), x.query)
       nonBlank(c, join(p, 'referenceSql'), x.referenceSql, SQL_MAX)
       bool(c, join(p, 'orderMatters'), x.orderMatters)
       bool(c, join(p, 'columnOrderMatters'), x.columnOrderMatters)
       names(c, join(p, 'sortKeys'), x.sortKeys)
+      bool(c, join(p, 'allowEmptyResult'), x.allowEmptyResult)
+      bool(c, join(p, 'allowAllRows'), x.allowAllRows)
       objects(c, join(p, 'parameterRuns'), x.parameterRuns, ['pupil', 'reference'], [], (rp, run) => {
         map(c, join(rp, 'pupil'), run.pupil, (vp, v) => anyText(c, vp, v))
         items(c, join(rp, 'reference'), run.reference, (vp, v) => {

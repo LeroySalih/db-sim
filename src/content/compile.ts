@@ -3,7 +3,7 @@
 import type { Check } from '../checks/types'
 import type { DatabaseModel } from '../model/types'
 import type { LessonInfo, TaskDef } from '../tasks/types'
-import { resolveStart, scenarioData, type ScenarioData } from './scenarios'
+import { resolveStart, scenarioData, startWarnings, type ScenarioData } from './scenarios'
 import type { ContentError, Lesson } from './types'
 import { validateCheckDetails, validateLesson, type AuthoredCheck } from './validate'
 
@@ -22,17 +22,22 @@ const MSG = {
   noField: (table: string, field: string) => `The table "${table}" in the starting database has no field "${field}": this is fine only if the pupil adds it.`,
   noSource: (name: string) => `There is no table or saved query called "${name}" in the starting database: this is fine only if the pupil creates it.`,
   failed: (why: string) => `The lesson could not be compiled: ${why}`,
+  noScenarioData: (id: string) => `The scenario "${id}" has no data.`,
 }
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 const join = (path: string, key: string | number) => (typeof key === 'number' ? `${path}[${key}]` : `${path}.${key}`)
 
-/** Names a check uses that the start does not have. Only warnings: the pupil may be asked to create them. */
-function nameWarnings(c: AuthoredCheck, model: DatabaseModel, path: string): ContentError[] {
+/**
+ * Names a check uses that the start does not have. Only warnings: the pupil may be asked to create them.
+ * No warning for a tableExists check, nor for any check on a table that a tableExists check in the same
+ * lesson asks the pupil to create (`created`, lower case).
+ */
+function nameWarnings(c: AuthoredCheck, model: DatabaseModel, path: string, created: Set<string>): ContentError[] {
   const out: ContentError[] = []
   const table = (key: string, name: string) => {
     const t = model.tables.find((x) => same(x.name, name))
-    if (!t) out.push({ path: join(path, key), message: MSG.noTable(name) })
+    if (!t && !created.has(name.trim().toLowerCase())) out.push({ path: join(path, key), message: MSG.noTable(name) })
     return t
   }
   const field = (t: ReturnType<typeof table>, key: string, name: string) => {
@@ -43,6 +48,7 @@ function nameWarnings(c: AuthoredCheck, model: DatabaseModel, path: string): Con
   }
   switch (c.kind) {
     case 'tableExists':
+      break // the pupil creates it
     case 'recordCount':
     case 'noInvalidData':
       table('table', c.table)
@@ -106,28 +112,37 @@ export function compileLesson(input: Lesson, opts: CompileOptions = {}): Compile
     if (!start.ok) errors.push(...start.errors.map((e) => ({ path: e.path ? `exercise.start.${e.path}` : 'exercise.start', message: e.message })))
     const data = scenarioData(lesson.exercise.start.scenario)
 
-    const checks: Check[] = []
-    const criterionOf: Record<string, string> = {}
-    const criteria: LessonInfo['criteria'] = []
+    if (start.ok) {
+      warnings.push(...startWarnings(lesson.exercise.start).map((w) => ({ path: `exercise.start.${w.path}`, message: w.message })))
+      if (!data) errors.push({ path: 'exercise.start.scenario', message: MSG.noScenarioData(lesson.exercise.start.scenario) })
+    }
+
+    // Validate every check first, so warnings can see which tables the lesson creates.
+    const valid: { criterion: number; path: string; id: string; check: AuthoredCheck }[] = []
     lesson.exercise.successCriteria.forEach((cr, ci) => {
-      if ('selfCheck' in cr) {
-        criteria.push({ id: cr.id, text: cr.text, selfCheck: true, checkIds: [] })
-        return
-      }
-      const checkIds: string[] = []
+      if ('selfCheck' in cr) return
       cr.checks.forEach((raw, i) => {
         const path = `exercise.successCriteria[${ci}].checks[${i}]`
         const r = validateCheckDetails(raw, path)
         if (!r.ok) return errors.push(...r.errors)
-        const id = `${cr.id}/${i + 1}`
-        checkIds.push(id)
-        criterionOf[id] = cr.id
-        if (start.ok && data) {
-          warnings.push(...nameWarnings(r.value, start.value.model, path))
-          checks.push(fill(r.value, id, start.value.model, data))
-        }
+        valid.push({ criterion: ci, path, id: `${cr.id}/${i + 1}`, check: r.value })
       })
-      criteria.push({ id: cr.id, text: cr.text, checkIds })
+    })
+    const created = new Set(valid.flatMap((v) => (v.check.kind === 'tableExists' ? [v.check.table.trim().toLowerCase()] : [])))
+
+    const checks: Check[] = []
+    const criterionOf: Record<string, string> = {}
+    const criteria: LessonInfo['criteria'] = lesson.exercise.successCriteria.map((cr, ci) => {
+      if ('selfCheck' in cr) return { id: cr.id, text: cr.text, selfCheck: true as const, checkIds: [] }
+      const mine = valid.filter((v) => v.criterion === ci)
+      for (const v of mine) {
+        criterionOf[v.id] = cr.id
+        if (start.ok && data) {
+          warnings.push(...nameWarnings(v.check, start.value.model, v.path, created))
+          checks.push(fill(v.check, v.id, start.value.model, data))
+        }
+      }
+      return { id: cr.id, text: cr.text, checkIds: mine.map((v) => v.id) }
     })
     if (errors.length || !start.ok) return { ok: false, errors, warnings }
 

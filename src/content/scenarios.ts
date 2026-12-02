@@ -29,7 +29,7 @@ export interface ScenarioData {
 const LIBRARY_TABLES = ['tblBooks', 'tblMembers', 'tblLoans']
 
 // Drafted wording (docs/superpowers/plans/ui-wording-for-review.md).
-const SCENARIOS: (Scenario & { model: () => DatabaseModel })[] = [
+const SCENARIOS: (Scenario & { model: () => DatabaseModel; noKeys?: true })[] = [
   {
     id: 'library',
     title: 'School library',
@@ -45,13 +45,17 @@ const SCENARIOS: (Scenario & { model: () => DatabaseModel })[] = [
     tables: LIBRARY_TABLES,
     hasHiddenData: true,
     model: () => withoutRelationships(withoutPrimaryKeys(baseSnapshot())).model,
+    noKeys: true,
   },
 ]
 
 /** The scenarios a lesson can start from (for list_scenarios). */
-export const scenarios: Scenario[] = SCENARIOS.map(({ model: _model, ...s }) => ({ ...s, tables: [...s.tables] }))
+export const scenarios: Scenario[] = SCENARIOS.map(({ model: _model, noKeys: _noKeys, ...s }) => ({ ...s, tables: [...s.tables] }))
 
-/** The scenario's model and both datasets, as fresh copies; undefined for an unknown id. */
+/**
+ * The scenario's model and both datasets, as fresh copies. Returns undefined for an unknown id, so
+ * callers must check (resolveStart reports an unknown scenario as an error first).
+ */
 export function scenarioData(id: string): ScenarioData | undefined {
   const s = SCENARIOS.find((x) => x.id === id)
   if (!s) return undefined
@@ -66,6 +70,9 @@ const MSG = {
   form: (name: string, why: string) => `The form "${name}" does not fit the starting database: ${why}`,
   report: (name: string, why: string) => `The report "${name}" does not fit the starting database: ${why}`,
   failed: (why: string) => `The starting database could not be made: ${why}`,
+  relationshipNeedsKey: (one: string, oneField: string, many: string, manyField: string) =>
+    `relationships is true, but the relationship ${one}.${oneField} – ${many}.${manyField} needs the primary key of ${one}, which this start removes, so the pupil starts without it.`,
+  noKeysScenario: (id: string) => `relationships is true, but the scenario "${id}" has no relationships (its tables have no primary keys), so the pupil starts without any.`,
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -87,11 +94,18 @@ export function resolveStart(start: ExerciseStart): Result<Snapshot> {
     if (typeof start.relationships !== 'boolean') errors.push({ path: 'relationships', message: 'Expected true or false.' })
 
     let s: Snapshot = { model: def.model(), data: structuredClone(taskVisibleData) }
+    const known = s.model.tables.map((t) => t.name)
+    if (start.withoutKeys !== undefined) {
+      if (!Array.isArray(start.withoutKeys)) errors.push({ path: 'withoutKeys', message: 'Expected a list ([ … ]).' })
+      else {
+        start.withoutKeys.forEach((name, i) => { if (!known.includes(name)) errors.push({ path: `withoutKeys[${i}]`, message: MSG.table(String(name), known) }) })
+        if (errors.length === 0) s = withoutPrimaryKeys(s, start.withoutKeys)
+      }
+    }
     if (start.relationships === false) s = withoutRelationships(s)
     if (start.tables !== undefined) {
       if (!Array.isArray(start.tables)) errors.push({ path: 'tables', message: 'Expected a list ([ … ]).' })
       else {
-        const known = s.model.tables.map((t) => t.name)
         start.tables.forEach((name, i) => { if (!known.includes(name)) errors.push({ path: `tables[${i}]`, message: MSG.table(String(name), known) }) })
         if (errors.length === 0) s = onlyTables(s, start.tables)
       }
@@ -153,5 +167,30 @@ export function resolveStart(start: ExerciseStart): Result<Snapshot> {
     return { ok: true, value: s }
   } catch (e) {
     return { ok: false, errors: [...errors, { path: '', message: MSG.failed(errorText(e)) }] }
+  }
+}
+
+/**
+ * Warnings (not errors) about a start: `relationships: true` with a scenario or `withoutKeys` that
+ * removed the primary keys the relationships need, so those relationships are not there at the start.
+ * Paths are relative to the start object. Unknown scenarios and tables give no warnings (resolveStart
+ * reports them).
+ */
+export function startWarnings(start: ExerciseStart): ContentError[] {
+  try {
+    if (!isObj(start) || start.relationships !== true) return []
+    const def = SCENARIOS.find((s) => s.id === start.scenario)
+    if (!def) return []
+    if (def.noKeys) return [{ path: 'relationships', message: MSG.noKeysScenario(def.id) }]
+    const keys = Array.isArray(start.withoutKeys) ? start.withoutKeys.filter((t) => typeof t === 'string') : []
+    if (keys.length === 0) return []
+    const full = def.model()
+    const kept = withoutPrimaryKeys({ model: def.model(), data: {} }, keys).model.relationships.map((r) => r.id)
+    const gone = full.relationships.filter((r) => !kept.includes(r.id))
+    const inStart = (t: string) => start.tables === undefined || (Array.isArray(start.tables) && start.tables.includes(t))
+    return gone.filter((r) => inStart(r.oneTable) && inStart(r.manyTable))
+      .map((r) => ({ path: 'relationships', message: MSG.relationshipNeedsKey(r.oneTable, r.oneField, r.manyTable, r.manyField) }))
+  } catch {
+    return []
   }
 }

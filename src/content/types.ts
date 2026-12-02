@@ -22,6 +22,8 @@ export interface ExerciseStart {
   relationships: boolean
   /** Keep only these tables of the scenario. */
   tables?: string[]
+  /** Remove the primary key of these tables (relationships that need it are dropped too). */
+  withoutKeys?: string[]
   savedQueries?: QueryDef[]
   forms?: FormDef[]
   reports?: ReportDef[]

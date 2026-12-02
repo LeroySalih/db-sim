@@ -19,6 +19,8 @@ export const COMMON_CHECK_FIELDS: Record<string, string> = {
   failMessage: 'Optional. Shown to the pupil instead of the built-in message when the check fails (not when it is unsure).',
 }
 
+const START_ONLY = 'Query and report checks run against the lesson\'s START database plus the data: they can only use tables and fields that exist at the start. A lesson that makes the pupil create a table cannot also check a query on it.'
+
 const SQL_RULES = 'SQLite SQL run on the scenario\'s data: Yes/No values are -1/0, round with ACC_ROUND(x, n), today is ACC_DATE(), dates are ISO text (\'2018-01-01\'), add COLLATE NOCASE to text comparisons.'
 
 /** One entry per check kind; TypeScript refuses to compile if a kind of `Check` is missing here. */
@@ -79,7 +81,7 @@ const DOCS: { [K in Check['kind']]: Omit<CheckKindDoc, 'kind'> } = {
     example: { id: 'books-loans', kind: 'relationship', oneTable: 'tblBooks', oneField: 'BookID', manyTable: 'tblLoans', manyField: 'BookID', enforceIntegrity: true },
   },
   query: {
-    purpose: 'Runs the pupil\'s saved query and the reference SQL on the scenario\'s visible data and on its hidden data, and passes when the results match on both (so a hard-coded answer fails). The reference model and the datasets are filled in from the lesson\'s scenario: do not write them.',
+    purpose: `Runs the pupil's saved query and the reference SQL on the scenario's visible data and on its hidden data, and passes when the results match on both (so a hard-coded answer fails). The reference model and the datasets are filled in from the lesson's scenario: do not write them. ${START_ONLY} validate_lesson reports a reference that returns no rows on the visible data (a pupil query that finds nothing would pass) and warns about one that returns every record.`,
     fields: {
       query: 'Required. The name the pupil must save the query under.',
       referenceSql: `Required. The right answer as SQL. ${SQL_RULES}`,
@@ -87,6 +89,8 @@ const DOCS: { [K in Check['kind']]: Omit<CheckKindDoc, 'kind'> } = {
       columnOrderMatters: 'Required. true if the columns must be in the reference order.',
       sortKeys: 'Optional. Reference column names in sort priority; rows that tie on them may come out in any order.',
       parameterRuns: 'Optional. For a parameter query: a list of runs, each { pupil: { "<prompt text>": "<typed value>" }, reference: [values for the ? placeholders in referenceSql] }.',
+      allowEmptyResult: 'Optional, lesson-only. true if the right answer really is no rows (otherwise an empty reference result is a problem).',
+      allowAllRows: 'Optional, lesson-only. true if the right answer really is every record of the table (otherwise validate_lesson warns).',
     },
     example: { id: 'scifi', kind: 'query', query: 'qrySciFiBooks', referenceSql: "SELECT Title, Author, Price FROM tblBooks WHERE Genre = 'Sci-Fi' COLLATE NOCASE", orderMatters: false, columnOrderMatters: false },
   },
@@ -116,7 +120,7 @@ const DOCS: { [K in Check['kind']]: Omit<CheckKindDoc, 'kind'> } = {
     example: { id: 'member-form', kind: 'form', source: 'tblMembers', fields: ['FirstName', 'Surname', 'Year'], captions: [{ text: 'Member details', section: 'header' }] },
   },
   report: {
-    purpose: 'Looks at a saved report (found by name or record source, like form). With "result", the report is built on the scenario\'s visible and hidden data and each total it prints is compared with its reference SQL; the reference model and datasets are filled in from the scenario.',
+    purpose: `Looks at a saved report (found by name or record source, like form). With "result", the report is built on the scenario's visible and hidden data and each total it prints is compared with its reference SQL; the reference model and datasets are filled in from the scenario. ${START_ONLY}`,
     fields: {
       source: 'Required. The report\'s record source (table or query name).',
       report: 'Optional. The report name, if the pupil must use that name.',

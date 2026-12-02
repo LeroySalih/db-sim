@@ -109,6 +109,16 @@ describe('compileLesson', () => {
     expect(r.warnings[0].message).toMatch(/tblAuthors.*not in the starting database/)
     expect(compiled(ruleLesson()).warnings).toEqual([])
   })
+  it('no name warnings for tableExists, nor for checks on a table the lesson creates with tableExists', () => {
+    const l: Obj = ruleLesson()
+    l.exercise.successCriteria[0].checks.push(
+      { id: 'te', kind: 'tableExists', table: 'tblFines' },
+      { id: 'f', kind: 'field', table: 'tblfines', field: 'Amount', expect: { type: 'Currency' } },
+      { id: 'pk', kind: 'primaryKey', table: 'tblFines', fields: ['FineID'] },
+      { id: 'pk2', kind: 'primaryKey', table: 'tblAwards', fields: ['AwardID'] },
+    )
+    expect(compiled(l).warnings.map((w) => w.path)).toEqual(['exercise.successCriteria[0].checks[4].table'])
+  })
   it('never mutates the lesson and shares no objects with it', () => {
     const lesson = deepFreeze(queryLesson())
     const before = JSON.stringify(lesson)

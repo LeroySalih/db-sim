@@ -10,7 +10,7 @@ const base = (id: string, title: string, order: number) => ({
   bodyHtml: `<p>${title}</p>`,
 })
 
-/** t02: tblLoans has no primary key; the pupil sets LoanID. */
+/** t02: tblLoans has no primary key (the other keys and the relationships are kept); the pupil sets LoanID. */
 export const pkLesson = (): LessonJson => ({
   ...base('set-the-primary-key', 'Set the primary key', 1),
   hints: [
@@ -18,7 +18,7 @@ export const pkLesson = (): LessonJson => ({
     'Select the LoanID row, then use the Primary Key button.',
   ],
   exercise: {
-    start: { scenario: 'library-no-keys', relationships: false },
+    start: { scenario: 'library', relationships: true, withoutKeys: ['tblLoans'] },
     successCriteria: [
       { id: 'loan-key', text: 'tblLoans has LoanID as its primary key.', checks: [
         { id: 't02-pk', kind: 'primaryKey', table: 'tblLoans', fields: ['LoanID'] },

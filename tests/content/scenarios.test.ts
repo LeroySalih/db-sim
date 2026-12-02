@@ -4,7 +4,7 @@ import { resolveStart, scenarioData, scenarios } from '../../src/content/scenari
 import type { ContentError, Result } from '../../src/content/types'
 import type { FormDef, QueryDef, ReportDef } from '../../src/model/types'
 import { taskHiddenData, taskLibraryModel, taskVisibleData } from '../../src/tasks/library'
-import { baseSnapshot } from '../../src/tasks/snapshot'
+import { baseSnapshot, withoutPrimaryKeys } from '../../src/tasks/snapshot'
 
 const errorsOf = <T,>(r: Result<T>): ContentError[] => (r.ok ? [] : r.errors)
 function deepFreeze<X>(o: X): X {
@@ -108,6 +108,17 @@ describe('resolveStart', () => {
     expect(errorsOf(f)[0]).toMatchObject({ path: 'forms[0]', message: expect.stringMatching(/Colour/) })
     const rp = resolveStart({ scenario: 'library', relationships: true, reports: [report('tblNope')] })
     expect(errorsOf(rp)[0]).toMatchObject({ path: 'reports[0]', message: expect.stringMatching(/tblNope/) })
+  })
+  it('withoutKeys removes those primary keys and only the relationships that need them', () => {
+    const s = value(resolveStart({ scenario: 'library', relationships: true, withoutKeys: ['tblLoans'] }))
+    expect(s).toEqual(withoutPrimaryKeys(baseSnapshot(), ['tblLoans']))
+    expect(s.model.relationships.map((r) => r.id)).toEqual(['books-loans', 'members-loans'])
+    const b = value(resolveStart({ scenario: 'library', relationships: true, withoutKeys: ['tblBooks'] }))
+    expect(b.model.tables.find((t) => t.name === 'tblBooks')!.primaryKey).toEqual([])
+    expect(b.model.relationships.map((r) => r.id)).toEqual(['members-loans'])
+    expect(errorsOf(resolveStart({ scenario: 'library', relationships: true, withoutKeys: ['tblFines'] }))).toEqual([
+      { path: 'withoutKeys[0]', message: 'The scenario has no table called "tblFines". Its tables are: tblBooks, tblMembers, tblLoans.' },
+    ])
   })
   it('never throws, and never mutates its input', () => {
     const start = deepFreeze({ scenario: 'library', relationships: false, tables: ['tblBooks'], savedQueries: [qry] })
