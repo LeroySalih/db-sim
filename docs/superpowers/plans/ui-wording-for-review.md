@@ -574,27 +574,6 @@ Refusals are `{ errors: [{ path, message }] }` with isError; `<…>` marks a val
 - get_start_workspace howToUse: This is the database the pupil starts with. To make the model answer: copy model and data, apply the change the pupil must make, and send the result to set_example_solution.
 - New tool descriptions: get_scenario and get_start_workspace (mcp/tools/meta.ts, mcp/tools/exercise.ts); changed: list_units, get_unit, set_exercise_start (savedQueries/forms/reports point at "Database shapes"), set_example_solution, update_lesson (allowEmpty).
 - stderr only (stdio): Message larger than the limit (16 MB); stopping. (exit code 2) / Could not read a message: <reason> / This server needs Node 22.15 or newer (you have <version>). (exit code 1)
-- Guide, review fix round 1: new section "Database shapes" (between Check kinds and The model answer; one generated example each of a table, relationship, saved query, form, report, and a complete set_example_solution call). Workflow and The model answer now name get_scenario and get_start_workspace.
-- Check timed out (path "checks"): Checking this lesson took too long (more than <n> s) and was stopped.[ It was running criterion "<id>", check <n>.] A reference query probably never finishes (recursive WITH, a cross join of many tables, randomblob). Simplify the reference SQL.
-- Check worker crashed (path "checks"): Checking this lesson stopped unexpectedly (it probably used too much memory).[ It was running …] A reference query probably never finishes (recursive WITH, a cross join of many tables, randomblob). Simplify the reference SQL.
-- Check cancelled: The check was cancelled.
-- Running step when the model answer is being checked (inside the messages above): the checks on the starting database and the model answer
-- get_unit validate:true, a lesson that could not be checked: validation "could not check", with the reason above.
-- Unreadable file (get_lesson, get_unit, any tool naming it; create_lesson/create_unit whose id would be it): A file with this name already exists but can't be read: <content/units/…>. Fix or delete it first (it may contain a git merge conflict).
-- Contended write (no expectedRevision, still conflicting after 10 retries): Another change was made at the same moment; try again.
-- Reorder failed part-way (units / lessons): The new order was only partly saved: "<id>", … now have their new place | nothing was changed (listed in "applied"). Read the list again[ with get_unit] and send the full order again.
-- Missing picture (warning on edits; a problem in validate_lesson and publish_lesson): The image <lesson-assets/…> does not exist. Add it with add_image and use the returned html.
-- Text cleaned to nothing (warning): The saved text is now empty (everything was removed). Send the text again.
-- Accidental wipe refused: This would replace the lesson text with nothing, so nothing was saved. Send the text again, or pass allowEmpty: true to empty it on purpose.
-- Text too long after cleaning: The text is too long after cleaning (<n> characters; the limit is 102,400). Shorten it.
-- Warnings cap (last item after 50): … and <n> more.
-- describe_check_kinds / guide, check id field: Optional in set_success_criteria (c1, c2, … are filled in when left out). A short id, unique in the lesson (the compiler renames it <criterionId>/<n>).
-- Model answer shape (set_example_solution, path-bearing): Expected an object with name and type, got <a string|a number|…>. / Unknown field type "<t>": use one of ShortText, LongText, Number, Currency, DateTime, YesNo, AutoNumber. / Expected a list of field names. / "<name>" is not a field of <table>. / There are two tables called "<name>": give each table a different name. / <oneTable|oneField|manyTable|manyField> must be a table or field name (text). / <enforceIntegrity|cascadeUpdate|cascadeDelete> must be true or false. / "<name>" is not a table in the model. / "<name>" has records but is not a table in the model: add the table or remove its records. / Expected <what>, got <kind>.
-- Stored model answer that cannot be read (validate_lesson problem): The model answer could not be read: <path>: <message>[ (and <n> more)]. Send it again with set_example_solution. — or, for anything else: The model answer could not be read: it does not have the shape described in guide://authoring (tables with fields and primaryKey, relationships, queries). Send it again with set_example_solution.
-- Start that cannot be made (get_start_workspace): The lesson's start database cannot be made: fix it with set_exercise_start first.
-- get_start_workspace howToUse: This is the database the pupil starts with. To make the model answer: copy model and data, apply the change the pupil must make, and send the result to set_example_solution.
-- New tool descriptions: get_scenario and get_start_workspace (mcp/tools/meta.ts, mcp/tools/exercise.ts); changed: list_units, get_unit, set_exercise_start (savedQueries/forms/reports point at "Database shapes"), set_example_solution, update_lesson (allowEmpty).
-- stderr only (stdio): Message larger than the limit (16 MB); stopping. (exit code 2) / Could not read a message: <reason> / This server needs Node 22.15 or newer (you have <version>). (exit code 1)
 
 ### Lessons in the app (Plan 5 Task 5, task sidebar and src/content/load.ts)
 
