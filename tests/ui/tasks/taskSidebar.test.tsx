@@ -71,7 +71,7 @@ const answer = async (user: User, button: string) => user.click(within(await dia
 
 async function selectTask(user: User, n: number) {
   await user.click(taskButton(n))
-  await sb().findByText(`Task ${n} of 15`)
+  await sb().findByText(`Task ${n} of 19`)
 }
 
 async function openTable(user: User, table: string) {
@@ -110,14 +110,14 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('task sidebar', () => {
-  it('shows task 1 instructions and "Task 1 of 15"', async () => {
+  it('shows task 1 instructions and "Task 1 of 19"', async () => {
     const { store } = spyStore()
     await mount(store)
-    expect(sb().getByText('Task 1 of 15')).toBeInTheDocument()
-    expect(sb().getByText('0 of 15 done')).toBeInTheDocument()
+    expect(sb().getByText('Task 1 of 19')).toBeInTheDocument()
+    expect(sb().getByText('0 of 19 done')).toBeInTheDocument()
     expect(sb().getByRole('heading', { name: 'Enter new members' })).toBeInTheDocument()
     expect(sidebar()).toHaveTextContent('Two new pupils have joined the library.')
-    expect(within(taskList()).getAllByRole('listitem')).toHaveLength(15)
+    expect(within(taskList()).getAllByRole('listitem')).toHaveLength(19)
     expect(taskButton(1)).toHaveAttribute('aria-current', 'true')
     expect(screen.getByRole('navigation', { name: 'Navigation Pane' })).toHaveTextContent('tblMembers')
   })
@@ -153,13 +153,13 @@ describe('task sidebar', () => {
     const start = startWorkspace(t02)
     await seed(store, 't02', { ...start, ...fixtures.t02.correct(start) })
     const { user } = await mount(store)
-    expect(sb().getByText('Task 2 of 15')).toBeInTheDocument()
+    expect(sb().getByText('Task 2 of 19')).toBeInTheDocument()
     expect(taskButton(2)).not.toHaveAccessibleName(/done/)
     await user.click(sb().getByRole('button', { name: 'Check' }))
     expect(await sb().findByText('All checks passed ✓')).toBeInTheDocument()
     expect(taskButton(2)).toHaveAccessibleName(/done$/)
     expect(taskButton(2)).toHaveTextContent('✓')
-    expect(sb().getByText('1 of 15 done')).toBeInTheDocument()
+    expect(sb().getByText('1 of 19 done')).toBeInTheDocument()
   })
 
   it('unsure result shows the "couldn\'t check" wording', async () => {
@@ -215,11 +215,11 @@ describe('task sidebar', () => {
     await user.click(taskButton(1))
     expect(await dialog()).toHaveTextContent('You have unsaved changes in this task. Switch anyway?')
     await answer(user, 'No')
-    expect(sb().getByText('Task 10 of 15')).toBeInTheDocument()
+    expect(sb().getByText('Task 10 of 19')).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'tblBooks' })).toBeInTheDocument()
     await user.click(taskButton(1))
     await answer(user, 'Yes')
-    expect(await sb().findByText('Task 1 of 15')).toBeInTheDocument()
+    expect(await sb().findByText('Task 1 of 19')).toBeInTheDocument()
   })
 
   it('Hint reveals one hint at a time and disables at the end', async () => {
@@ -322,18 +322,18 @@ describe('task sidebar', () => {
     const t02 = taskById('t02')!
     await seed(store, 't02', startWorkspace(t02), { passed: true, passedAt: '2026-12-01T10:00:00.000Z', hintsShown: 2 })
     const { user } = await mount(store)
-    expect(sb().getByText('1 of 15 done')).toBeInTheDocument()
+    expect(sb().getByText('1 of 19 done')).toBeInTheDocument()
     expect(sb().getByText('Hint 2 of 3')).toBeInTheDocument()
     await user.click(sb().getByRole('button', { name: 'More' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Reset everything' }))
     expect(await dialog()).toHaveTextContent('Reset everything?')
     await answer(user, 'Cancel')
-    expect(sb().getByText('1 of 15 done')).toBeInTheDocument()
+    expect(sb().getByText('1 of 19 done')).toBeInTheDocument()
     await user.click(sb().getByRole('button', { name: 'More' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Reset everything' }))
     await answer(user, 'Yes')
-    expect(await sb().findByText('0 of 15 done')).toBeInTheDocument()
-    expect(sb().getByText('Task 1 of 15')).toBeInTheDocument()
+    expect(await sb().findByText('0 of 19 done')).toBeInTheDocument()
+    expect(sb().getByText('Task 1 of 19')).toBeInTheDocument()
     await waitFor(async () => expect((await store.load())?.tasks ?? {}).toEqual({}))
   })
 
@@ -372,7 +372,7 @@ describe('task sidebar', () => {
     await user.click(sb().getByRole('button', { name: /^Hint/ }))
     expect(await sb().findByText('Hint 2 of 3')).toBeInTheDocument()
     await selectTask(user, 2)
-    expect(sb().getByText('Task 2 of 15')).toBeInTheDocument()
+    expect(sb().getByText('Task 2 of 19')).toBeInTheDocument()
     ctl.failSaves = false
     await user.click(sb().getByRole('button', { name: /^Hint/ }))
     await waitFor(() => expect(sb().queryByText("We couldn't save your latest changes.")).toBeNull())
@@ -403,9 +403,9 @@ describe('task sidebar', () => {
 
     const second = spyStore()
     const { user: user2 } = await mount(second.store)
-    expect(sb().getByText('Task 1 of 15')).toBeInTheDocument()
+    expect(sb().getByText('Task 1 of 19')).toBeInTheDocument()
     await user2.upload(sb().getByLabelText('Import progress file'), new File([text], 'progress.json', { type: 'application/json' }))
-    expect(await sb().findByText('Task 3 of 15')).toBeInTheDocument()
+    expect(await sb().findByText('Task 3 of 19')).toBeInTheDocument()
     expect(sb().getByText('Hint 1 of 3')).toBeInTheDocument()
     expect(sb().getByText('Progress imported.')).toBeInTheDocument()
     await waitFor(async () => expect((await second.store.load())?.tasks.t03?.hintsShown).toBe(1))
@@ -432,7 +432,7 @@ describe('task sidebar', () => {
     await waitFor(async () => expect((await store.load())?.tasks.t02?.workspace.data.tblMembers[0].FirstName).toBe('Zed'), { timeout: 3000 })
     unmount()
     const { user: user2 } = await mount(store)
-    expect(sb().getByText('Task 2 of 15')).toBeInTheDocument()
+    expect(sb().getByText('Task 2 of 19')).toBeInTheDocument()
     expect(await firstNameShown(user2)).toBe('Zed')
   })
 })
@@ -474,7 +474,7 @@ describe('task sidebar: review fixes', () => {
       // The old app subtree's pending effect reports with its own key before React re-renders.
       api.onWorkspaceChange('t01:0', stale)
     })
-    await sb().findByText('Task 2 of 15')
+    await sb().findByText('Task 2 of 19')
     const s = probe.api!.session
     expect(s.tasks.t02.workspace.data.tblMembers[0].FirstName).toBe(FIRST)
     expect(s.tasks.t01.workspace.data.tblMembers[0].FirstName).toBe(FIRST)
@@ -585,7 +585,7 @@ describe('task sidebar: review fixes', () => {
     const before = ctl.saveTaskCalls
     const { lock } = fakeLock(false)
     const { user } = await mount(store, { writerLock: lock })
-    expect(sb().getByText('Task 2 of 15')).toBeInTheDocument()
+    expect(sb().getByText('Task 2 of 19')).toBeInTheDocument()
     expect(sb().getByText(ANOTHER_TAB_TEXT)).toHaveAttribute('role', 'status')
     expect(sb().queryByText(STORAGE_TEXT)).toBeNull()
     await user.click(sb().getByRole('button', { name: /^Hint/ }))
@@ -636,10 +636,10 @@ describe('task sidebar: review fixes', () => {
     const { user } = await mount(store)
     taskButton(3).focus()
     await user.keyboard('{Enter}')
-    await sb().findByText('Task 3 of 15')
+    await sb().findByText('Task 3 of 19')
     await waitFor(() => expect(document.activeElement).toBe(taskButton(3)))
     await user.keyboard('{ArrowDown}{Enter}')
-    await sb().findByText('Task 4 of 15')
+    await sb().findByText('Task 4 of 19')
     await waitFor(() => expect(document.activeElement).toBe(taskButton(4)))
   })
 
@@ -672,12 +672,12 @@ describe('task sidebar: review fixes', () => {
     expect(await dialog()).toHaveTextContent('Replace your current progress with the progress in this file? Your current work will be lost.')
     await answer(user, 'Cancel')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(sb().getByText('Task 1 of 15')).toBeInTheDocument()
+    expect(sb().getByText('Task 1 of 19')).toBeInTheDocument()
     expect(sb().getByText('Hint 1 of 3')).toBeInTheDocument()
     expect(screen.getByRole('grid', { name: 'tblMembers' })).toBeInTheDocument()
     await user.upload(sb().getByLabelText('Import progress file'), file())
     await answer(user, 'Yes')
-    expect(await sb().findByText('Task 3 of 15')).toBeInTheDocument()
+    expect(await sb().findByText('Task 3 of 19')).toBeInTheDocument()
     expect(sb().getByText('Hint 2 of 3')).toBeInTheDocument()
     expect(sb().getByText('Progress imported.')).toBeInTheDocument()
     expect(screen.queryByRole('grid', { name: 'tblMembers' })).toBeNull() // the app was remounted

@@ -1,7 +1,7 @@
 // Authoring lint over the whole task set: catches content mistakes a fixture might not.
 import { describe, expect, it } from 'vitest'
 import { runChecks } from '../../src/checks/runChecks'
-import type { Check, QueryCheck } from '../../src/checks/types'
+import type { Check, FormCheck, QueryCheck, ReportCheck } from '../../src/checks/types'
 import { AccessDb } from '../../src/engine/database'
 import type { DatabaseModel } from '../../src/model/types'
 import { startWorkspace } from '../../src/tasks/snapshot'
@@ -11,6 +11,8 @@ import type { TaskDef } from '../../src/tasks/types'
 const tasks = taskSet.tasks
 const each = tasks.map((t) => [t.id, t] as const)
 const queryChecks = (t: TaskDef) => t.checks.filter((c): c is Check & QueryCheck => c.kind === 'query')
+const formChecks = (t: TaskDef) => t.checks.filter((c): c is Check & FormCheck => c.kind === 'form')
+const reportChecks = (t: TaskDef) => t.checks.filter((c): c is Check & ReportCheck => c.kind === 'report')
 const lower = (s: string) => s.toLowerCase()
 
 /**
@@ -18,11 +20,20 @@ const lower = (s: string) => s.toLowerCase()
  * the like. Anything bold that is not here must name something in the task's models or
  * something the task asks the pupil to create.
  */
-const BOLD_ALLOW = new Set(['field size', 'required', 'validation rule', 'validation text'])
+const BOLD_ALLOW = new Set([
+  'field size', 'required', 'validation rule', 'validation text',
+  // Access's own names for the parts of forms and reports (spec 2026-12-02-forms-reports-design §2)
+  'form wizard', 'report wizard', 'columnar', 'combo box', 'form view', 'report header', 'group header', 'group footer',
+  'report footer', 'detail', 'page header', 'group, sort, and total', 'landscape', 'portrait', 'print preview',
+])
 
 /** Every name the task may mention: its models' tables and fields, and objects its checks create. */
 function knownNames(t: TaskDef): Set<string> {
-  const models: DatabaseModel[] = [t.start.model, ...queryChecks(t).map((c) => c.referenceModel)]
+  const models: DatabaseModel[] = [
+    t.start.model,
+    ...queryChecks(t).map((c) => c.referenceModel),
+    ...reportChecks(t).flatMap((c) => (c.result ? [c.result.referenceModel] : [])),
+  ]
   const names = new Set<string>()
   for (const m of models) {
     for (const tb of m.tables) {
@@ -37,20 +48,33 @@ function knownNames(t: TaskDef): Set<string> {
     if (c.kind === 'query' || c.kind === 'queryStructure') names.add(lower(c.query))
     if (c.kind === 'queryStructure' && c.calcAlias) names.add(lower(c.calcAlias))
     if (c.kind === 'query') for (const r of c.parameterRuns ?? []) for (const p of Object.keys(r.pupil)) names.add(lower(p))
+    // Forms and reports: the objects, captions and titles the pupil is asked to make.
+    if (c.kind === 'form') {
+      if (c.form) names.add(lower(c.form))
+      for (const cap of c.captions ?? []) names.add(lower(cap.text))
+      for (const st of c.style ?? []) names.add(lower(st.field))
+      for (const v of Object.values(c.records?.match ?? {})) if (typeof v === 'string') names.add(lower(v))
+    }
+    if (c.kind === 'record') for (const v of Object.values(c.match)) if (typeof v === 'string') names.add(lower(v))
+    if (c.kind === 'report') {
+      if (c.report) names.add(lower(c.report))
+      if (c.titleText) names.add(lower(c.titleText))
+      for (const calc of c.calculated ?? []) names.add(lower(calc.label)).add(lower(calc.expression))
+    }
   }
   return names
 }
 
 describe('task set', () => {
-  it('is library-v1 version 1 with 15 tasks', () => {
+  it('is library-v1 version 2 with 19 tasks (the id is unchanged so saved progress still loads)', () => {
     expect(taskSet.id).toBe('library-v1')
-    expect(taskSet.version).toBe(1)
+    expect(taskSet.version).toBe(2)
     expect(taskSet.title).toBeTruthy()
-    expect(tasks).toHaveLength(15)
+    expect(tasks).toHaveLength(19)
   })
-  it('ids and numbers are unique and ordered 1-15', () => {
-    expect(tasks.map((t) => t.number)).toEqual(Array.from({ length: 15 }, (_, i) => i + 1))
-    expect(new Set(tasks.map((t) => t.id)).size).toBe(15)
+  it('ids and numbers are unique and ordered 1-19', () => {
+    expect(tasks.map((t) => t.number)).toEqual(Array.from({ length: 19 }, (_, i) => i + 1))
+    expect(new Set(tasks.map((t) => t.id)).size).toBe(19)
     expect(tasks.map((t) => t.id)).toEqual(tasks.map((t) => `t${String(t.number).padStart(2, '0')}`))
   })
   it('taskById finds each task and returns undefined for an unknown id', () => {
@@ -109,6 +133,34 @@ describe.each(each)('%s lint', (_id, t) => {
         for (const k of c.sortKeys) expect(cols, `${c.id} sort key ${k}`).toContain(lower(k))
       } finally {
         db.close()
+      }
+    }
+  })
+  it('form and report checks name a source the start database has', () => {
+    for (const c of [...formChecks(t), ...reportChecks(t)]) {
+      const m = t.start.model
+      const has = m.tables.some((x) => lower(x.name) === lower(c.source)) || m.queries.some((x) => lower(x.name) === lower(c.source))
+      expect(has, `${c.id} source ${c.source}`).toBe(true)
+    }
+  })
+  it('report result checks: every total has reference SQL that gives one number on both datasets; group totals name their group', async () => {
+    for (const c of reportChecks(t)) {
+      if (c.calculated?.length) expect(c.result, `${c.id}: a calculated control needs result data`).toBeDefined()
+      if (!c.result) continue
+      for (const total of c.result.totals) {
+        expect(total.referenceSql?.trim(), `${c.id} referenceSql`).toBeTruthy()
+        expect(total.referenceSql, c.id).not.toMatch(/(?<!ACC_)\bROUND\s*\(/i)
+        if (total.band !== 'reportFooter') expect(total.groupKey, `${c.id} groupKey`).toBeTruthy()
+        for (const [label, data] of [['visible', c.result.visible], ['hidden', c.result.hidden]] as const) {
+          const db = await AccessDb.create(c.result.referenceModel, data)
+          try {
+            const rs = db.exec(total.referenceSql)
+            expect(rs.rows.length, `${c.id} ${label}`).toBeGreaterThanOrEqual(1)
+            expect(typeof rs.rows[0][0] === 'number' || rs.rows[0][0] === null, `${c.id} ${label} first column is a number`).toBe(true)
+          } finally {
+            db.close()
+          }
+        }
       }
     }
   })

@@ -186,6 +186,44 @@ should never reach.
 - Turning a group's header or footer off when it holds controls (ui/reports/GroupSortPane groupSectionDeleted; OK/Cancel): The Group Header section of 'Genre' and the controls in it will be deleted. / The Group Footer section of 'Genre' and the controls in it will be deleted.
 - New report controls (reports/edit; names): unbound Label0, Text0, Line0; a field gives txt<Field> with lbl<Field> (beside it, or in the Page Header above a Detail text box)
 
+### Form and report checks (Plan 4 Task 11)
+
+Task feedback under a check (checks/formReportChecks). Names in quotes are examples; F, S, X are the form, source and field.
+- No form on the task's table or query (NO_FORM): There is no form based on tblMembers yet. Create one with the Form Wizard.
+- No report on the task's table or query (NO_REPORT): There is no report based on tblBooks yet. Create one with the Report Wizard.
+- The task names a form or report that is not saved: There's no saved form called 'frmX'. / There's no saved report called 'rptX'.
+- The named form or report is on another source: The form F is based on tblBooks. It should be based on tblMembers. (same for "The report R ...")
+- Form, a field has no bound control: The form F has no control for the Year field.
+- Form, fields out of order: On the form F the fields should be in this order: FirstName, Surname, Year.
+- Form, wrong control kind: On the form F, Genre should be a combo box. (a text box / a check box / a label)
+- Form, a label is missing: The Form Header of F has no label saying "Member details". (The Detail / The Form Footer; with no section: The form F has no label saying "...")
+- Form, default view: The form F should show one record at a time (Default View: Single Form). Use the Columnar layout. / The form F should show many records at once (Default View: Continuous Forms). Use the Tabular layout.
+- Form, formatting: On the form F, "Add a book" should be bold. / ... should be at least 16 point. / On the form F, Price should be right-aligned. (left-aligned / centred); no such control: The form F has no control for "Add a book".
+- Report, no group: The report R has no group on Genre. Add one in Group, Sort, and Total.
+- Report, group at the wrong level: In R, Genre should be grouping level 1.
+- Report, group direction: The Genre group of R should be sorted Ascending.
+- Report, group header or footer off: The Genre group of R should have a Group Header. / The Genre group of R should have a Group Footer.
+- Report, sort (grouped report): Inside each group, R should be sorted by Title (Ascending). Add a sort in Group, Sort, and Total.
+- Report, sort (no groups): The report R should be sorted by Title (Ascending). Add a sort in Group, Sort, and Total.
+- Report, title: The Report Header of R has no title saying "Books by genre".
+- Report, a total missing from its band: The Group Footer for Genre should show the Sum of Price. / The Report Footer should show a Count of the records. (the Average / Minimum / Maximum of X; a Count of X)
+- Report, label for a calculated text box missing: R has no label saying "Price inc VAT".
+- Report, orientation: The report R should be landscape. Choose Landscape on the Page Setup tab. (portrait / Portrait)
+- Report, wider than the page: Some controls on R go past the right edge of the page. Make them narrower or move them left so the report fits the page.
+- Report result, a wrong group total on the visible data: The total for Genre 'Sci-Fi' should be 49.47 but your report shows 48.47.
+- Report result, a wrong Report Footer value on the visible data: The Count in the Report Footer should be 40 but your report shows 36. (other totals: The total in the Report Footer should be ...)
+- Report result, a total shows #Error: The Group Footer for Genre shows #Error instead of the Sum of Price. followed by the reason the engine gave
+- Report result, a total shows text that is not a number: The Group Footer for Genre shows "abc" instead of the Sum of Price.
+- Report result, right on the visible data only (REPORT_WORKS_ONLY_ON_VISIBLE): Your report's totals are right for this data, but not for other data. Check each total is worked out by Access, for example =Sum([Price]), and not typed in.
+- Report result, calculated text box wrong: The Detail section of R has no text box showing =[Price]*1.2. / (right on the visible data only) The calculated text box on R is right for this data, but not for other data. Check it shows =[Price]*1.2.
+- Report result, the checker could not build or compare (unsure, "couldn't check"): Couldn't check this report: <reason>
+- Report pass messages: The report R is set up correctly. / The totals on R are right. Form pass message: The form F is set up correctly.
+- Misconception typed-total: A number typed into a report stays the same when the data changes. Use a calculated text box such as =Sum([Price]) so Access works the total out.
+- Misconception total-in-wrong-band: A total works out the rows of the section it is in (in the Detail section, just one record). Put a total for each group in the Group Footer and a total for the whole report in the Report Footer.
+- Misconception group-without-header: A group needs a Group Header to show which group the records below it belong to. In Group, Sort, and Total, choose 'with a header section'.
+- Misconception no-sort-after-group: Grouping puts the groups in order, but not the records inside each group. Add a sort under the group in Group, Sort, and Total.
+- Task 17 record check (failMessage): tblBooks has no record of The Clockwork Garden by Mina Okafor, Sci-Fi, £8.99. Check each value you typed in the form.
+
 ### Table Design
 
 - Switch an unsaved table design to Datasheet view (ui/design/TableDesign canSwitchView, Yes/No): You must save the table first. Do you want to save it now?

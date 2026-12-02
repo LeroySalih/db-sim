@@ -13,6 +13,7 @@ import {
   checkValidationRule,
   type Outcome,
 } from './schemaChecks'
+import { checkFormStructure, checkReport } from './formReportChecks'
 import { checkQuery, checkQueryStructure, type QueryOutcome } from './queryChecks'
 import type { Check, CheckResult, PupilState } from './types'
 
@@ -73,6 +74,14 @@ export async function runChecks(checks: Check[], pupil: PupilState): Promise<Che
         return checkQuery(model, c)
       case 'queryStructure':
         return checkQueryStructure(model, c)
+      case 'form': {
+        const structure = await checkFormStructure(model, c)
+        if (structure.status !== 'pass' || !c.records) return structure
+        const { table, match } = c.records
+        return withDb(dataDb, (db) => checkRecord(model, db, { id: c.id, kind: 'record', table, match }))
+      }
+      case 'report':
+        return checkReport(model, c)
     }
   }
 

@@ -42,3 +42,31 @@ describe('isWorkspace and forms/reports', () => {
     expect(isWorkspace(v)).toBe(false)
   })
 })
+
+describe('progress saved for task-set version 1 (tasks 1-15) still loads after the version bump', () => {
+  it('keeps every task 1-15 workspace, the events and the current task', async () => {
+    const { taskSet } = await import('../../src/tasks/index')
+    const { startWorkspace } = await import('../../src/tasks/snapshot')
+    const { validateProgress } = await import('../../src/storage/schema')
+    expect(taskSet.version).toBe(2)
+    const old = taskSet.tasks.filter((t) => t.number <= 15)
+    expect(old).toHaveLength(15)
+    const saved = {
+      schemaVersion: 1,
+      taskSetId: 'library-v1',
+      taskSetVersion: 1,
+      tasks: Object.fromEntries(
+        old.map((t) => [t.id, { taskId: t.id, workspace: startWorkspace(t), hintsShown: 1, passed: t.number === 3, passedAt: t.number === 3 ? '2026-11-30T10:00:00.000Z' : undefined, lastModified: '2026-11-30T10:00:00.000Z' }]),
+      ),
+      events: [{ taskSetId: 'library-v1', taskSetVersion: 1, taskId: 't03', timestamp: '2026-11-30T10:00:00.000Z', passed: true, failedCheckIds: [], unsureCheckIds: [], misconceptionIds: [] }],
+      currentTaskId: 't15',
+    }
+    const r = validateProgress(JSON.parse(JSON.stringify(saved)), taskSet)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(Object.keys(r.progress.tasks).sort()).toEqual(old.map((t) => t.id).sort())
+    expect(r.progress.tasks.t03.passed).toBe(true)
+    expect(r.progress.events).toHaveLength(1)
+    expect(r.progress.currentTaskId).toBe('t15')
+  })
+})

@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runChecks } from '../src/checks/runChecks'
-import type { Check, CheckResult, PupilState } from '../src/checks/types'
+import type { Check, CheckResult, PupilState, TotalBand } from '../src/checks/types'
 import { autocorrectCriteria } from '../src/dialect/autocorrect'
 import { formatColumn } from '../src/format/display'
 import type { CellValue, DataType, Dataset, Field, GridColumn, QueryDef } from '../src/model/types'
@@ -21,6 +21,7 @@ import { newWorkspace } from '../src/workspace/workspace'
 import { fixtures as fixturesA, type TaskFixture } from '../tests/tasks/fixtures/batchA'
 import { fixtures as fixturesB } from '../tests/tasks/fixtures/batchB'
 import { fixtures as fixturesC, type QueryFixture } from '../tests/tasks/fixtures/batchC'
+import { fixtures as fixturesD } from '../tests/tasks/fixtures/batchD'
 
 export const ROOT = resolve(import.meta.dirname, '..')
 export const TASK_CONTENT_PATH = resolve(ROOT, 'docs/superpowers/plans/task-content-for-review.md')
@@ -123,6 +124,40 @@ export function describeCheck(c: Check): string {
       if (c.hasParameter) parts.push('has a parameter prompt')
       return `Query design: the saved query **${c.query}** ${parts.join('; ')}.`
     }
+    case 'form': {
+      const parts: string[] = []
+      if (c.fields) parts.push(`has a control bound to each of ${c.fields.join(', ')}, in that order (other fields may be there too)`)
+      for (const [f, k] of Object.entries(c.controlKinds ?? {})) parts.push(`${f} is a ${k === 'combobox' ? 'combo box' : k === 'textbox' ? 'text box' : k === 'checkbox' ? 'check box' : 'label'}`)
+      for (const cap of c.captions ?? []) parts.push(`a label${cap.section ? ` in the ${cap.section === 'header' ? 'Form Header' : cap.section === 'footer' ? 'Form Footer' : 'Detail section'}` : ''} contains "${cap.text}"`)
+      if (c.defaultView) parts.push(`Default View ${c.defaultView === 'single' ? 'Single Form' : 'Continuous Forms'}`)
+      for (const st of c.style ?? []) {
+        const want = [st.bold ? 'bold' : '', st.minFontSize !== undefined ? `at least ${st.minFontSize} point` : '', st.align ? `${st.align}-aligned` : ''].filter(Boolean).join(', ')
+        parts.push(`"${st.field}" is ${want}`)
+      }
+      if (c.records) parts.push(`then **${c.records.table}** has a record with ${Object.entries(c.records.match).map(([k, v]) => `${k} = ${describeValue(v)}`).join(', ')}`)
+      const which = c.form ? `the saved form **${c.form}**` : `a saved form on **${c.source}** (any name; if there are several, any one may pass)`
+      return `Form: ${which}: ${parts.join('; ')}.`
+    }
+    case 'report': {
+      const band = (b: TotalBand) => (b === 'reportFooter' ? 'Report Footer' : `Group Footer ${b.groupFooter + 1}`)
+      const parts: string[] = []
+      for (const g of c.groupBy ?? []) parts.push(`grouped on ${g.field}${g.dir ? ` ${g.dir === 'asc' ? 'ascending' : 'descending'}` : ''}${g.header ? ', with a Group Header' : ''}${g.footer ? ', with a Group Footer' : ''}`)
+      if (c.sortedBy) parts.push(`sorted by ${c.sortedBy.map((x) => `${x.field} ${x.dir === 'asc' ? 'ascending' : 'descending'}`).join(', then ')} (exactly these sorts)`)
+      if (c.titleText) parts.push(`a Report Header label contains "${c.titleText}"`)
+      for (const a of c.aggregates ?? []) parts.push(`a text box =${a.fn}(${a.field ? `[${a.field}]` : '...'}) in the ${band(a.band)} (found by its Control Source, not its name)`)
+      for (const calc of c.calculated ?? []) parts.push(`a Detail text box prints the same as ${code(calc.expression)} for every record on the visible and hidden data, and a label contains "${calc.label}"`)
+      if (c.orientation) parts.push(c.orientation)
+      if (c.fitsPage) parts.push('no control past the right margin of the page')
+      if (c.result?.totals.length) {
+        parts.push(
+          `built on the visible and the hidden data, these printed totals equal the reference SQL by value (£ and decimal places ignored): ${c.result.totals
+            .map((t) => `${t.fn}${t.field ? ` of ${t.field}` : ''} in the ${band(t.band)}${t.groupKey ? ` for ${t.groupKey}` : ''} = ${code(t.referenceSql)}`)
+            .join('; ')}`,
+        )
+      }
+      const which = c.report ? `the saved report **${c.report}**` : `a saved report on **${c.source}** (any name; if there are several, any one may pass)`
+      return `Report: ${which}: ${parts.join('; ')}.`
+    }
   }
 }
 
@@ -167,7 +202,8 @@ function allPassLine(rs: CheckResult[]): string {
 
 async function fixtureSection(task: TaskDef): Promise<string[]> {
   const out: string[] = []
-  const a = (fixturesA as Record<string, TaskFixture>)[task.id] ?? (fixturesB as Record<string, TaskFixture>)[task.id]
+  const a =
+    (fixturesA as Record<string, TaskFixture>)[task.id] ?? (fixturesB as Record<string, TaskFixture>)[task.id] ?? (fixturesD as Record<string, TaskFixture>)[task.id]
   const qf = (fixturesC as Record<string, QueryFixture>)[task.id]
   if (a) {
     out.push(`- Correct answer (fixture): ${allPassLine(await runFixture(task, a.correct(startWorkspace(task))))}.`)
@@ -221,6 +257,10 @@ const DEVIATIONS = [
   'Task 14 does not test the £18 boundary (no book costs exactly £15, and 15 × 1.2 is not exactly 18 in floating point), so >= instead of > is not caught.',
   'Task 15 tells pupils to count BookID: counting Author or Price would give different answers on the hidden data (nulls) and a misleading "only works for this data" message.',
   'Every query check is unordered except task 11 (sorted by Title); columns are matched by value, so column order and calculated-field names are only checked by the structure checks.',
+  'Tasks 16-19 (forms and reports) were drafted by the builder from the forms and reports addendum (§5.5); the exam skills they test are a guess until checked against the 4IT1 specification.',
+  'Task 17: the Form Wizard already makes the title bold and 16 point, so the title formatting is satisfied without a change; only the Price alignment has to be done by hand.',
+  'Task 18 also asks for the books to be sorted by Title inside each genre (the outline did not), so the "no sort after a group" feedback has a task to appear in. Its hidden data has two books fewer than the visible data, so a count typed in as 40 is caught.',
+  'Task 19 checks the VAT calculation by its printed values, not its text, and the label by its caption anywhere in the report.',
 ]
 
 export async function buildTaskContentDoc(): Promise<string> {
@@ -259,7 +299,7 @@ export async function buildTaskContentDoc(): Promise<string> {
 
   out.push('## Datasets', '')
   out.push(`- Visible data (what pupils see): ${rowCounts(taskVisibleData)} rows.`)
-  out.push(`- Hidden data (query checks only, to catch answers that only fit the visible rows): ${rowCounts(taskHiddenData)} rows.`)
+  out.push(`- Hidden data (query checks and report result checks only, to catch answers that only fit the visible rows; task 18 uses it less its last two books): ${rowCounts(taskHiddenData)} rows.`)
   out.push('', 'Notes from src/tasks/library.ts:', '', '```text', ...libraryNotes(), '```', '')
 
   out.push('## Deviations from the spec outline', '', ...DEVIATIONS.map((d) => `- ${d}`), '')
