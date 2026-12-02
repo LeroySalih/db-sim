@@ -20,8 +20,8 @@ export const LIMITS = {
   checkId: 64,
   checkKind: 64,
   tableName: 64,
-  /** 200 KB of HTML text. */
-  bodyHtml: 200 * 1024,
+  /** 100 KB of HTML text: the same as SANITIZE_LIMITS.maxChars in sanitize.ts (not imported, to keep DOMPurify out of here). */
+  bodyHtml: 100 * 1024,
 } as const
 
 type Obj = Record<string, unknown>

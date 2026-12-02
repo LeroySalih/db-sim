@@ -3,6 +3,7 @@
 // pupils' browsers, so everything outside a small allow-list must go, and what goes is reported.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_DATA_IMAGE_CHARS, SANITIZE_LIMITS, sanitizeLessonHtml } from '../../src/content/sanitize'
+import { REALISTIC_LESSONS } from './realisticLessons'
 
 const ALLOWED_TAGS = new Set(['p', 'br', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'strong', 'em', 'u', 'code', 'pre', 'blockquote',
   'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img', 'a', 'span', 'div'])
@@ -46,8 +47,10 @@ function assertSafe(html: string) {
   }
 }
 
-const TOO_MANY_TAGS = 'The text is too complicated: it has more than 3000 tags (opening and closing).'
-const TOO_DEEP = 'The text is too complicated: its tags are nested more than 100 deep.'
+const TOO_MANY_TAGS = 'The text is too complicated: it has more than 1500 tags (opening and closing).'
+const TOO_DEEP = 'The text is too complicated: it has more than 100 nested or unclosed elements.'
+const TOO_MANY_DISALLOWED = "The text is too complicated: it has more than 200 tags or comments that lessons can't use (they would all be removed)."
+const TOO_MANY_IMAGES = 'The text has more than 100 images.'
 const TOO_COMPLICATED = 'The text is too complicated to be saved safely. Make it simpler.'
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 const SVG_B64 = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>')
@@ -201,9 +204,9 @@ describe('sanitizeLessonHtml: images', () => {
     expect(ok.length).toBe(50_000)
     expect(sanitizeLessonHtml(`<img src="${ok}">`)).toEqual({ html: `<img src="${ok}">`, removed: [] })
   })
-  it('refuses a body over 200 KB even when it is one image', () => {
-    const big = 'data:image/png;base64,' + 'A'.repeat(205_000)
-    expect(sanitizeLessonHtml(`<img src="${big}">`).error).toBe(`The text is too long: it has ${big.length + 12} characters; the limit is 204800.`)
+  it('refuses a body over 100 KB even when it is one image', () => {
+    const big = 'data:image/png;base64,' + 'A'.repeat(105_000)
+    expect(sanitizeLessonHtml(`<img src="${big}">`).error).toBe(`The text is too long: it has ${big.length + 12} characters; the limit is 102400.`)
   })
   it('removes an image without src', () => {
     const r = sanitizeLessonHtml('<p><img alt="nothing"></p>')
@@ -311,66 +314,7 @@ describe('sanitizeLessonHtml: class names (review fix 1)', () => {
   })
 })
 
-describe('sanitizeLessonHtml: limits and errors (review fix 2)', () => {
-  const timed = (html: string) => {
-    const t0 = performance.now()
-    const r = sanitizeLessonHtml(html)
-    return { r, ms: performance.now() - t0 }
-  }
-  const deep = (n: number) => '<div>'.repeat(n) + 'x' + '</div>'.repeat(n)
-  it('refuses 5,000-deep nesting quickly', () => {
-    const { r, ms } = timed(deep(5000))
-    expect(ms).toBeLessThan(500)
-    expect(r).toEqual({ html: '', removed: [], error: 'The text is too complicated: its tags are nested more than 100 deep.' })
-  })
-  it('refuses 10,000-deep nesting quickly', () => {
-    const { r, ms } = timed('<div>'.repeat(10000))
-    expect(ms).toBeLessThan(500)
-    expect(r.html).toBe('')
-    expect(r.error).toBe('The text is too complicated: its tags are nested more than 100 deep.')
-  })
-  it('refuses 30,000 open <b> tags quickly', () => {
-    const { r, ms } = timed('<b>'.repeat(30000))
-    expect(ms).toBeLessThan(500)
-    expect(r.error).toBe('The text is too complicated: its tags are nested more than 100 deep.')
-  })
-  it('refuses more than 3,000 tags even when flat', () => {
-    const { r, ms } = timed('<br>'.repeat(3001))
-    expect(ms).toBeLessThan(500)
-    expect(r).toEqual({ html: '', removed: [], error: TOO_MANY_TAGS })
-    expect(sanitizeLessonHtml('<br>'.repeat(3000)).error).toBeUndefined()
-  })
-  it('refuses 3,000 × <table><tr><td> quickly', () => {
-    const { r, ms } = timed('<table><tr><td>'.repeat(3000))
-    expect(ms).toBeLessThan(500)
-    expect(r.error).toMatch(/^The text is too complicated: /)
-    expect(r.html).toBe('')
-  })
-  it('refuses nesting deeper than 100 even with few tags', () => {
-    const { r, ms } = timed(deep(101))
-    expect(ms).toBeLessThan(500)
-    expect(r).toEqual({ html: '', removed: [], error: 'The text is too complicated: its tags are nested more than 100 deep.' })
-  })
-  it('keeps 90-deep valid HTML', () => {
-    const html = deep(90)
-    expect(sanitizeLessonHtml(html)).toEqual({ html, removed: [] })
-    expect(SANITIZE_LIMITS).toEqual({ maxChars: 204800, maxOutputChars: 409600, maxTags: 3000, maxElements: 3000, maxDepth: 100, maxClassTokens: 8, maxClassChars: 200 })
-    expect(sanitizeLessonHtml(deep(100)).error).toBeUndefined()
-  })
-  it('void tags and closed tags do not count as depth', () => {
-    const html = '<p>a<br><img src="lesson-assets/a.png"></p>'.repeat(300)
-    expect(sanitizeLessonHtml(html)).toEqual({ html, removed: [] })
-  })
-  // Round 2: the scan over-counts. Tags in attributes, comments and scripts count too.
-  it('counts tags inside quoted attributes, comments and scripts', () => {
-    expect(sanitizeLessonHtml(`<!--${'<br>'.repeat(3001)}-->`).error).toBe(TOO_MANY_TAGS)
-    expect(sanitizeLessonHtml(`<script>${'<b>'.repeat(200)}</script>`).error).toBe(TOO_DEEP)
-    expect(sanitizeLessonHtml(`<p title="${'<b>'.repeat(50)}">x</p>`)).toEqual({ html: '<p>x</p>', removed: ['title attribute', '<b> element'] })
-  })
-  it('refuses text over 200 KB', () => {
-    const r = sanitizeLessonHtml('x'.repeat(204801))
-    expect(r).toEqual({ html: '', removed: [], error: 'The text is too long: it has 204801 characters; the limit is 204800.' })
-  })
+describe('sanitizeLessonHtml: errors', () => {
   it('refuses non-text input without throwing', () => {
     for (const x of [null, undefined, 3, {}, ['<p>']]) {
       expect(sanitizeLessonHtml(x as unknown as string)).toEqual({ html: '', removed: [], error: 'Lesson text must be text.' })
@@ -441,10 +385,12 @@ describe('sanitizeLessonHtml: fixed point (fuzz)', () => {
     '<img src=x onerror=alert(1)>', '<svg>', '</svg>', '<math>', '<mtext>', '<mglyph>', '<style>', '</style>', '<noscript>', '</noscript>',
     '<template>', '<select>', '<option>', '<form>', '</form>', '<textarea>', '<!--', '-->', '<![CDATA[', ']]>', '"', "'", '>', '</', '<',
     'text', ' ', '&amp;', '&lt;', '<b>', '<h1>', '<script>alert(1)</script>', '<p class="dialog-backdrop">', '<a target="_BLANK" href="https://y.example">']
-  it('sanitise(sanitise(x)) === sanitise(x) and survives a re-parse, for 2,000 random fragments', () => {
+  it('sanitise(sanitise(x)) === sanitise(x) and survives a re-parse, for 6,000 random fragments', async () => {
     const next = rng(20261202)
     const tpl = document.createElement('template')
-    for (let i = 0; i < 2000; i++) {
+    for (let i = 0; i < Number(process.env.FUZZ_N ?? 6000); i++) {
+      // jsdom keeps WeakRef targets alive until the current job ends: yield so memory (and time) stays flat.
+      if (i % 20 === 0) await new Promise(r => setTimeout(r, 0))
       const n = 1 + Math.floor(next() * 10)
       let html = ''
       for (let j = 0; j < n; j++) html += FRAGMENTS[Math.floor(next() * FRAGMENTS.length)]
@@ -457,7 +403,7 @@ describe('sanitizeLessonHtml: fixed point (fuzz)', () => {
       tpl.innerHTML = once.html
       expect(tpl.innerHTML, html).toBe(once.html)
     }
-  }, 60_000)
+  }, 120_000)
   it('canonicalises structure the parser would change', () => {
     for (const html of ['<p><ul><li>a</li></ul>', '<li><li>a', '<table><td>x', '<p><div>x</div>']) {
       const r = sanitizeLessonHtml(html)
@@ -469,99 +415,130 @@ describe('sanitizeLessonHtml: fixed point (fuzz)', () => {
   })
 })
 
-describe('sanitizeLessonHtml: limits that cannot be bypassed (review fix round 2)', () => {
-  const WATCHDOG = 5_000 // a hang fails the test instead of blocking the run
+
+// Limits (review rounds 2 and 3). The exact limit message is asserted; time bounds are generous
+// (2 s, the suite runs in parallel) and a per-test watchdog stops a hang. Real timings come from
+// scripts/sanitize-search.ts, not from these tests.
+describe('sanitizeLessonHtml: limits', () => {
+  const WATCHDOG = 10_000
+  const BOUND = 2_000
   const timed = (html: string) => {
     const t0 = performance.now()
     const r = sanitizeLessonHtml(html)
     return { r, ms: performance.now() - t0 }
   }
   const refused = (name: string, html: string, error: string) =>
-    it(`refuses ${name} within 500 ms`, () => {
+    it(`refuses ${name}`, () => {
       const { r, ms } = timed(html)
-      expect(ms).toBeLessThan(500)
       expect(r).toEqual({ html: '', removed: [], error })
+      expect(ms).toBeLessThan(BOUND)
+    }, WATCHDOG)
+  const accepted = (name: string, html: string, out = html, removed: string[] = []) =>
+    it(`accepts ${name}`, () => {
+      const { r, ms } = timed(html)
+      expect(r).toEqual({ html: out, removed })
+      expect(ms).toBeLessThan(BOUND)
+      expect(sanitizeLessonHtml(r.html)).toEqual({ html: r.html, removed: [] }) // save and render agree
     }, WATCHDOG)
   const divs = (n: number) => '<div>'.repeat(n)
+  const deep = (n: number) => '<div>'.repeat(n) + 'x' + '</div>'.repeat(n)
   const fmt = (n: number) => Array.from({ length: n }, (_, i) => `<b class="lesson-f${i}">`).join('')
 
-  // The reviewer's inputs: content the parser treats as markup must be counted.
-  refused('<noscript> + 30,000 <div>', '<noscript>' + divs(30000), TOO_DEEP)
-  refused('<noscript> + 10,000 <div>', '<noscript>' + divs(10000), TOO_DEEP)
+  it('has the documented limits', () => {
+    expect(SANITIZE_LIMITS).toEqual({ maxChars: 102400, maxOutputChars: 204800, maxTags: 1500, maxElements: 1500, maxDepth: 100,
+      maxDisallowedTags: 200, maxImages: 100, maxClassTokens: 8, maxClassChars: 200 })
+  })
+
+  // Length.
+  refused('text over 100 KB', 'x'.repeat(102401), 'The text is too long: it has 102401 characters; the limit is 102400.')
+  it('accepts text of exactly 100 KB', () => expect(sanitizeLessonHtml('x'.repeat(102400)).error).toBeUndefined())
+
+  // Depth: nested, unclosed, inside any context, stray or mismatched closers never reduce it.
+  accepted('100 nested elements', deep(100))
+  refused('101 nested elements', deep(101), TOO_DEEP)
+  refused('5,000-deep nesting', deep(5000), TOO_DEEP)
+  refused('30,000 open <b> tags', '<b>'.repeat(30000), TOO_DEEP)
+  refused('<noscript> + 15,000 <div>', '<noscript>' + divs(15000), TOO_DEEP)
   refused('<noscript> + 5,000 <div>', '<noscript>' + divs(5000), TOO_DEEP)
-  refused('30,000 <span>', '<span>'.repeat(30000), TOO_DEEP)
-  refused('<svg><title> + 30,000 <div>', '<svg><title>' + divs(30000), TOO_DEEP)
-  refused('<svg><title> + 3,000 <div>', '<svg><title>' + divs(3000), TOO_DEEP)
-  refused('<svg><desc> + 30,000 <div>', '<svg><desc>' + divs(30000), TOO_DEEP)
-  refused('<math><mtext> + 30,000 <div>', '<math><mtext>' + divs(30000), TOO_DEEP)
-  refused('<textarea> + 30,000 <div>', '<textarea>' + divs(30000), TOO_DEEP)
-  refused('<style> + 30,000 <div>', '<style>' + divs(30000), TOO_DEEP)
-  // Stray closers do not reduce the depth.
+  refused('<svg><title> + 15,000 <div>', '<svg><title>' + divs(15000), TOO_DEEP)
+  refused('<svg><desc> + 3,000 <div>', '<svg><desc>' + divs(3000), TOO_DEEP)
+  refused('<math><mtext> + 15,000 <div>', '<math><mtext>' + divs(15000), TOO_DEEP)
+  refused('<textarea> + 15,000 <div>', '<textarea>' + divs(15000), TOO_DEEP)
   refused('<div></span> × 2,499', '<div></span>'.repeat(2499), TOO_DEEP)
   refused('<div></span> × 101', '<div></span>'.repeat(101), TOO_DEEP)
-  refused('<div></p></b></i> × 101', '<div></p></b></i>'.repeat(101), TOO_DEEP)
-  // Floods of closers count as tags.
-  for (const closer of ['</p>', '</br>', '</div>']) refused(`${closer} × 4,900`, closer.repeat(4900), TOO_MANY_TAGS)
-  refused('mixed closer flood × 4,900', '</p></br></div></span></td>'.repeat(980), TOO_MANY_TAGS)
-  refused('<p>a</p> × 2,499 + <p>', '<p>a</p>'.repeat(2499) + '<p>', TOO_MANY_TAGS)
-  // Each stray </p> makes a <p></p> (two tags in the output): refused because the output would be refused on render.
-  refused('</p> × 2,999', '</p>'.repeat(2999), TOO_MANY_TAGS)
-  // The parser re-opens formatting elements: a few tags could make a very large document.
-  refused('99 formatting elements re-opened by 1,400 paragraphs', '<p>' + fmt(99) + '</p>' + '<p>x</p>'.repeat(1400), TOO_COMPLICATED)
-  refused('8 formatting elements re-opened by 1,400 paragraphs', '<p>' + fmt(8) + '</p>' + '<p>x</p>'.repeat(1400), TOO_COMPLICATED)
-  // Tables nest four elements per level, so 33 tables are 132 deep after parsing.
-  refused('33 nested tables', '<table><tr><td>'.repeat(33) + 'x', TOO_COMPLICATED)
-  // Unclosed raw text expands '<' to '&lt;' (4 characters): the output is limited to 400 KB.
-  refused('an unclosed <textarea> that expands past 400 KB', '<textarea>' + '< '.repeat(100000), TOO_COMPLICATED)
+  refused('<div><span></div> × 51 (closer not at the top: ignored)', '<div><span></div>'.repeat(51), TOO_DEEP)
+  accepted('<div><em></div></em> × 101 (only formatting elements above: closed)', '<div><em></div></em>'.repeat(101), '<div><em></em></div>'.repeat(101))
+  it('accepts <strong><em></strong></em> × 300 (the parser closes both, so does the scan)', () => {
+    const { r, ms } = timed('<strong><em>x</strong></em>'.repeat(300))
+    expect(r.error).toBeUndefined()
+    expect(ms).toBeLessThan(BOUND)
+    expect(sanitizeLessonHtml(r.html)).toEqual({ html: r.html, removed: [] })
+  }, WATCHDOG)
+  refused('101 unclosed <li> (implied end tags are not modelled)', '<ul>' + '<li>x'.repeat(101), TOO_DEEP)
+  // The reviewer's adoption-agency inputs (round 3): the closer is not at the top, so it is ignored.
+  refused('<div><dd><div><h2><li><h2></i><i> × 373', '<div><dd><div><h2><li><h2></i><i>'.repeat(373), TOO_DEEP)
+  refused('<h2></nobr><nobr><rt> × 747', '<h2></nobr><nobr><rt>'.repeat(747), TOO_DEEP)
+  refused('<br><h2>x</em><em> × 747', '<br><h2>x</em><em>'.repeat(747), TOO_DEEP)
+  refused('<h2><li><dd><div><div></i><i> × 427', '<h2><li><dd><div><div></i><i>'.repeat(427), TOO_DEEP)
+  refused('<li><div><h2><div><dd></i><i> × 427', '<li><div><h2><div><dd></i><i>'.repeat(427), TOO_DEEP)
+  // Formatting elements closed by an outer closer may be re-opened by the parser: they still count.
+  refused('formatting elements left open across blocks', '<p>' + fmt(99) + '</p>' + '<p>x</p>'.repeat(10), TOO_DEEP)
 
-  it('accepts </br> × 2,999 (each becomes one <br>) within 500 ms', () => {
-    const { r, ms } = timed('</br>'.repeat(2999))
-    expect(ms).toBeLessThan(500)
-    expect(r).toEqual({ html: '<br>'.repeat(2999), removed: [] })
-  }, WATCHDOG)
-  it('says nothing could be kept for </div> × 2,999 (the parser ignores them)', () => {
-    const { r, ms } = timed('</div>'.repeat(2999))
-    expect(ms).toBeLessThan(500)
-    expect(r).toEqual({ html: '', removed: [], error: 'Nothing could be kept from this text.' })
-  }, WATCHDOG)
-  it('handles <b><i></b></i> × 750 within 500 ms', () => {
-    const { r, ms } = timed('<b><i></b></i>'.repeat(750))
-    expect(ms).toBeLessThan(500)
-    expect(r).toEqual({ html: '', removed: ['<b> element', '<i> element'] })
-  }, WATCHDOG)
-  it('accepts <p>a</p> × 1,500 (3,000 tags) within 500 ms', () => {
-    const html = '<p>a</p>'.repeat(1500)
-    const { r, ms } = timed(html)
-    expect(ms).toBeLessThan(500)
-    expect(r).toEqual({ html, removed: [] })
-  }, WATCHDOG)
-  it('accepts a realistic dense 60 KB lesson (about 1,500 tags)', () => {
-    const section = (i: number) => `<h3>Step ${i}</h3><p>Open the <strong>${i % 2 ? 'Design' : 'Datasheet'} View</strong> and look at the field called <code>Price${i}</code>. ` +
-      `Read the <a href="https://example.com/help/${i}" target="_blank" rel="noopener noreferrer">help page</a> before you change anything at all. ` +
-      'A field that holds money should use the Currency data type, so that the values are stored exactly and shown with the right symbol. '.repeat(4) + '</p>' +
-      `<ul><li>Check the data type.</li><li>Check the <em>field size</em>.</li></ul><table><thead><tr><th>Field</th><th>Type</th></tr></thead>` +
-      `<tbody><tr><td>Price${i}</td><td>Currency</td></tr></tbody></table><div class="lesson-tip"><p>Tip: save often.</p></div>`
-    const html = Array.from({ length: 60 }, (_, i) => section(i)).join('') + '<p><img src="lesson-assets/3f2a9c1d-design-view.png" alt="Design View"></p>'
-    expect(html.length).toBeGreaterThan(60_000)
-    const tags = html.match(/<[a-zA-Z/]/g)!.length
-    expect(tags).toBeGreaterThan(1400)
-    expect(tags).toBeLessThanOrEqual(3000)
-    const { r, ms } = timed(html)
-    expect(ms).toBeLessThan(500)
-    expect(r).toEqual({ html, removed: [] })
-  }, WATCHDOG)
+  // Tags: opening and closing, in any context.
+  refused('1,501 <br>', '<br>'.repeat(1501), TOO_MANY_TAGS)
+  accepted('1,500 <br>', '<br>'.repeat(1500))
+  for (const closer of ['</p>', '</br>', '</div>']) refused(`${closer} × 4,900`, closer.repeat(4900), TOO_MANY_TAGS)
+  refused('</p> × 1,501', '</p>'.repeat(1501), TOO_MANY_TAGS)
+  refused('a mixed closer flood', '</p></br></div></span></td>'.repeat(301), TOO_MANY_TAGS)
+  refused('<p>a</p> × 750 + <p>', '<p>a</p>'.repeat(750) + '<p>', TOO_MANY_TAGS)
+  accepted('<p>a</p> × 750 (1,500 tags)', '<p>a</p>'.repeat(750))
+  // Each stray </p> makes <p></p>: 1,000 of them give 2,000 tags, so the output would be refused on render.
+  refused('</p> × 1,000 (the output would have 2,000 tags)', '</p>'.repeat(1000), TOO_MANY_TAGS)
+  accepted('</br> × 1,500 (each becomes one <br>)', '</br>'.repeat(1500), '<br>'.repeat(1500))
+  accepted('<br>x × 750', '<br>x'.repeat(750))
+  it('counts tags inside comments, attributes and scripts', () => {
+    expect(sanitizeLessonHtml(`<p title="${'<br>'.repeat(1500)}">x</p>`).error).toBe(TOO_MANY_TAGS)
+    expect(sanitizeLessonHtml(`<script>${'<b>'.repeat(101)}</script>`).error).toBe(TOO_DEEP)
+    // 30 <b> in an attribute count as 30 nested and 30 unclosed formatting elements: 61 ≤ 100.
+    expect(sanitizeLessonHtml(`<p title="${'<b>'.repeat(30)}">x</p>`)).toEqual({ html: '<p>x</p>', removed: ['title attribute', '<b> element'] })
+    expect(sanitizeLessonHtml(`<p title="${'<b>'.repeat(50)}">x</p>`).error).toBe(TOO_DEEP)
+  })
+
+  // Removals are the slow part, so tags lessons can't use, comments and images are limited.
+  refused('201 <hr>', '<hr>x'.repeat(201), TOO_MANY_DISALLOWED)
+  refused('201 comments', '<!-- c -->'.repeat(201), TOO_MANY_DISALLOWED)
+  refused('<hr>x × 1,500', '<hr>x'.repeat(1500), TOO_MANY_DISALLOWED)
+  accepted('200 <hr>', '<hr>x'.repeat(200), 'x'.repeat(200), ['<hr> element'])
+  refused('101 images', '<img src="lesson-assets/a.png">'.repeat(101), TOO_MANY_IMAGES)
+  accepted('100 images', '<img src="lesson-assets/a.png">'.repeat(100))
+  refused('<img src=x> × 1,500', '<img src="x">'.repeat(1500), TOO_MANY_IMAGES)
+
+  // Checked after parsing: the parser makes more than the tags say (tables add <tbody>).
+  refused('26 nested tables (104 deep after parsing)', '<table><tr><td>'.repeat(26) + 'x', TOO_COMPLICATED)
+  accepted('20 nested tables', '<table><tr><td>'.repeat(20) + 'x', '<table><tbody><tr><td>'.repeat(20) + 'x' + '</td></tr></tbody></table>'.repeat(20))
+  // An unclosed <textarea> turns its text into escaped text: the output is limited to 200 KB.
+  refused('an unclosed <textarea> whose text expands past 200 KB', '<textarea>' + '< '.repeat(51000), TOO_COMPLICATED)
+
+  it('says when the DOM cannot be used', () => {
+    const win = new Proxy(window, { get: (t, k) => (k === 'document' ? undefined : Reflect.get(t, k)) })
+    expect(sanitizeLessonHtml('<p>x</p>', { window: win as unknown as Window & typeof globalThis }))
+      .toEqual({ html: '', removed: [], error: "This environment's DOM can't be used for sanitising." })
+  })
   it('turns internal failures into the "too complicated" message, never the raw error', () => {
-    const win = { ...window, DOMParser: class { parseFromString(): never { throw new RangeError('Maximum call stack size exceeded') } } }
+    const Bad = class { parseFromString(): never { throw new RangeError('Maximum call stack size exceeded') } }
+    const win = new Proxy(window, { get: (t, k) => (k === 'DOMParser' ? Bad : Reflect.get(t, k)) })
     expect(sanitizeLessonHtml('<p>x</p>', { window: win as unknown as Window & typeof globalThis })).toEqual({ html: '', removed: [], error: TOO_COMPLICATED })
   })
-  it('anything accepted is accepted again unchanged (save and render agree)', () => {
-    const inputs = ['</br>'.repeat(2999), '<p>a</p>'.repeat(1500), deep100(), '<p>' + fmt(3) + '</p>' + '<p>x</p>'.repeat(100), '<table><tr><td>'.repeat(20) + 'x']
-    for (const html of inputs) {
-      const once = sanitizeLessonHtml(html)
-      expect(once.error, html.slice(0, 40)).toBeUndefined()
-      expect(sanitizeLessonHtml(once.html)).toEqual({ html: once.html, removed: [] })
-    }
-  }, WATCHDOG)
 })
 
-function deep100() { return '<div>'.repeat(100) + 'x' + '</div>'.repeat(100) }
+describe('sanitizeLessonHtml: realistic lessons are untouched by the limits', () => {
+  it('has at least 34 realistic lessons, some with a 6 × 20 table', () => {
+    expect(REALISTIC_LESSONS.length).toBeGreaterThanOrEqual(34)
+    expect(REALISTIC_LESSONS.some(l => l.html.includes('<th>Column 6</th>') && (l.html.match(/<tr>/g) ?? []).length >= 21)).toBe(true)
+  })
+  for (const { name, html } of REALISTIC_LESSONS) {
+    it(`keeps "${name}" byte for byte`, () => {
+      expect(sanitizeLessonHtml(html)).toEqual({ html, removed: [] })
+    }, 10_000)
+  }
+})

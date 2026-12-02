@@ -134,7 +134,7 @@ describe('validateLesson', () => {
     expectError(validateLesson({ ...lesson(), hints: 'one hint' }), 'hints', /list/)
   })
   it('limits the body', () => {
-    expectError(validateLesson({ ...lesson(), bodyHtml: 'x'.repeat(LIMITS.bodyHtml + 1) }), 'bodyHtml', /at most 204800/)
+    expectError(validateLesson({ ...lesson(), bodyHtml: 'x'.repeat(LIMITS.bodyHtml + 1) }), 'bodyHtml', /at most 102400/)
     expectError(validateLesson({ ...lesson(), bodyHtml: null }), 'bodyHtml', /text/)
   })
   it('rejects bad numbers and status', () => {
@@ -297,8 +297,9 @@ describe('review fixes: JSON data, reserved keys and ids, body size', () => {
   })
   it('measures the body before trimming', () => {
     const padded = ' '.repeat(10) + 'x'.repeat(LIMITS.bodyHtml - 5)
-    expectError(validateLesson({ ...lesson(), bodyHtml: padded }), 'bodyHtml', /at most 204800 characters \(it has 204805\)/)
+    expectError(validateLesson({ ...lesson(), bodyHtml: padded }), 'bodyHtml', /at most 102400 characters \(it has 102405\)/)
     expect(validateLesson({ ...lesson(), bodyHtml: 'x'.repeat(LIMITS.bodyHtml) }).ok).toBe(true)
+    expect(LIMITS.bodyHtml).toBe(102400) // = SANITIZE_LIMITS.maxChars
   })
   it('rejects reserved ids', () => {
     for (const id of ['constructor', 'prototype']) {

@@ -376,13 +376,16 @@ Each validator message comes with the path of the value at fault (for example `e
 - Data nested too deep (src/content/validate): Nested more than 64 levels deep.
 - Lesson HTML not text (src/content/sanitize, `error`): Lesson text must be text.
 - No DOM to clean with (src/content/sanitize, `error`): The lesson text cannot be cleaned here: no DOM is available (in Node, pass { window } from jsdom).
-- Lesson HTML too long (src/content/sanitize, `error`): The text is too long: it has <n> characters; the limit is 204800.
-- Too many tags (src/content/sanitize, `error`): The text is too complicated: it has more than 3000 tags (opening and closing).
-- Nested too deep (src/content/sanitize, `error`): The text is too complicated: its tags are nested more than 100 deep.
+- No usable DOM (src/content/sanitize, `error`): This environment's DOM can't be used for sanitising.
+- Lesson HTML too long (src/content/sanitize, `error`): The text is too long: it has <n> characters; the limit is 102400.
+- Too many tags (src/content/sanitize, `error`): The text is too complicated: it has more than 1500 tags (opening and closing).
+- Nested too deep (src/content/sanitize, `error`): The text is too complicated: it has more than 100 nested or unclosed elements.
+- Too many removals (src/content/sanitize, `error`): The text is too complicated: it has more than 200 tags or comments that lessons can't use (they would all be removed).
+- Too many images (src/content/sanitize, `error`): The text has more than 100 images.
 - Nothing left after cleaning, nothing reported (src/content/sanitize, `error`): Nothing could be kept from this text.
 - Cleaning does not settle (src/content/sanitize, `error`): The text could not be made safe: it changes each time it is cleaned.
 - Too complicated after parsing, output too large, or an internal failure while cleaning (src/content/sanitize, `error`): The text is too complicated to be saved safely. Make it simpler.
-- Lesson text limits (guide text for the MCP client, Task 4/6): Lesson text (bodyHtml) may be up to 200 KB, with at most 3000 tags counting opening and closing tags (about 1500 elements), nested at most 100 deep (a table cell counts 4 levels: table, tbody, tr, td). Every "<" followed by a letter, "/", "!" or "?" counts as a tag, even inside comments or attribute values. Pictures over 50000 characters as data: URIs must be added with add_image. Class names must start "lesson-" (at most 8 per element, 200 characters).
+- Lesson text limits (guide text for the MCP client, Task 4/6): Lesson text (bodyHtml) may be up to 100 KB (102400 characters), with at most 1500 tags counting opening and closing tags (about 750 elements; a 6 × 20 table is about 300 tags), at most 100 nested or unclosed elements (close every <p>, <li> and <td>; a table cell counts 4 levels: table, tbody, tr, td), at most 100 images and at most 200 tags or comments that lessons can't use. Every "<" followed by a letter, "/", "!" or "?" counts as a tag, even inside comments or attribute values: write "&lt;" for a literal "<". Pictures over 50000 characters as data: URIs must be added with add_image. Class names must start "lesson-" (at most 8 per element, 200 characters).
 
 ### Lesson checks, scenarios, compiling and validate_lesson (Plan 5 Task 2, shown to the MCP client)
 
