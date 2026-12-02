@@ -527,7 +527,8 @@ describe('minor fixes', () => {
   it('(9) warnings are capped at 50 plus "and N more"', async () => {
     await connect()
     const u = await ok('create_unit', { title: 'Keys' })
-    const body = Array.from({ length: 60 }, (_, i) => `<p class="bad${i}">x</p>`).join('')
+    // 60 missing pictures: 60 warnings from the tool itself (the sanitiser now caps its own list too).
+    const body = '<p>Pictures:</p>' + Array.from({ length: 60 }, (_, i) => `<img src="lesson-assets/missing-${i}.png" alt="m">`).join('')
     const r = await ok('create_lesson', { unitId: u.unitId, title: 'Many', bodyHtml: body })
     expect(r.warnings).toHaveLength(51)
     expect(r.warnings[50]).toBe('… and 10 more.')
@@ -595,7 +596,7 @@ describe('round 2', () => {
     await connect({ checker: { workerFile: path.join(REPO, 'tests/mcp/fixtures/brokenWorker.ts') } })
     const lessonId = await sqlLesson('SELECT Title FROM tblBooks', 'Plain')
     const { errors } = await bad('validate_lesson', { lessonId })
-    expect(errors[0]).toEqual({ path: 'checks', message: 'The lesson checker could not be started (it stopped while starting (exit code 3)), so the lesson was not checked. Make sure the project\'s packages are installed (npm install) and Node is 22.15 or newer, then start the server again.' })
+    expect(errors[0]).toEqual({ path: 'checks', message: 'The lesson checker could not be started (it stopped while starting, exit code 3), so the lesson was not checked. Make sure the project\'s packages are installed (npm install) and Node is 22.15 or newer, then start the server again.' })
   }, 30_000)
 
   it('a hung worker ends itself within ~3 s when its parent is SIGKILLed', async () => {
@@ -623,4 +624,57 @@ describe('round 2', () => {
       if (workerPid && alive(workerPid)) process.kill(workerPid, 'SIGKILL')
     }
   }, 40_000)
+})
+
+const HOG = 'WITH RECURSIVE c(x, b) AS (SELECT 1, randomblob(100000) UNION ALL SELECT x+1, randomblob(100000) FROM c WHERE x < 1000000) SELECT x FROM c ORDER BY b'
+const MEMORY_MSG = /^Checking this lesson used too much memory \(more than 400 MB\) and was stopped\. It was running criterion "right-rows", check 1\./
+
+describe('round 3', () => {
+  it.skipIf(!hasPs)('one or two failed ps calls do not switch the memory limit off (needs ps)', async () => {
+    const { residentMb } = await import('../../mcp/checker')
+    let calls = 0
+    const lines: string[] = []
+    const measure = (pid: number) => (++calls <= 2 ? Promise.resolve(undefined) : residentMb(pid))
+    // The worker's own watchdog limit is raised, so only ps polling can stop this hog.
+    await connect({ checkTimeoutMs: 30_000, checkMemoryMb: 400, checker: { measure, log: l => lines.push(l), workerEnv: { LESSON_CHECK_RSS_LIMIT_MB: '100000' } } })
+    const lessonId = await sqlLesson(HOG, 'Hog')
+    const r = await call('validate_lesson', { lessonId })
+    expect(r.data.errors[0].message).toMatch(MEMORY_MSG)
+    expect(handlesOf(server)!.checker.memoryPolling()).toBe(true)
+    expect(handlesOf(server)!.checker.lastPeakMb()).toBeGreaterThan(400)
+    expect(calls).toBeGreaterThan(2)
+    expect(lines).toEqual([])
+  }, 30_000)
+
+  it('three failed ps calls in a row switch polling off with one stderr line', async () => {
+    const lines: string[] = []
+    await connect({ checkTimeoutMs: 2000, checker: { measure: () => Promise.resolve(undefined), log: l => lines.push(l) } })
+    const lessonId = await sqlLesson(RUNAWAY.cartesian, 'Cartesian')
+    expect((await bad('validate_lesson', { lessonId })).errors[0].message).toMatch(/took too long/)
+    expect(handlesOf(server)!.checker.memoryPolling()).toBe(false)
+    expect(lines).toEqual(['[access-sim-lessons] Measuring the check worker\'s memory with "ps" failed 3 times in a row, so the server stopped doing it; the worker\'s own memory watchdog and the time limit still apply.'])
+    expect((await bad('validate_lesson', { lessonId })).errors[0].message).toMatch(/took too long/)
+    expect(lines).toHaveLength(1)
+  }, 60_000)
+
+  it('without ps, the worker\'s own watchdog still stops a memory hog with the memory message', async () => {
+    await connect({ checkTimeoutMs: 30_000, checkMemoryMb: 400, checker: { measure: () => Promise.resolve(undefined), log: () => {} } })
+    const lessonId = await sqlLesson(HOG, 'Hog')
+    const t0 = Date.now()
+    const r = await call('validate_lesson', { lessonId })
+    expect(Date.now() - t0).toBeLessThan(15_000)
+    expect(r.data.errors[0]).toMatchObject({ path: 'checks' })
+    expect(r.data.errors[0].message).toMatch(MEMORY_MSG)
+    const good = await validLesson()
+    expect((await ok('validate_lesson', { lessonId: good.lessonId })).report.ok).toBe(true)
+  }, 60_000)
+
+  it('a worker that dies right after starting is replaced once, and the check succeeds', async () => {
+    const marker = path.join(root, 'flaky-marker')
+    await connect({ checker: { workerFile: path.join(REPO, 'tests/mcp/fixtures/flakyWorker.ts'), workerEnv: { FLAKY_MARKER: marker } } })
+    const { lessonId } = await validLesson()
+    const v = await ok('validate_lesson', { lessonId })
+    expect(v.report.ok).toBe(true)
+    expect(handlesOf(server)!.checker.starts()).toBe(2)
+  }, 60_000)
 })

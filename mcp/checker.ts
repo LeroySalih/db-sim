@@ -48,6 +48,8 @@ export interface Checker {
   starts(): number
   /** The largest resident size seen for the last job, in MB (tests). */
   lastPeakMb(): number
+  /** False once `ps` polling was switched off after repeated failures (tests). */
+  memoryPolling(): boolean
   readonly timeoutMs: number
   readonly memoryMb: number
 }
@@ -58,6 +60,21 @@ export interface CheckerOptions {
   memoryMb?: number
   /** A different worker module (tests: one that cannot start). */
   workerFile?: string
+  /** Extra environment for the worker (tests). */
+  workerEnv?: Record<string, string>
+  /** How the resident size is measured (tests inject failures); default `ps`. */
+  measure?: (pid: number) => Promise<number | undefined>
+  /** Where the one "memory polling disabled" line goes; default stderr (never stdout). */
+  log?: (line: string) => void
+}
+
+/** Consecutive `ps` failures (with the worker alive and the job running) after which polling stops. */
+export const MAX_PS_FAILURES = 3
+/** The worker's watchdog thread signals this when its own resident size passes the limit. */
+export const MEMORY_SIGNAL = 'SIGUSR2'
+
+export const CHECKER_MESSAGES = {
+  pollingOff: (n: number) => `[access-sim-lessons] Measuring the check worker's memory with "ps" failed ${n} times in a row, so the server stopped doing it; the worker's own memory watchdog and the time limit still apply.`,
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -93,6 +110,8 @@ export function createChecker(opts: CheckerOptions = {}): Checker {
   let queue: Promise<unknown> = Promise.resolve()
   let stopped = false
   let psWorks = true
+  const measure = opts.measure ?? residentMb
+  const log = opts.log ?? ((line: string) => { process.stderr.write(line + '\n') })
 
   /** Kills exactly this worker (never a newer one that replaced it). */
   function kill(c: ChildProcess | undefined) {
@@ -109,6 +128,7 @@ export function createChecker(opts: CheckerOptions = {}): Checker {
       c = fork(opts.workerFile ?? path.join(here, 'checkWorker.ts'), [], {
         execArgv: ['--import', tsxLoader(), `--max-old-space-size=${CHECK_HEAP_MB}`],
         stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+        env: { ...process.env, LESSON_CHECK_RSS_LIMIT_MB: String(memoryMb), ...opts.workerEnv },
       })
     } catch (e) {
       return Promise.reject(new CheckFailure('unavailable', undefined, e instanceof Error ? e.message.slice(0, 200) : 'unknown error'))
@@ -118,7 +138,7 @@ export function createChecker(opts: CheckerOptions = {}): Checker {
       const fail = (reason: string) => { cleanup(); kill(c); reject(new CheckFailure('unavailable', undefined, reason)) }
       const timer = setTimeout(() => fail(`it did not start within ${START_TIMEOUT_MS / 1000} s`), START_TIMEOUT_MS)
       const onMsg = (m: FromWorker) => { if (m.type === 'ready') { cleanup(); resolve(c) } }
-      const onExit = (code: number | null, signal: string | null) => fail(`it stopped while starting (${signal ?? `exit code ${code}`})`)
+      const onExit = (code: number | null, signal: string | null) => fail(`it stopped while starting, ${signal ?? `exit code ${code}`}`)
       const onError = (e: Error) => fail(e.message.slice(0, 200))
       const cleanup = () => { clearTimeout(timer); c.off('message', onMsg); c.off('exit', onExit); c.off('error', onError) }
       c.on('message', onMsg)
@@ -132,9 +152,13 @@ export function createChecker(opts: CheckerOptions = {}): Checker {
     return p
   }
 
-  async function run(lesson: Lesson, unitTitle: string, signal?: AbortSignal): Promise<ValidationReport> {
+  const alive = (c: ChildProcess) => c.exitCode === null && c.signalCode === null && c.connected
+
+  async function run(lesson: Lesson, unitTitle: string, signal?: AbortSignal, retry = true): Promise<ValidationReport> {
     if (stopped || signal?.aborted) throw new CheckFailure('cancelled')
-    const c = await start()
+    let c = await start()
+    // A worker that died just after starting is replaced once.
+    if (!alive(c) && retry) { kill(c); retry = false; c = await start() }
     const id = nextId++
     let running: string | undefined
     peak = 0
@@ -157,28 +181,44 @@ export function createChecker(opts: CheckerOptions = {}): Checker {
         else if (m.type === 'done') finish(() => resolve(m.report))
         else if (m.type === 'error') stopWith('crash')
       }
-      const onExit = () => finish(() => reject(new CheckFailure(stopped ? 'cancelled' : 'crash', running)))
+      const onExit = (_code: number | null, sig: string | null) => {
+        // Died before it even started the job (no progress yet, not a memory stop): start a new one once.
+        if (retry && !stopped && running === undefined && sig !== MEMORY_SIGNAL) { sendFailed(); return }
+        finish(() => reject(new CheckFailure(stopped ? 'cancelled' : sig === MEMORY_SIGNAL ? 'memory' : 'crash', running)))
+      }
       const onAbort = () => stopWith('cancelled')
       const timer = setTimeout(() => stopWith('timeout'), timeoutMs)
       let polling = false
+      let failures = 0
       const poll = setInterval(() => {
         if (!psWorks || polling || settled || c.pid === undefined) return
         polling = true
-        void residentMb(c.pid).then(mb => {
+        void measure(c.pid).then(mb => {
           polling = false
-          if (mb === undefined) { if (c.exitCode === null && c.signalCode === null) psWorks = false; return }
+          if (settled || c.killed || !alive(c)) return
+          if (mb === undefined) {
+            // One failure (fork EAGAIN, a slow ps, a race with an exit) is not enough to give up.
+            if (++failures >= MAX_PS_FAILURES && psWorks) { psWorks = false; log(CHECKER_MESSAGES.pollingOff(failures)) }
+            return
+          }
+          failures = 0
           peak = Math.max(peak, mb)
           if (mb > memoryMb) stopWith('memory')
-        })
+        }, () => { polling = false })
       }, MEMORY_POLL_MS)
       c.on('message', onMsg)
       c.on('exit', onExit)
       signal?.addEventListener('abort', onAbort)
       try {
         const msg: ToWorker = { type: 'check', id, lesson, unitTitle, deadlineMs: timeoutMs + 10_000 }
-        c.send(msg, (err) => { if (err) stopWith('crash') })
+        c.send(msg, (err) => { if (err) sendFailed() })
       } catch {
-        stopWith('crash')
+        sendFailed()
+      }
+      function sendFailed() {
+        // The worker died before it got the job: start a new one once, then report a crash.
+        if (retry) finish(() => { kill(c); run(lesson, unitTitle, signal, false).then(resolve, reject) })
+        else stopWith('crash')
       }
     })
   }
@@ -195,5 +235,6 @@ export function createChecker(opts: CheckerOptions = {}): Checker {
     pid: () => child?.pid,
     starts: () => started,
     lastPeakMb: () => peak,
+    memoryPolling: () => psWorks,
   }
 }

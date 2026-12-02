@@ -4,7 +4,9 @@
 //
 // A watchdog THREAD keeps working while the main thread is stuck inside sql.js: it kills this process when
 // the parent server is gone (even after a SIGKILL, when 'disconnect' cannot fire) or when a job runs past
-// its hard deadline (the parent's timeout plus a grace period).
+// its hard deadline (the parent's timeout plus a grace period). It also measures this process's resident
+// memory (independent of the parent's ps polling) and signals SIGUSR2 above the limit, which the parent
+// reports as "used too much memory".
 import { Worker } from 'node:worker_threads'
 import { canRegisterHooks, installUrlHook } from './hooks'
 import type { ValidationReport } from '../src/content/validateLesson'
@@ -26,12 +28,13 @@ setInterval(() => {
   let parentGone = false
   try { process.kill(workerData.ppid, 0) } catch (e) { parentGone = e.code === 'ESRCH' }
   if (parentGone || (deadline !== null && Date.now() > deadline)) process.kill(workerData.pid, 'SIGKILL')
+  else if (workerData.limitMb > 0 && process.memoryUsage.rss() > workerData.limitMb * 1024 * 1024) process.kill(workerData.pid, 'SIGUSR2')
 }, 500)
 `
 
 const send = (m: FromWorker) => { process.send?.(m) }
 
-const watchdog = new Worker(WATCHDOG_SOURCE, { eval: true, workerData: { ppid: process.ppid, pid: process.pid } })
+const watchdog = new Worker(WATCHDOG_SOURCE, { eval: true, workerData: { ppid: process.ppid, pid: process.pid, limitMb: Number(process.env.LESSON_CHECK_RSS_LIMIT_MB) || 0 } })
 watchdog.unref()
 
 if (canRegisterHooks()) installUrlHook()
