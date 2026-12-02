@@ -5,10 +5,12 @@ import type { Check, FormCheck, QueryCheck, ReportCheck } from '../../src/checks
 import { AccessDb } from '../../src/engine/database'
 import type { DatabaseModel } from '../../src/model/types'
 import { startWorkspace } from '../../src/tasks/snapshot'
-import { taskById, taskSet } from '../../src/tasks/index'
+import { builtInTaskSet, taskById, taskSet } from '../../src/tasks/index'
 import type { TaskDef } from '../../src/tasks/types'
 
-const tasks = taskSet.tasks
+// The built-in tasks. Published lessons (content/units, merged into taskSet after them) are checked by
+// the lesson validator and the content tests instead: they have no plain-text instructions.
+const tasks = builtInTaskSet.tasks
 const each = tasks.map((t) => [t.id, t] as const)
 const queryChecks = (t: TaskDef) => t.checks.filter((c): c is Check & QueryCheck => c.kind === 'query')
 const formChecks = (t: TaskDef) => t.checks.filter((c): c is Check & FormCheck => c.kind === 'form')
@@ -67,10 +69,20 @@ function knownNames(t: TaskDef): Set<string> {
 
 describe('task set', () => {
   it('is library-v1 version 2 with 19 tasks (the id is unchanged so saved progress still loads)', () => {
-    expect(taskSet.id).toBe('library-v1')
-    expect(taskSet.version).toBe(2)
-    expect(taskSet.title).toBeTruthy()
+    expect(builtInTaskSet.id).toBe('library-v1')
+    expect(builtInTaskSet.version).toBe(2)
+    expect(builtInTaskSet.title).toBeTruthy()
     expect(tasks).toHaveLength(19)
+  })
+  it('the app\'s task set is the built-in tasks, then the published lessons (same id, numbered on)', () => {
+    expect(taskSet.id).toBe(builtInTaskSet.id)
+    expect(taskSet.version).toBeGreaterThanOrEqual(builtInTaskSet.version)
+    expect(taskSet.tasks.slice(0, 19)).toEqual(tasks)
+    const lessons = taskSet.tasks.slice(19)
+    for (const t of lessons) expect(t.id).toMatch(/^lesson:/)
+    // Every committed content file (content/units) could be used: none skipped with a problem.
+    expect(taskSet.problems ?? []).toEqual([])
+    expect(taskSet.tasks.map((t) => t.number)).toEqual(taskSet.tasks.map((_, i) => i + 1))
   })
   it('ids and numbers are unique and ordered 1-19', () => {
     expect(tasks.map((t) => t.number)).toEqual(Array.from({ length: 19 }, (_, i) => i + 1))
@@ -78,7 +90,7 @@ describe('task set', () => {
     expect(tasks.map((t) => t.id)).toEqual(tasks.map((t) => `t${String(t.number).padStart(2, '0')}`))
   })
   it('taskById finds each task and returns undefined for an unknown id', () => {
-    for (const t of tasks) expect(taskById(t.id)).toBe(t)
+    for (const t of taskSet.tasks) expect(taskById(t.id)).toBe(t)
     expect(taskById('nope')).toBeUndefined()
   })
   it('no text mentions Microsoft', () => {

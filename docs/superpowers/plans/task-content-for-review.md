@@ -27,6 +27,7 @@ Please mark anything to change: wording, hints, what a check accepts, or feedbac
 - Task 17: A book entry form with a combo box
 - Task 18: Books grouped by genre
 - Task 19: Expensive books with VAT
+- Published lessons: task 20 Choose a primary key
 - Datasets
 - Deviations from the spec outline
 
@@ -775,6 +776,54 @@ One check (t19-report): a single report must meet every point below; a landscape
 - Wrong answer "only the VAT worked out (=[Price]*0.2)": `t19-report` fails: "The Detail section of rptExpensive has no text box showing =[Price]*1.2."
 - Wrong answer "label missing": `t19-report` fails: "rptExpensive has no label saying "Price inc VAT"."
 - Wrong answer "two reports, neither complete: a landscape one without the VAT box and a portrait one with it": `t19-report` fails: "The report rptExpensivePortrait should be landscape. Choose Landscape on the Page Setup tab."
+
+## Published lessons
+
+Lessons written with the authoring tools (mcp/README.md) and published under content/units. Pupils see them after the built-in tasks, under their unit heading. The validation lines come from the same dry run as the validate_lesson tool: every checked criterion must fail on the starting database and pass with the teacher's model answer.
+
+### Task 20: Choose a primary key
+
+- Id: `lesson:choose-a-primary-key` (file `content/units/sample-primary-keys/lessons/choose-a-primary-key.json`)
+- Unit: Primary keys (sample)
+- Starting database: `{"scenario":"library","relationships":false,"withoutKeys":["tblBooks","tblMembers"]}`
+
+#### Lesson text
+
+##### What is a primary key?
+
+A **primary key** is the field that picks out one record in a table. No two records can have the same value in it, and it can never be left empty.
+
+In the picture, **LoanID** is the primary key of **tblLoans**: Design view shows a key symbol next to it. Your copy of tblLoans already has this key, so you can open it and look.
+
+[Picture lesson-assets/0270951f-primary-key-design-view.png: "tblLoans in Design view: the Primary Key button on the Table Design tab, and a key symbol next to the LoanID field."]
+
+###### Your task
+
+- Open **tblBooks** in Design view and make **BookID** its primary key.
+- Open **tblMembers** in Design view and make **MemberID** its primary key.
+- Save each table, then press **Check**.
+
+Why not **Surname**? Two members can have the same surname, so a surname cannot pick out one member.
+
+#### Hints (shown one at a time)
+
+1. Right-click the table in the Navigation Pane and choose Design View.
+2. Click the row of the field, then click Primary Key on the Table Design tab. A key symbol appears next to the field.
+3. Save the table (Ctrl+S) before you press Check. Do the same for the other table.
+
+#### Success criteria
+
+- tblBooks has BookID as its primary key.
+  - `books-key/1`: Primary key: the key of **tblBooks** is exactly **BookID** (no other field in it).
+- tblMembers has MemberID as its primary key.
+  - `members-key/1`: Primary key: the key of **tblMembers** is exactly **MemberID** (no other field in it).
+- I can explain why a primary key must be unique and never empty. (the pupil ticks this; not marked)
+
+#### Validation (model answer)
+
+- `books-key`: at the start fail; with the model answer pass ("tblBooks has the right primary key.").
+- `members-key`: at the start fail; with the model answer pass ("tblMembers has the right primary key.").
+- Result: ready to publish (no problems).
 
 ## Datasets
 

@@ -1,11 +1,14 @@
 // Builds the teacher's review documents from the task files and the real engine:
-//   docs/superpowers/plans/task-content-for-review.md  (every task, check, hint and fixture)
+//   docs/superpowers/plans/task-content-for-review.md  (every task, check, hint and fixture, and every
+//                                                       published lesson with its validation run)
 //   docs/superpowers/plans/access-test-list.md         (sample criteria run through the simulator)
 // Run by tests/docs/reviewDocs.test.ts under Vitest (no extra tooling): `npm run docs:review`
 // rewrites the files; a normal `npm test` asserts the committed files match what this produces.
 // Everything here is deterministic, given a fixed clock for Date() (the test fixes it).
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import type { Lesson } from '../src/content/types'
+import { checkLesson } from '../src/content/validateLesson'
 import { runChecks } from '../src/checks/runChecks'
 import type { Check, CheckResult, PupilState, TotalBand } from '../src/checks/types'
 import { autocorrectCriteria } from '../src/dialect/autocorrect'
@@ -15,7 +18,7 @@ import { buildReport } from '../src/reports/build'
 import { checkControlSource } from '../src/reports/edit'
 import { generateReport, generateReportWithNotes, type GenerateReportOptions } from '../src/reports/generate'
 import type { RenderedReport } from '../src/reports/types'
-import { taskSet } from '../src/tasks'
+import { builtInTaskSet, taskSet } from '../src/tasks'
 import { taskHiddenData, taskLibraryModel, taskVisibleData } from '../src/tasks/library'
 import { startWorkspace } from '../src/tasks/snapshot'
 import type { TaskDef } from '../src/tasks/types'
@@ -267,25 +270,86 @@ const DEVIATIONS = [
   'Task 19 checks the VAT calculation by its printed values, not its text, and the label by its caption anywhere in the report.',
 ]
 
+/** Lesson HTML as readable Markdown-ish text for the review (the app shows the sanitised HTML itself). */
+function lessonText(html: string): string[] {
+  const text = html
+    .replace(/<img\b[^>]*?\bsrc="([^"]*)"[^>]*?\balt="([^"]*)"[^>]*>/g, '\n\n[Picture $1: "$2"]\n\n')
+    .replace(/<h([2-4])>/g, (_m, n: string) => `\n\n${'#'.repeat(Math.min(6, Number(n) + 3))} `)
+    .replace(/<\/h[2-4]>/g, '\n\n')
+    .replace(/<li>/g, '\n- ')
+    .replace(/<\/(p|ol|ul|blockquote|pre|table)>/g, '\n\n')
+    .replace(/<br\s*\/?>/g, '\n')
+    .replace(/<\/?(strong|b)>/g, '**')
+    .replace(/<\/?em>/g, '_')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+  return text.split(/\n{2,}/).map((p) => p.trim()).filter((p) => p !== '').flatMap((p) => [p, ''])
+}
+
+/** The published lessons as the app shows them, each with its model answer run through the validator. */
+async function lessonSections(): Promise<string[]> {
+  const lessonTasks = taskSet.tasks.filter((t) => t.lesson)
+  const out: string[] = ['## Published lessons', '']
+  if (lessonTasks.length === 0) return [...out, 'No lessons are published yet.', '']
+  out.push(
+    'Lessons written with the authoring tools (mcp/README.md) and published under content/units. Pupils see them after the built-in tasks, under their unit heading. '
+      + 'The validation lines come from the same dry run as the validate_lesson tool: every checked criterion must fail on the starting database and pass with the teacher\'s model answer.',
+    '',
+  )
+  for (const t of lessonTasks) {
+    const info = t.lesson!
+    const lessonId = t.id.replace(/^lesson:/, '')
+    const file = `content/units/${info.unitId}/lessons/${lessonId}.json`
+    const lesson = JSON.parse(readFileSync(resolve(ROOT, file), 'utf8')) as Lesson
+    const report = await checkLesson(lesson, { unitTitle: info.unitTitle })
+    out.push(`### Task ${t.number}: ${t.title}`, '')
+    out.push(`- Id: ${code(t.id)} (file ${code(file)})`, `- Unit: ${info.unitTitle}`, `- Starting database: ${code(JSON.stringify(lesson.exercise.start))}`, '')
+    out.push('#### Lesson text', '', ...lessonText(info.bodyHtml))
+    out.push('#### Hints (shown one at a time)', '', ...(t.hints.length ? t.hints.map((h, i) => `${i + 1}. ${h}`) : ['None.']), '')
+    out.push('#### Success criteria', '')
+    for (const c of info.criteria) {
+      if (c.selfCheck) {
+        out.push(`- ${c.text} (the pupil ticks this; not marked)`)
+        continue
+      }
+      out.push(`- ${c.text}`)
+      for (const id of c.checkIds) {
+        const check = t.checks.find((k) => k.id === id)
+        if (check) out.push(`  - ${code(id)}: ${describeCheck(check)}`)
+      }
+    }
+    out.push('', '#### Validation (model answer)', '')
+    const startOf = new Map(report.atStart.map((a) => [a.criterionId, a.status]))
+    for (const w of report.withExample ?? []) out.push(`- ${code(w.criterionId)}: at the start ${startOf.get(w.criterionId) ?? '?'}; with the model answer ${w.status}${w.message ? ` ("${w.message}")` : ''}.`)
+    out.push(`- Result: ${report.ok ? 'ready to publish (no problems)' : `PROBLEMS: ${report.problems.join(' ')}`}.`)
+    for (const w of report.warnings) out.push(`- Warning: ${w}`)
+    out.push('')
+  }
+  return out
+}
+
 export async function buildTaskContentDoc(): Promise<string> {
+  const builtIn = builtInTaskSet.tasks
+  const lessonTasks = taskSet.tasks.filter((t) => t.lesson)
   const out: string[] = [
     '# Task content for review',
     '',
     GENERATED,
     '',
-    `The ${taskSet.tasks.length} guided tasks of the task set "${taskSet.title}" (id ${code(taskSet.id)}, version ${taskSet.version}), as the pupil sees them and as the checker marks them. `
+    `The ${builtIn.length} guided tasks of the task set "${builtInTaskSet.title}" (id ${code(builtInTaskSet.id)}, version ${builtInTaskSet.version}), as the pupil sees them and as the checker marks them. `
       + 'Each wrong answer below was run through the real checker; the message is exactly what the pupil sees under that check (misconception messages appear under it).',
     '',
     'Please mark anything to change: wording, hints, what a check accepts, or feedback that would mislead a pupil.',
     '',
     '## Contents',
     '',
-    ...taskSet.tasks.map((t) => `- Task ${t.number}: ${t.title}`),
+    ...builtIn.map((t) => `- Task ${t.number}: ${t.title}`),
+    `- Published lessons${lessonTasks.length ? `: ${lessonTasks.map((t) => `task ${t.number} ${t.title}`).join('; ')}` : ''}`,
     '- Datasets',
     '- Deviations from the spec outline',
     '',
   ]
-  for (const t of taskSet.tasks) {
+  for (const t of builtIn) {
     out.push(`## Task ${t.number}: ${t.title}`, '')
     out.push(`- Id: ${code(t.id)}`, `- Skill: ${t.skill}`, '')
     out.push('### Instructions', '', ...t.instructions.flatMap((p) => [p, '']))
@@ -300,6 +364,8 @@ export async function buildTaskContentDoc(): Promise<string> {
     if (t.reference) out.push('### Author\'s notes', '', t.reference, '')
     out.push('### Fixtures and the feedback they get', '', ...(await fixtureSection(t)), '')
   }
+
+  out.push(...(await lessonSections()))
 
   out.push('## Datasets', '')
   out.push(`- Visible data (what pupils see): ${rowCounts(taskVisibleData)} rows.`)

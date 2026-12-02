@@ -45,10 +45,12 @@ describe('isWorkspace and forms/reports', () => {
 
 describe('progress saved for task-set version 1 (tasks 1-15) still loads after the version bump', () => {
   it('keeps every task 1-15 workspace, the events and the current task', async () => {
-    const { taskSet } = await import('../../src/tasks/index')
+    const { builtInTaskSet, taskSet } = await import('../../src/tasks/index')
     const { startWorkspace } = await import('../../src/tasks/snapshot')
     const { validateProgress } = await import('../../src/storage/schema')
-    expect(taskSet.version).toBe(2)
+    // The built-in set is version 2; the app's set adds a hash of the published lessons to it.
+    expect(builtInTaskSet.version).toBe(2)
+    expect(taskSet.version).toBeGreaterThanOrEqual(2)
     const old = taskSet.tasks.filter((t) => t.number <= 15)
     expect(old).toHaveLength(15)
     const saved = {

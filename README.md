@@ -41,6 +41,12 @@ checked against the learner's database structure and query results.
   validation, input masks, lookups, relationships, queries, forms and reports). A sidebar shows the task, its
   hints one at a time, Check with feedback on each part, Reset task, and Export / Import of
   progress. Each task keeps its own copy of the pupil's work, saved in the browser (IndexedDB).
+- **Units and lessons written by the teacher**: lessons written with an AI client through the
+  authoring server (see "Writing lessons" below) are listed after the 19 tasks under their unit
+  headings (the 19 are "Guided practice"). A lesson shows its text and pictures, its hints, and
+  its success criteria as a checklist that ticks after Check; a pupil's work, pass and ticks are
+  saved like a task's. One sample lesson is published: "Choose a primary key" in the unit
+  "Primary keys (sample)".
 
 ## Commands
 
@@ -53,8 +59,13 @@ checked against the learner's database structure and query results.
   `workflows` (tables, relationships, queries), `tasks` (the task sidebar and saving),
   `forms-reports` (wizards, Form View entry, both designers, Print Preview, tasks 17 and 18,
   reload and Export/Import), `print` (print media: only the pages, one A4 sheet each, checked by
-  printing to PDF) and `layout` (everything reachable at 1280×720).
+  printing to PDF), `layout` (everything reachable at 1280×720) and `lessons` (the sample
+  lesson: unit heading, text and picture, the criteria ticking after Check, a reload, unsafe HTML
+  in a lesson file not running, an unpublished lesson hidden).
   `npm run e2e -- forms-reports` runs one spec.
+- `npm run mcp` starts the lesson authoring server on stdio (for an MCP client; see `mcp/README.md`).
+- `npx tsx scripts/seed-sample-lesson.ts --replace` makes the sample lesson again through the
+  authoring tools (`npm test` checks the committed sample matches what it makes).
 - `npm run docs:review` regenerates the teacher's review documents (see below) from the task
   files and the engine. Run it after changing a task, a fixture or the engine, and commit the
   result: `npm test` fails while they are out of date.
@@ -136,11 +147,36 @@ report on that table or query is tried and the check passes if any one does.
 - The real-browser side (wizards, Form View, designers, Print Preview) is covered by
   `e2e/forms-reports.spec.ts`; add a workflow there for a new kind of form or report task.
 
+## Writing lessons (authoring)
+
+Teachers write units and lessons without editing code, by talking to an AI client (Claude Desktop
+or Claude Code) connected to the **lesson authoring server** in `mcp/`. The server runs on the
+teacher's own computer next to a clone of this repository and writes content files only:
+
+- `content/units/<unit>/unit.json` and `content/units/<unit>/lessons/<lesson>.json`
+- pictures in `public/lesson-assets/`
+
+The workflow is: create a unit → create a lesson → write its text (pictures with `add_image`) and
+hints → choose the starting database → set the success criteria and their checks → give a model
+answer → `validate_lesson` → `publish_lesson` (and `publish_unit`) → **commit and push**. Pupils
+see the lesson once the pushed files are built into the site. A lesson cannot be published unless
+every checked criterion fails at the start and passes with the model answer.
+
+**Setup, the tool list, a worked example, safety notes and troubleshooting: [mcp/README.md](mcp/README.md).**
+
+How the app uses the files: `src/tasks/index.ts` finds them at build time; `src/content/load.ts`
+validates them and adds each published lesson of a published unit to the task set as task
+`lesson:<id>` (lesson text is sanitised again before it is shown, in `src/ui/tasks/LessonPanel.tsx`);
+the model answers are removed from the browser bundle by the `stripExamples` plugin in
+`vite.config.ts`. `npm test` validates every content file, and `npm run docs:review` adds each
+published lesson, with its validation run, to the task-content review document.
+
 ## What the teacher should review
 
 - `docs/superpowers/plans/task-content-for-review.md`: every task's instructions, hints and
   checks in plain English, the reference SQL, and the exact feedback each prepared wrong answer
-  gets. Generated.
+  gets; then every published lesson (text, hints, success criteria and what the model answer
+  gets). Generated.
 - `docs/superpowers/plans/access-test-list.md`: sample criteria and expressions with what the
   simulator does on the visible data, then sample reports (totals, pages, Control Sources, Null
   sort order) as the report engine builds them, and an empty "Real Access result" column to fill

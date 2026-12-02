@@ -613,6 +613,25 @@ Refusals are `{ errors: [{ path, message }] }` with isError; `<…>` marks a val
 - Task numbers of lessons are positions in the list and can change when lessons are published or unpublished.
 - A lesson that is unpublished or deleted disappears from the list, but the pupil's work, pass, ticks and attempt history for it are kept (saved, exported and imported unchanged) and come back if it is published again. Reset everything clears them too.
 
+### Sample lesson, authoring guide and review document (Plan 5 Task 6)
+
+The sample lesson was written by the builder through the authoring tools (scripts/seed-sample-lesson.ts); its full text, hints and criteria are also in task-content-for-review.md ("Published lessons").
+
+- Sample unit (content/units/sample-primary-keys/unit.json): title "Primary keys (sample)"; summary "A sample unit made with the authoring tools: choosing and setting primary keys." Its id stays sample-primary-keys (made from the first title, "Sample primary keys") if the title is changed.
+- Sample lesson title: Choose a primary key
+- Sample lesson text, heading: What is a primary key?
+- Sample lesson text: A **primary key** is the field that picks out one record in a table. No two records can have the same value in it, and it can never be left empty.
+- Sample lesson text: In the picture, **LoanID** is the primary key of **tblLoans**: Design view shows a key symbol next to it. Your copy of tblLoans already has this key, so you can open it and look.
+- Sample picture (a screenshot of the simulator, public/lesson-assets/…-primary-key-design-view.png), alt text: tblLoans in Design view: the Primary Key button on the Table Design tab, and a key symbol next to the LoanID field.
+- Sample lesson text, heading: Your task; then the steps: 1. Open **tblBooks** in Design view and make **BookID** its primary key. 2. Open **tblMembers** in Design view and make **MemberID** its primary key. 3. Save each table, then press **Check**.
+- Sample lesson text: Why not **Surname**? Two members can have the same surname, so a surname cannot pick out one member.
+- Sample hints: 1. Right-click the table in the Navigation Pane and choose Design View. / 2. Click the row of the field, then click Primary Key on the Table Design tab. A key symbol appears next to the field. / 3. Save the table (Ctrl+S) before you press Check. Do the same for the other table.
+- Sample success criteria: tblBooks has BookID as its primary key. / tblMembers has MemberID as its primary key. / I can explain why a primary key must be unique and never empty. (a tick box)
+- Seed script, success (terminal): Seeded unit "<unit>", lesson "<lesson>" and <picture url> under <folder> (<n> tool calls). Commit content/ and public/lesson-assets/ to publish.
+- Seed script, refused (terminal): The unit "sample-primary-keys" already exists under <folder>. Run with --replace to delete it and seed it again. / <tool> was refused: <the tool's errors>
+- Review document (task-content-for-review.md, "Published lessons"): the intro "Lessons written with the authoring tools (mcp/README.md) and published under content/units. Pupils see them after the built-in tasks, under their unit heading. …"; "No lessons are published yet."; a self-check criterion is followed by "(the pupil ticks this; not marked)"; validation lines "`<criterion>`: at the start fail; with the model answer pass ("<message>")." and "Result: ready to publish (no problems)." or "Result: PROBLEMS: <problems>."
+- mcp/README.md (the teacher's setup guide): all of it is drafted; please read it as a teacher setting the server up for the first time.
+
 ## Check in real Access
 
 Wording to confirm against UK Access:
@@ -632,6 +651,7 @@ Wording to confirm against UK Access:
 - Task 6: the genres must be in the stated order and spelt exactly (the check compares the list in order); confirm this is what the teacher wants.
 - Task 8: the validation rule on Year never rejects what a correct pupil types, so the pupil never sees the rule at work. Teacher decision: add a start row with an invalid Year for the pupil to correct?
 - Task 4: validation text must match exactly (case-sensitive, no full stop); the instruction says so.
+- Sample lesson "Choose a primary key": its picture is a screenshot of the simulator, not of Access. Check that UK Access also has the Primary Key button on the Table Design tab (Access 365 calls the contextual tab "Table Design"; older versions "Design"), shows a key symbol in the row selector of the key field, and that the hints' steps (right-click → Design View, Ctrl+S to save the design) are the same in Access.
 
 Behaviour noted while building, with the simulator's choice:
 

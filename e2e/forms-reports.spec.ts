@@ -416,15 +416,18 @@ test('Report Design: a group from the Group, Sort, and Total pane, a total, mous
 })
 
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Task sidebar' })
-const taskButton = (page: Page, n: number) => sidebar(page).getByRole('list', { name: 'Tasks' }).getByRole('button', { name: new RegExp(`^Task ${n}: `) })
+// One plain list, or (with published lessons) unit groups inside the group "Tasks". Counts in the sidebar
+// are matched as "of <any number>" because published lessons (content/units) add tasks after the 19.
+const taskList = (page: Page) => sidebar(page).getByRole('list', { name: 'Tasks' }).or(sidebar(page).getByRole('group', { name: 'Tasks', exact: true }))
+const taskButton = (page: Page, n: number) => taskList(page).getByRole('button', { name: new RegExp(`^Task ${n}: `) })
 const sideButton = (page: Page, name: string) => sidebar(page).getByRole('button', { name, exact: true })
 const results = (page: Page) => sidebar(page).getByRole('list', { name: 'Check results' })
 
 async function openTask(page: Page, n: number) {
   await page.goto('/')
-  await expect(sidebar(page).getByText('Task 1 of 19')).toBeVisible()
+  await expect(sidebar(page).getByText(/^Task 1 of \d+$/)).toBeVisible()
   await taskButton(page, n).click()
-  await expect(sidebar(page).getByText(`Task ${n} of 19`)).toBeVisible()
+  await expect(sidebar(page).getByText(new RegExp(`^Task ${n} of \\d+$`))).toBeVisible()
 }
 
 test('task 18: the Report Wizard report passes Check; a typed-in total fails with the typed-total feedback', async ({ page }) => {
@@ -503,7 +506,7 @@ test('forms and reports are kept across a reload (IndexedDB) and carried by Expo
     return t16.includes('"tblMembers1"') && t16.includes('"tblMembers2"')
   }).toBe(true)
   await page.reload()
-  await expect(sidebar(page).getByText('Task 16 of 19')).toBeVisible()
+  await expect(sidebar(page).getByText(/^Task 16 of \d+$/)).toBeVisible()
   await expect(forms.getByText('tblMembers1', { exact: true })).toBeVisible()
   await expect(reports.getByText('tblMembers2', { exact: true })).toBeVisible()
   await forms.getByText('tblMembers1', { exact: true }).dblclick()
@@ -523,9 +526,9 @@ test('forms and reports are kept across a reload (IndexedDB) and carried by Expo
   await sideButton(page, 'More').click()
   await page.getByRole('menuitem', { name: 'Reset everything' }).click()
   await appMessage(page).getByRole('button', { name: 'Yes' }).click()
-  await expect(sidebar(page).getByText('Task 1 of 19')).toBeVisible()
+  await expect(sidebar(page).getByText(/^Task 1 of \d+$/)).toBeVisible()
   await taskButton(page, 16).click()
-  await expect(sidebar(page).getByText('Task 16 of 19')).toBeVisible()
+  await expect(sidebar(page).getByText(/^Task 16 of \d+$/)).toBeVisible()
   await expect(forms.getByText('tblMembers1', { exact: true })).toBeHidden()
 
   const choosing = page.waitForEvent('filechooser')
@@ -533,7 +536,7 @@ test('forms and reports are kept across a reload (IndexedDB) and carried by Expo
   await page.getByRole('menuitem', { name: 'Import progress…' }).click()
   await (await choosing).setFiles(path)
   await expect(sidebar(page).getByText('Progress imported.')).toBeVisible()
-  await expect(sidebar(page).getByText('Task 16 of 19')).toBeVisible()
+  await expect(sidebar(page).getByText(/^Task 16 of \d+$/)).toBeVisible()
   await expect(forms.getByText('tblMembers1', { exact: true })).toBeVisible()
   await expect(reports.getByText('tblMembers2', { exact: true })).toBeVisible()
   await reports.getByText('tblMembers2', { exact: true }).dblclick()
