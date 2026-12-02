@@ -29,7 +29,7 @@ const authorsTable = (fields: Field[], primaryKey: string[]): Build => (ws) => {
 }
 const AUTHOR_FIELDS = (): Field[] => [
   { name: 'AuthorID', type: 'AutoNumber' },
-  { name: 'Name', type: 'ShortText', fieldSize: 50 },
+  { name: 'AuthorName', type: 'ShortText', fieldSize: 50 },
   { name: 'Country', type: 'ShortText', fieldSize: 30 },
   { name: 'Born', type: 'DateTime' },
 ]
@@ -82,7 +82,7 @@ export const fixtures: Record<string, TaskFixture> = {
       { name: 'Born is Short Text', build: authorsWith('Born', { type: 'ShortText', fieldSize: 30 }), checkId: 't07-born', fragment: 'Date/Time' },
       { name: 'AuthorID is Number not AutoNumber', build: authorsWith('AuthorID', { type: 'Number', fieldSize: 'LongInteger' }), checkId: 't07-authorid', fragment: 'AutoNumber' },
       { name: 'no primary key', build: authorsTable(AUTHOR_FIELDS(), []), checkId: 't07-pk', fragment: 'no primary key' },
-      { name: 'Name left at 255 characters', build: authorsWith('Name', { fieldSize: undefined }), checkId: 't07-name', fragment: 'Field size' },
+      { name: 'Name left at 255 characters', build: authorsWith('AuthorName', { fieldSize: undefined }), checkId: 't07-name', fragment: 'Field size' },
     ],
   },
   t08: {
@@ -102,9 +102,9 @@ export const fixtures: Record<string, TaskFixture> = {
       { name: 'relationships made in the other order, with cascade options on', build: rels({ ...MEMBERS(true), cascadeUpdate: true }, { ...BOOKS(true), cascadeDelete: true }) },
     ],
     wrong: [
-      { name: 'no relationships (untouched)', build: rels(), checkId: 't09-books', fragment: 'missing' },
-      { name: 'only books to loans made', build: rels(BOOKS(true)), checkId: 't09-members', fragment: 'MemberID' },
-      { name: 'members to loans without integrity', build: rels(BOOKS(true), MEMBERS(false)), checkId: 't09-members', fragment: 'referential integrity' },
+      { name: 'no relationships (untouched)', build: rels(), checkId: 't09-books', fragment: 'no relationship between' },
+      { name: 'only books to loans made', build: rels(BOOKS(true)), checkId: 't09-members', fragment: 'tblMembers.MemberID' },
+      { name: 'members to loans without integrity', build: rels(BOOKS(true), MEMBERS(false)), checkId: 't09-members', fragment: 'should enforce referential integrity' },
       { name: 'books to loans reversed', build: rels(rel('r1', ['tblLoans', 'BookID'], ['tblBooks', 'BookID'], true), MEMBERS(true)), checkId: 't09-books', fragment: 'wrong way round' },
     ],
   },

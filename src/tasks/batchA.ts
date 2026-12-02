@@ -82,7 +82,7 @@ const t4: TaskDef = {
   skill: 'Validation rule and text',
   instructions: [
     'Add a validation rule to the **Price** field in **tblBooks** so that only prices from £0 to £50 inclusive can be entered.',
-    'Add validation text so that a pupil who types an invalid price sees the message: Price must be between £0 and £50',
+    'Add this validation text, exactly as shown, with no full stop: Price must be between £0 and £50. It is the message a user who enters an invalid price will see.',
   ],
   hints: [
     'Open **tblBooks** in Design view and select the **Price** field. The Validation Rule and Validation Text properties are in the lower half of the window.',
@@ -96,7 +96,7 @@ const t4: TaskDef = {
     { id: 't04-text', kind: 'field', table: 'tblBooks', field: 'Price', expect: { validationText: 'Price must be between £0 and £50' },
       failMessage: 'The Validation Text for Price should be exactly: Price must be between £0 and £50' },
   ],
-  reference: 'Accepts any rule that allows 0..50 inclusive (Between 0 And 50, >=0 And <=50, ...). The check tries 0, 0.01, 10, 49.99, 50 (allowed) and -1, -0.01, 50.01, 100 (rejected). Validation text must match exactly apart from leading/trailing spaces, with a capital P and the pound signs.',
+  reference: 'Accepts any rule that allows 0..50 inclusive (Between 0 And 50, >=0 And <=50, ...). The check tries 0, 0.01, 10, 49.99, 50 (allowed) and -1, -0.01, 50.01, 100 (rejected). Validation text must match exactly (case-sensitive) apart from leading/trailing spaces, with a capital P, the pound signs and no full stop; the instruction says so.',
 }
 
 const CARD_TASK_START: Snapshot = (() => {
@@ -112,7 +112,7 @@ const t5: TaskDef = {
   title: 'Input mask for card numbers',
   skill: 'Input mask',
   instructions: [
-    'Each library card number is made of two letters followed by four digits, for example AB1234. The **CardNumber** field in **tblMembers** is currently not controlled.',
+    'Each library card number is made of two letters followed by four digits, for example AB1234. The **CardNumber** field in **tblMembers** has no input mask.',
     'Add an input mask to the **CardNumber** field so that a user must enter two letters followed by four digits.',
   ],
   hints: [
@@ -127,8 +127,8 @@ const t5: TaskDef = {
       failMessage: 'The input mask on CardNumber is missing or wrong. It should allow two letters followed by four digits, such as AB1234, and nothing else.' },
   ],
   reference:
-    'Verified behaviourally: the check enters each sample value through the field as a pupil would, so any mask that accepts exactly two letters then four digits passes (>LL0000, LL0000, LL0000;0;_, ??...). '
-    + 'It deliberately does not require capitals (stored case conversion cannot be observed). A validation rule that happens to give the same behaviour (e.g. Like "[A-Z][A-Z]####") would also pass, as the checker cannot tell the two apart.',
+    'Verified behaviourally: the check enters each sample value through the field as a pupil would, so any mask that accepts exactly two letters then four digits passes (>LL0000, LL0000, LL0000;0;_). '
+    + 'A mask of ??0000 is also accepted, but only because the simulator\'s mask matcher cannot tell ? (optional letter) from L (required letter); real Access would treat them differently. It deliberately does not require capitals (stored case conversion cannot be observed). A validation rule that happens to give the same behaviour (e.g. Like "[A-Z][A-Z]####") would also pass, as the checker cannot tell the two apart.',
 }
 
 export const batchA: TaskDef[] = [t1, t2, t3, t4, t5]

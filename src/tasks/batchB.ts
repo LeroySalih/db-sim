@@ -36,19 +36,19 @@ const t7: TaskDef = {
   skill: 'Create a table from a specification',
   instructions: [
     'The library wants to keep details of authors. Create a new table called **tblAuthors** using the specification below.',
-    'AuthorID: AutoNumber, primary key. Name: Short Text, field size 50. Country: Short Text, field size 30. Born: Date/Time.',
+    'AuthorID: AutoNumber, primary key. AuthorName: Short Text, field size 50. Country: Short Text, field size 30. Born: Date/Time.',
     'Save the table. You do not need to enter any records.',
   ],
   hints: [
     'Create a new table in Design view. Each field needs a name and a data type.',
     'Type the four field names in order and choose each data type. Short Text fields have a Field Size property in the lower half of the window. Then select the AuthorID row and set it as the primary key.',
-    'Rows: AuthorID (AutoNumber), Name (Short Text, size 50), Country (Short Text, size 30), Born (Date/Time). Select AuthorID and click Primary Key, then save as tblAuthors.',
+    'Rows: AuthorID (AutoNumber), AuthorName (Short Text, size 50), Country (Short Text, size 30), Born (Date/Time). Select AuthorID and click Primary Key, then save as tblAuthors.',
   ],
   start: baseSnapshot(),
   checks: [
     { id: 't07-table', kind: 'tableExists', table: 'tblAuthors' },
     { id: 't07-authorid', kind: 'field', table: 'tblAuthors', field: 'AuthorID', expect: { type: 'AutoNumber' } },
-    { id: 't07-name', kind: 'field', table: 'tblAuthors', field: 'Name', expect: { type: 'ShortText', fieldSize: 50 } },
+    { id: 't07-name', kind: 'field', table: 'tblAuthors', field: 'AuthorName', expect: { type: 'ShortText', fieldSize: 50 } },
     { id: 't07-country', kind: 'field', table: 'tblAuthors', field: 'Country', expect: { type: 'ShortText', fieldSize: 30 } },
     { id: 't07-born', kind: 'field', table: 'tblAuthors', field: 'Born', expect: { type: 'DateTime' } },
     { id: 't07-pk', kind: 'primaryKey', table: 'tblAuthors', fields: ['AuthorID'] },
@@ -107,14 +107,12 @@ const t9: TaskDef = {
   ],
   start: withoutRelationships(baseSnapshot()),
   checks: [
-    { id: 't09-books', kind: 'relationship', oneTable: 'tblBooks', oneField: 'BookID', manyTable: 'tblLoans', manyField: 'BookID', enforceIntegrity: true,
-      failMessage: 'The relationship between tblBooks and tblLoans (BookID) is missing, the wrong way round, or does not enforce referential integrity.' },
-    { id: 't09-members', kind: 'relationship', oneTable: 'tblMembers', oneField: 'MemberID', manyTable: 'tblLoans', manyField: 'MemberID', enforceIntegrity: true,
-      failMessage: 'The relationship between tblMembers and tblLoans (MemberID) is missing, the wrong way round, or does not enforce referential integrity.' },
+    { id: 't09-books', kind: 'relationship', oneTable: 'tblBooks', oneField: 'BookID', manyTable: 'tblLoans', manyField: 'BookID', enforceIntegrity: true },
+    { id: 't09-members', kind: 'relationship', oneTable: 'tblMembers', oneField: 'MemberID', manyTable: 'tblLoans', manyField: 'MemberID', enforceIntegrity: true },
   ],
   reference:
     'Start has all three tables and their data but no relationships. Each check passes only with the correct one/many direction and Enforce Referential Integrity ticked; cascade options are not checked. '
-    + 'The two checks are separate so feedback names which relationship is missing.',
+    + 'The two checks are separate and use the checker\'s own messages (no relationship / wrong way round / should enforce referential integrity), which name the tables and fields, so feedback says which relationship is wrong and how.',
 }
 
 export const batchB: TaskDef[] = [t6, t7, t8, t9]

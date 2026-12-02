@@ -142,7 +142,7 @@ const t14: TaskDef = {
     'Only show the books where PriceWithVAT is more than £18. Save the query as **qryPriceWithVAT**.',
   ],
   hints: [
-    'A calculated field is typed in the Field row of an empty column as Name: calculation. Field names in a calculation go in [square brackets].',
+    'A calculated field is typed in the Field row of an empty column as Name: calculation. Field names in a calculation go in square brackets.',
     'The calculation is [Price]*1.2. Criteria can go under a calculated field just like under a normal field.',
     'In an empty column type PriceWithVAT: [Price]*1.2 in the Field row and >18 in its Criteria row. Save as qryPriceWithVAT.',
   ],
@@ -167,7 +167,7 @@ const t15: TaskDef = {
     'Create a second query using **tblBooks** that shows the **Title**, **Author** and **Price** of the books in a genre that the user types in when the query runs. The prompt must be exactly [Enter genre]. Save it as **qryGenreSearch**.',
   ],
   hints: [
-    'For the first query, click Totals so that a Total row appears in the grid. For the second, a prompt in [square brackets] in the Criteria row makes the query ask for a value.',
+    'For the first query, click Totals so that a Total row appears in the grid. For the second, a prompt in square brackets in the Criteria row makes the query ask for a value.',
     'In the totals query, Genre is grouped and a second field is counted. In the parameter query, Genre is only used for its criterion, so untick its Show box.',
     'Query 1: add Genre (Total: Group By) and BookID (Total: Count). Query 2: add Title, Author, Price and Genre, type [Enter genre] in the Criteria row under Genre and untick Show. Save them as qryBooksPerGenre and qryGenreSearch.',
   ],

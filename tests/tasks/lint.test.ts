@@ -14,7 +14,7 @@ const queryChecks = (t: TaskDef) => t.checks.filter((c): c is Check & QueryCheck
 const lower = (s: string) => s.toLowerCase()
 
 /**
- * Bold words in instructions that are not table, field or query names: property names and
+ * Bold words in instructions and hints that are not table, field or query names: property names and
  * the like. Anything bold that is not here must name something in the task's models or
  * something the task asks the pupil to create.
  */
@@ -83,9 +83,9 @@ describe.each(each)('%s lint', (_id, t) => {
     const rs = await runChecks(t.checks, startWorkspace(t))
     expect(rs.every((r) => r.status === 'pass')).toBe(false)
   })
-  it('instructions mention only tables and fields the task has or creates', () => {
+  it('instructions and hints mention only tables and fields the task has or creates', () => {
     const known = knownNames(t)
-    const text = t.instructions.join('\n')
+    const text = [...t.instructions, ...t.hints].join('\n')
     const tbl = [...text.matchAll(/\b(tbl[A-Za-z0-9_]+|qry[A-Za-z0-9_]+)\b/g)].map((m) => m[1])
     const bold = [...text.matchAll(/\*\*([^*]+)\*\*/g)].map((m) => m[1]).filter((b) => !BOLD_ALLOW.has(lower(b)))
     const bracketed = [...text.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1])
