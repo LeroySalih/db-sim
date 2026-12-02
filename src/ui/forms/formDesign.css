@@ -1,0 +1,226 @@
+/* Form Design view (Plan 4 Task 6): canvas with section bands on a 4px grid (dots every 16px),
+   the field list and property sheet on the right. Theme variables only. */
+
+.form-design {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size);
+}
+
+.form-design:focus {
+  outline: none;
+}
+
+.fd-canvas-wrap {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 8px;
+}
+
+.fd-canvas {
+  position: relative;
+  border: var(--border-width) solid var(--border-strong);
+  background: var(--bg);
+}
+
+.fd-form-selector {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-bottom: var(--border-width) solid var(--border);
+  border-right: var(--border-width) solid var(--border);
+  background: var(--bg-header);
+  cursor: pointer;
+}
+
+.fd-form-selector.selected::after {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 3px;
+  background: var(--accent);
+}
+
+.fd-bar {
+  display: block;
+  width: 100%;
+  padding: 2px 8px;
+  border: none;
+  border-top: var(--border-width) solid var(--border);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--bg-header);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fd-bar.selected {
+  background: var(--accent-soft);
+}
+
+.fd-bar:focus-visible,
+.fd-form-selector:focus-visible,
+.fd-control:focus-visible,
+.fd-field:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.fd-section {
+  position: relative;
+  box-sizing: border-box;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 16px 16px;
+  overflow: hidden;
+}
+
+.fd-control {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 3px;
+  border: var(--border-width) solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  white-space: nowrap;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+
+.fd-label {
+  border-color: transparent;
+  background: transparent;
+}
+
+.fd-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: inherit;
+}
+
+.fd-arrow {
+  padding-left: 2px;
+  color: var(--text-muted);
+}
+
+.fd-check {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: var(--border-width) solid var(--border-strong);
+  background: var(--bg);
+}
+
+.fd-control.selected {
+  border: 2px solid var(--accent);
+}
+
+.fd-control.fd-missing {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.fd-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  cursor: nwse-resize;
+}
+
+.fd-side {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 260px;
+  min-height: 0;
+  border-left: var(--border-width) solid var(--border);
+  background: var(--bg);
+}
+
+.fd-fields {
+  flex: 0 1 auto;
+  max-height: 40%;
+  overflow: auto;
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.fd-sheet {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.fd-pane-title {
+  position: sticky;
+  top: 0;
+  padding: 4px 8px;
+  background: var(--bg-header);
+  font-weight: 600;
+}
+
+.fd-note {
+  margin: 8px;
+  color: var(--text-muted);
+}
+
+.fd-problem {
+  color: var(--danger);
+}
+
+.fd-field {
+  padding: 2px 12px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.fd-field:hover {
+  background: var(--bg-hover);
+}
+
+.fd-ghost {
+  position: fixed;
+  z-index: 50;
+  padding: 2px 6px;
+  border: var(--border-width) solid var(--border-strong);
+  background: var(--bg);
+  pointer-events: none;
+}
+
+.fd-ps-type,
+.fd-ps-name {
+  padding: 4px 8px;
+}
+
+.fd-ps-type {
+  color: var(--text-muted);
+}
+
+.fd-ps-name {
+  font-weight: 600;
+}
+
+.fd-ps-warning {
+  margin: 4px 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  background: var(--danger-bg);
+  color: var(--danger);
+}

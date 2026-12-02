@@ -752,9 +752,10 @@ describe('forms and reports in the shell', () => {
 
   it('a new unsaved form or report cannot be switched to Form View / Print Preview: save it first', async () => {
     const user = setup(wsWithForms())
-    for (const [cmd, view, message] of [
-      ['Form Design', 'Form View', 'Save the form first.'],
-      ['Report Design', 'Print Preview', 'Save the report first.'],
+    // Form Design (Plan 4 Task 6) asks its own save-first question first; No keeps Design view.
+    for (const [cmd, view, message, button] of [
+      ['Form Design', 'Form View', 'You must save the form first. Do you want to save it now?', 'No'],
+      ['Report Design', 'Print Preview', 'Save the report first.', 'OK'],
     ] as const) {
       await createTab(user)
       await user.click(screen.getByRole('button', { name: cmd }))
@@ -763,7 +764,7 @@ describe('forms and reports in the shell', () => {
       await user.click(screen.getByRole('menuitem', { name: view }))
       const dialog = await screen.findByRole('dialog')
       expect(dialog).toHaveTextContent(message)
-      await user.click(within(dialog).getByRole('button', { name: 'OK' }))
+      await user.click(within(dialog).getByRole('button', { name: button }))
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
       expect(activeBody()).toHaveAttribute('data-doc-view', 'design')
     }

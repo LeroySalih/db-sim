@@ -110,6 +110,25 @@ should never reach.
 - Calculated control whose expression can't be worked out (ui/forms/FormView CALC_ERROR; the reason is the control's tooltip): #Error
 - AutoNumber control on the new record (ui/forms/FormView, Access's own text): (New)
 
+### Form Design (Plan 4 Task 6)
+
+- Switching to Form View with unsaved changes, or a new form (ui/forms/FormDesign SAVE_FORM_FIRST; Yes/No): You must save the form first. Do you want to save it now?
+- Saving a form, or typing a field name as a Control Source, with no Record Source (ui/forms/ControlProps NO_RECORD_SOURCE): Choose a Record Source first.
+- Control Source typed as a field the Record Source does not have (ui/forms/ControlProps unknownFieldMessage): The Record Source 'tblBooks' has no field named 'Nope'.
+- Control Source typed as an expression that does not parse (ui/forms/ControlProps; reuses exprs/evaluate INVALID_SYNTAX): The expression you entered contains invalid syntax.
+- Name of a control already used on the form, any case (ui/forms/ControlProps duplicateControlMessage): There is already a control named 'txtTitle' on this form.
+- Name of a control left blank (ui/forms/ControlProps BLANK_CONTROL_NAME): A control must have a name.
+- Property sheet warning for a bound control whose field the Record Source lacks (ui/forms/ControlProps; Task 1's formSourceProblem wording): The field 'Author' used by the control 'txtAuthor' is not in 'qryCheap'.
+- Field list of a form with no Record Source (ui/forms/FormDesign NO_SOURCE_FIELD_LIST): This form has no Record Source. Choose one in the Property Sheet.
+- Field list of a form whose Record Source is missing (ui/forms/FormDesign; Task 1's missingSourceMessage): Cannot find the input table or query 'qryGone'.
+- Panes and their names (ui/forms/FormDesign; region names and titles): Field List (its list is named "Fields") / Property Sheet
+- Property sheet heading (ui/forms/ControlProps): Selection type: Form / Section / Label / Text Box / Check Box / Combo Box / Multiple selection; then the object's name
+- Property names (ui/forms/ControlProps; Access's own except where noted): Record Source, Default View (Single Form / Continuous Forms), Height, Name, Caption, Control Source, Format, Font Bold, Font Italic, Font Size, Text Align (General / Left / Center / Right), Row Source
+- Form selector button (ui/forms/ControlCanvas; accessible name of the box above the Form Header): Form selector
+- Section bars and section lists (ui/forms/ControlCanvas; Access's own section names): Form Header / Detail / Form Footer
+- A text box or combo box with no Control Source on the canvas (ui/forms/ControlCanvas; Access's own text): Unbound
+- Ribbon tab (ui/forms/FormDesign): Form Design; groups Views (View), Tools (Add Existing Fields), Controls (Label, Text Box, Check Box, Combo Box), Font (Bold, Italic, Align Left, Center, Align Right), Edit (Delete)
+
 ### Table Design
 
 - Switch an unsaved table design to Datasheet view (ui/design/TableDesign canSwitchView, Yes/No): You must save the table first. Do you want to save it now?
@@ -320,3 +339,7 @@ previous section.
 - Form View: bound controls in the Form Header/Footer show the current record but can't be edited there (Access lets you edit them).
 - Form View: Cancel on a query form's parameter prompts leaves the form open with no records (Access does not open the form).
 - Form View: opening a form puts the focus in its first control, already in edit (Access selects the control's text).
+- Form Design (Plan 4 Task 6): the toolbox adds a control at once below the last control of the selected section (Access lets you draw it); an unbound text box gets no attached label; the Form Header and Footer bars are always shown (height 0 until something is added or Height is set), where Access toggles them from the right-click menu.
+- Form Design: a typed Control Source must be a field of the Record Source or an expression that parses (Access accepts anything and shows #Name? in Form View); the Record Source is chosen from a list of tables and queries only (no SQL statement).
+- Form Design: Ctrl+Z undoes only the last design change (Access keeps many levels); a field from the field list gets a label plus a text box, check box (Yes/No) or combo box (a field with a lookup list, the list copied into the control's Row Source).
+- Form Design: Tab moves through the controls and on out of the canvas (it does not wrap); arrows move the selected controls 4px and Shift+arrows resize them (Access moves by one grid step, Ctrl+arrows by a pixel); section heights are set in the property sheet, not by dragging the section edge.
