@@ -578,6 +578,9 @@ Refusals are `{ errors: [{ path, message }] }` with isError; `<…>` marks a val
 - get_start_workspace howToUse: This is the database the pupil starts with. To make the model answer: copy model and data, apply the change the pupil must make, and send the result to set_example_solution.
 - New tool descriptions: get_scenario and get_start_workspace (mcp/tools/meta.ts, mcp/tools/exercise.ts); changed: list_units, get_unit, set_exercise_start (savedQueries/forms/reports point at "Database shapes"), set_example_solution, update_lesson (allowEmpty).
 - stderr only (stdio): Message larger than the limit (16 MB); stopping. (exit code 2) / Could not read a message: <reason> / This server needs Node 22.15 or newer (you have <version>). (exit code 1)
+- Check used too much memory (path "checks", review round 2): Checking this lesson used too much memory (more than <n> MB) and was stopped.[ It was running criterion "<id>", check <n>.] A reference query probably builds a huge result (recursive WITH, a cross join of many tables, randomblob, sorting very large values). Simplify the reference SQL.
+- Check worker could not start (path "checks"): The lesson checker could not be started[ (<it stopped while starting (exit code <n>)|it did not start within 60 s|<system error>>)], so the lesson was not checked. Make sure the project's packages are installed (npm install) and Node is 22.15 or newer, then start the server again.
+- Picture path not in lowercase (warning on edits; a problem in validate_lesson and publish_lesson): The image <src> must start with lowercase "lesson-assets/" (web addresses are case-sensitive): use the html that add_image returned.
 
 ### Lessons in the app (Plan 5 Task 5, task sidebar and src/content/load.ts)
 

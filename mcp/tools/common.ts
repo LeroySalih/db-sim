@@ -90,6 +90,11 @@ export const MSG = {
   checkCrash: (running?: string) =>
     `Checking this lesson stopped unexpectedly (it probably used too much memory).${running ? ` It was running ${running}.` : ''} A reference query probably never finishes (recursive WITH, a cross join of many tables, randomblob). Simplify the reference SQL.`,
   checkCancelled: 'The check was cancelled.',
+  checkMemory: (mb: number, running?: string) =>
+    `Checking this lesson used too much memory (more than ${n(mb)} MB) and was stopped.${running ? ` It was running ${running}.` : ''} A reference query probably builds a huge result (recursive WITH, a cross join of many tables, randomblob, sorting very large values). Simplify the reference SQL.`,
+  checkUnavailable: (reason?: string) =>
+    `The lesson checker could not be started${reason ? ` (${reason})` : ''}, so the lesson was not checked. Make sure the project's packages are installed (npm install) and Node is 22.15 or newer, then start the server again.`,
+  imageCase: (src: string) => `The image ${src} must start with lowercase "lesson-assets/" (web addresses are case-sensitive): use the html that add_image returned.`,
   moreWarnings: (count: number) => `… and ${count} more.`,
 }
 
@@ -236,17 +241,24 @@ export async function runCheck(ctx: ToolContext, lesson: Lesson, unitTitle: stri
     return await ctx.checker.check(lesson, unitTitle, ctx.signal)
   } catch (e) {
     if (!(e instanceof CheckFailure)) throw e
-    const message = e.kind === 'timeout' ? MSG.checkTimeout(ctx.checker.timeoutMs, e.running) : e.kind === 'crash' ? MSG.checkCrash(e.running) : MSG.checkCancelled
+    const message = e.kind === 'timeout' ? MSG.checkTimeout(ctx.checker.timeoutMs, e.running)
+      : e.kind === 'memory' ? MSG.checkMemory(ctx.checker.memoryMb, e.running)
+        : e.kind === 'crash' ? MSG.checkCrash(e.running)
+          : e.kind === 'unavailable' ? MSG.checkUnavailable(e.reason)
+            : MSG.checkCancelled
     throw new Refusal([{ path: 'checks', message }], echoLesson(lesson))
   }
 }
 
-/** `lesson-assets/…` pictures the text uses that are not stored. */
-export async function missingImages(ctx: ToolContext, html: string): Promise<string[]> {
-  const srcs = ctx.dom.imageSources(html).filter(s => s.startsWith('lesson-assets/'))
+/**
+ * Problems with the text's lesson pictures (the sanitiser accepts the folder name in any case): a src that is
+ * not exactly `lesson-assets/…` in lowercase, or a picture that is not stored. One message per picture.
+ */
+export async function imageProblems(ctx: ToolContext, html: string): Promise<string[]> {
+  const srcs = [...new Set(ctx.dom.imageSources(html).filter(s => s.toLowerCase().startsWith('lesson-assets/')))]
   if (srcs.length === 0) return []
   const have = new Set(await ctx.store.listAssets())
-  return [...new Set(srcs.filter(s => !have.has(s)))]
+  return srcs.flatMap(src => (!src.startsWith('lesson-assets/') ? [MSG.imageCase(src)] : have.has(src) ? [] : [MSG.missingImage(src)]))
 }
 
 /** The dry run plus the publishing rules for the text: it must show something, and its pictures must exist. */
@@ -254,7 +266,7 @@ export async function fullReport(ctx: ToolContext, lesson: Lesson, unitTitle: st
   const report = checked ?? await runCheck(ctx, lesson, unitTitle)
   const text = [
     ...(ctx.dom.isEmpty(lesson.bodyHtml) ? [MSG.emptyBody] : []),
-    ...(await missingImages(ctx, lesson.bodyHtml)).map(MSG.missingImage),
+    ...(await imageProblems(ctx, lesson.bodyHtml)),
   ]
   return text.length ? { ...report, ok: false, problems: [...text, ...report.problems] } : report
 }

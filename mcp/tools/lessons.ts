@@ -6,7 +6,7 @@ import { LIMITS, slugify } from '../../src/content/validate'
 import { SANITIZE_LIMITS } from '../../src/content/sanitize'
 import type { Lesson } from '../../src/content/types'
 import {
-  MAX_RETRIES, MSG, Refusal, capWarnings, checkLessonFits, done, echoLesson, loadLesson, loadUnit, missingImages, optRevision, sameTitle,
+  MAX_RETRIES, MSG, Refusal, capWarnings, checkLessonFits, done, echoLesson, loadLesson, loadUnit, imageProblems, optRevision, sameTitle,
   storeErrors, unreadableLesson, updateLesson, type ToolContext, type ToolDef,
 } from './common'
 import { expectedRevisionArg, orderProblems, unitIdArg } from './units'
@@ -36,7 +36,7 @@ export async function cleanBody(ctx: ToolContext, html: string): Promise<{ html:
   if (s.error !== undefined) throw new Refusal([{ path: 'bodyHtml', message: s.error }])
   if (s.html.length > LIMITS.bodyHtml) throw new Refusal([{ path: 'bodyHtml', message: LMSG.tooLongAfterCleaning(s.html.length) }])
   const empty = ctx.dom.isEmpty(s.html)
-  const warnings = [...s.removed, ...(await missingImages(ctx, s.html)).map(MSG.missingImage)]
+  const warnings = [...s.removed, ...(await imageProblems(ctx, s.html))]
   if (empty && html.trim() !== '' && (s.removed.length > 0 || !ctx.dom.isEmpty(html))) warnings.push(LMSG.nowEmpty)
   return { html: s.html, warnings, empty }
 }

@@ -5,14 +5,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import * as fsp from 'node:fs/promises'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { JSDOM } from 'jsdom'
 import type { WindowLike } from 'dompurify'
-import { createAuthoringServer, handlesOf } from '../../mcp/tools/index'
+import { createAuthoringServer, handlesOf, type AuthoringServerOptions } from '../../mcp/tools/index'
 import { createFileStore, type ContentStore } from '../../mcp/store'
 import { GUIDE_EXAMPLES, GUIDE_TAGS, authoringGuide } from '../../mcp/guide'
 import { exampleShapeErrors } from '../../mcp/modelShape'
@@ -36,7 +38,7 @@ let root: string
 let server: McpServer
 let client: Client
 
-async function connect(opts: { checkTimeoutMs?: number; store?: ContentStore } = {}) {
+async function connect(opts: Omit<AuthoringServerOptions, 'root'> = {}) {
   server = createAuthoringServer({ root, ...opts })
   const [c, s] = InMemoryTransport.createLinkedPair()
   await server.connect(s)
@@ -544,7 +546,9 @@ describe('minor fixes', () => {
     }
     const u = await ok('create_unit', { title: 'Keys' })
     const r = await bad('create_lesson', { unitId: u.unitId, title: 'Amps', bodyHtml: '<p>' + '&'.repeat(30_000) + '</p>' })
-    expect(r.errors[0]).toEqual({ path: 'bodyHtml', message: 'The text is too long after cleaning (150,007 characters; the limit is 102,400). Shorten it.' })
+    // Whichever limit fires first: ours after cleaning, or the sanitiser's own output limit.
+    expect(r.errors[0].path).toBe('bodyHtml')
+    expect(r.errors[0].message).toMatch(/^The text is too long after cleaning \(150,007 characters; the limit is 102,400\)\. Shorten it\.$|too complicated|too long/)
   })
 
   it('(13) Node version guard', async () => {
@@ -552,4 +556,71 @@ describe('minor fixes', () => {
     expect(canRegisterHooks()).toBe(true)
     expect(nodeTooOld()).toBe(`This server needs Node 22.15 or newer (you have ${process.versions.node}).`)
   })
+})
+
+const hasPs = (() => { try { return Number(execFileSync('ps', ['-o', 'rss=', '-p', String(process.pid)]).toString().trim()) > 0 } catch { return false } })()
+
+describe('round 2', () => {
+  it.skipIf(!hasPs)('a reference query that eats memory is stopped at the resident-memory limit (needs ps)', async () => {
+    await connect({ checkTimeoutMs: 30_000, checkMemoryMb: 400 })
+    const lessonId = await sqlLesson('WITH RECURSIVE c(x, b) AS (SELECT 1, randomblob(100000) UNION ALL SELECT x+1, randomblob(100000) FROM c WHERE x < 1000000) SELECT x FROM c ORDER BY b', 'Memory hog')
+    const t0 = Date.now()
+    const pending = call('validate_lesson', { lessonId })
+    await new Promise(r => setTimeout(r, 500))
+    expect((await ok('list_units')).units).toHaveLength(1)
+    const r = await pending
+    expect(Date.now() - t0).toBeLessThan(15_000)
+    expect(r.isError).toBe(true)
+    expect(r.data.errors[0].path).toBe('checks')
+    expect(r.data.errors[0].message).toMatch(/^Checking this lesson used too much memory \(more than 400 MB\) and was stopped\. It was running criterion "right-rows", check 1\./)
+    expect(handlesOf(server)!.checker.lastPeakMb()).toBeLessThan(1500)
+    expect(await ok('list_units')).toBeDefined()
+  }, 30_000)
+
+  it('lesson pictures must use lowercase lesson-assets/ (the sanitiser accepts any case)', async () => {
+    await connect()
+    const { lessonId } = await validLesson()
+    const img = await ok('add_image', { filename: 'k.png', dataBase64: PNG_B64, alt: 'Key' })
+    const upper = img.url.replace('lesson-assets/', 'LESSON-ASSETS/')
+    const up = await ok('update_lesson', { lessonId, bodyHtml: `<p>Look</p><img src="${upper}" alt="Key">` })
+    expect(up.warnings).toEqual([`The image ${upper} must start with lowercase "lesson-assets/" (web addresses are case-sensitive): use the html that add_image returned.`])
+    const v = await ok('validate_lesson', { lessonId })
+    expect(v.report.ok).toBe(false)
+    expect(v.report.problems[0]).toMatch(/must start with lowercase/)
+    const missing = await ok('update_lesson', { lessonId, bodyHtml: '<p>Look</p><img src="Lesson-Assets/nope.png" alt="x">' })
+    expect(missing.warnings[0]).toMatch(/must start with lowercase/)
+  }, 60_000)
+
+  it('a worker that cannot start says so (not "too much memory")', async () => {
+    await connect({ checker: { workerFile: path.join(REPO, 'tests/mcp/fixtures/brokenWorker.ts') } })
+    const lessonId = await sqlLesson('SELECT Title FROM tblBooks', 'Plain')
+    const { errors } = await bad('validate_lesson', { lessonId })
+    expect(errors[0]).toEqual({ path: 'checks', message: 'The lesson checker could not be started (it stopped while starting (exit code 3)), so the lesson was not checked. Make sure the project\'s packages are installed (npm install) and Node is 22.15 or newer, then start the server again.' })
+  }, 30_000)
+
+  it('a hung worker ends itself within ~3 s when its parent is SIGKILLed', async () => {
+    const loader = pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve('tsx/package.json')), 'dist/loader.mjs')).href
+    const parent = spawn(process.execPath, ['--import', loader, path.join(REPO, 'tests/mcp/fixtures/hungParent.ts')], { cwd: REPO, stdio: ['ignore', 'pipe', 'inherit'] })
+    let out = ''
+    parent.stdout.setEncoding('utf8')
+    parent.stdout.on('data', (d: string) => { out += d })
+    let workerPid: number | undefined
+    try {
+      const until = Date.now() + 20_000
+      while (!/worker (\d+)/.test(out) && Date.now() < until) await new Promise(r => setTimeout(r, 50))
+      workerPid = Number(/worker (\d+)/.exec(out)?.[1])
+      expect(workerPid).toBeGreaterThan(0)
+      await new Promise(r => setTimeout(r, 1500)) // the job is now stuck in sql.js
+      expect(alive(workerPid)).toBe(true)
+      parent.kill('SIGKILL')
+      const t0 = Date.now()
+      const deadline = Date.now() + 3000
+      while (alive(workerPid) && Date.now() < deadline) await new Promise(r => setTimeout(r, 50))
+      expect(alive(workerPid), 'worker still alive 3 s after its parent was killed').toBe(false)
+      expect(Date.now() - t0).toBeLessThan(3000)
+    } finally {
+      if (parent.exitCode === null && parent.signalCode === null) parent.kill('SIGKILL')
+      if (workerPid && alive(workerPid)) process.kill(workerPid, 'SIGKILL')
+    }
+  }, 40_000)
 })

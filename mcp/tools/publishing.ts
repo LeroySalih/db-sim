@@ -1,7 +1,7 @@
 // validate_lesson, publish_lesson, unpublish_lesson. A lesson is published only when it has text and the
 // dry run (checkLesson, with the stored model answer) finds no problems: every checked criterion fails at
 // the start and passes with the model answer, and every reference SQL runs on the visible and hidden data.
-import { MSG, Refusal, capWarnings, done, echoLesson, fullReport, loadLesson, loadUnit, missingImages, runCheck, storeErrors, type ToolDef } from './common'
+import { MSG, Refusal, capWarnings, done, echoLesson, fullReport, loadLesson, loadUnit, imageProblems, runCheck, storeErrors, type ToolDef } from './common'
 import { lessonIdArg } from './lessons'
 import { PUBLISH_NOTE } from '../guide'
 
@@ -40,7 +40,7 @@ export const publishingTools: ToolDef[] = [
       if (!report.ok) {
         const errors = [
           ...(ctx.dom.isEmpty(lesson.bodyHtml) ? [{ path: 'bodyHtml', message: MSG.emptyBody }] : []),
-          ...(await missingImages(ctx, lesson.bodyHtml)).map(src => ({ path: 'bodyHtml', message: MSG.missingImage(src) })),
+          ...(await imageProblems(ctx, lesson.bodyHtml)).map(message => ({ path: 'bodyHtml', message })),
           ...(checks.ok ? [] : [{ path: 'exercise', message: PMSG.refused(checks.problems.length) }]),
         ]
         throw new Refusal(errors, { ...echoLesson(lesson), report })

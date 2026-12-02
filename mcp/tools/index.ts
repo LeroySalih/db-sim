@@ -10,7 +10,7 @@ import { CallToolRequestSchema, type CallToolResult } from '@modelcontextprotoco
 import { z } from 'zod'
 import type { ContentError } from '../../src/content/types'
 import { createFileStore, type ContentStore } from '../store'
-import { createChecker, type Checker } from '../checker'
+import { createChecker, type Checker, type CheckerOptions } from '../checker'
 import { GUIDE_URI, authorLessonPrompt, authoringGuide } from '../guide'
 import { MSG, Refusal, refuse, refused, type ToolContext, type ToolDef } from './common'
 import { createLessonDom } from './dom'
@@ -96,6 +96,10 @@ export interface AuthoringServerOptions {
   store?: ContentStore
   /** Time limit of one lesson dry run; default LESSON_CHECK_TIMEOUT_MS or 20 s. */
   checkTimeoutMs?: number
+  /** Resident memory limit of the check worker in MB; default LESSON_CHECK_MEMORY_MB or 1024. */
+  checkMemoryMb?: number
+  /** Options for the check worker itself (tests). */
+  checker?: CheckerOptions
 }
 
 export interface AuthoringServerHandles {
@@ -109,7 +113,7 @@ export const handlesOf = (server: McpServer): AuthoringServerHandles | undefined
 
 export function createAuthoringServer(opts: AuthoringServerOptions): McpServer {
   const dom = createLessonDom()
-  const checker = createChecker({ timeoutMs: opts.checkTimeoutMs })
+  const checker = createChecker({ timeoutMs: opts.checkTimeoutMs, memoryMb: opts.checkMemoryMb, ...opts.checker })
   const ctx: ToolContext = { store: opts.store ?? createFileStore(opts.root, { window: dom.window }), dom, checker }
   const inFlight = new Set<Promise<unknown>>()
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: AMSG.instructions })
