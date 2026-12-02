@@ -229,6 +229,11 @@ export function checkNoInvalidData(model: DatabaseModel, db: AccessDb, c: CheckO
   if (!t) return noTable(c.table)
   // AutoNumbers are never typed in; input masks change the stored form, so they're not re-checked.
   const fields = t.fields.filter((f) => f.type !== 'AutoNumber').map((f) => ({ ...f, inputMask: undefined }))
+  // A rule the simulator can't evaluate may still be valid Access; don't blame the pupil.
+  for (const f of fields) {
+    const problem = validationRuleProblem(db, f)
+    if (problem !== null) return unsure(`Couldn't check the data in ${t.name}: the rule on ${f.name} can't be evaluated (${problem}).`)
+  }
   const problems: string[] = []
   readRows(db, t).forEach((row, i) => {
     for (const f of fields) {

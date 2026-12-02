@@ -13,6 +13,8 @@ should never reach.
 
 ### Object names and the navigation pane
 
+- Checking a task threw an unexpected error (tasks/runTaskChecks): Something went wrong while checking this task. Your work is safe — try Check again.
+
 - Table or query name is blank (workspace/checkObjectName): Enter a name for the object.
 - Table or query name has a leading/trailing space (checkObjectName): A name cannot start or end with a space.
 - Table or query name over 64 characters (checkObjectName): A name can be no longer than 64 characters.

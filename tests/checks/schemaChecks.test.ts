@@ -250,3 +250,9 @@ test('an unexpected error inside one check gives unsure, not fail', async () => 
   expect(results[0].status).toBe('unsure')
   expect(results[1].status).toBe('pass')
 })
+
+test('checkNoInvalidData gives unsure for an unevaluable rule', async () => {
+  const r = await one({ id: 'n', kind: 'noInvalidData', table: 'tblMembers' }, pupil(withField('tblMembers', 'Year', { validationRule: '>>>' })))
+  expect(r.status).toBe('unsure')
+  expect(r.message).toContain('Year')
+})
