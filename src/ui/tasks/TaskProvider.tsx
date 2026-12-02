@@ -18,6 +18,7 @@ import {
   resetAll as resetAllSession,
   resetTask as resetTaskSession,
   selectTask,
+  setSelfCheck as setSelfCheckSession,
   showNextHint,
   toSavedProgress,
   updateWorkspace,
@@ -77,6 +78,8 @@ export interface TasksApi {
   select: (id: string) => Promise<boolean>
   check: () => Promise<TaskRun | null>
   hint: () => void
+  /** Ticks or unticks a self-check criterion of the current lesson (saved with the task). */
+  setSelfCheck: (criterionId: string, ticked: boolean) => void
   resetTask: () => Promise<boolean>
   resetAll: () => Promise<boolean>
   exportProgress: () => Promise<void>
@@ -131,7 +134,7 @@ function downloadExport(text: string) {
 
 /** Whether the session holds anything an import would overwrite. */
 function hasProgress(s: TaskSession): boolean {
-  return s.events.length > 0 || Object.values(s.tasks).some((t) => t.touched || t.passed || t.hintsShown > 0)
+  return s.events.length > 0 || Object.values(s.tasks).some((t) => t.touched || t.passed || t.hintsShown > 0 || (t.selfChecks?.length ?? 0) > 0)
 }
 
 // ---- provider -------------------------------------------------------------------------------
@@ -463,6 +466,18 @@ function LoadedTasks({
     void persistNow()
   }, [markDirty, persistNow, setSession, taskSet])
 
+  const setSelfCheck = useCallback(
+    (criterionId: string, ticked: boolean) => {
+      const s = sessionRef.current
+      const next = setSelfCheckSession(s, s.currentTaskId, criterionId, ticked, taskSet)
+      if (next === s) return
+      setSession(next)
+      markDirty(s.currentTaskId)
+      void persistNow()
+    },
+    [markDirty, persistNow, setSession, taskSet],
+  )
+
   const ask = useCallback(async (message: string) => {
     const app = appRef.current
     if (!app) return true
@@ -575,6 +590,7 @@ function LoadedTasks({
       select,
       check,
       hint,
+      setSelfCheck,
       resetTask,
       resetAll,
       exportProgress,
@@ -582,7 +598,7 @@ function LoadedTasks({
       registerApp,
       onWorkspaceChange,
     }),
-    [taskSet, session, current, mountKey, store, anotherTab, saveFailed, checkView, notice, select, check, hint, resetTask, resetAll, exportProgress, importProgress, registerApp, onWorkspaceChange],
+    [taskSet, session, current, mountKey, store, anotherTab, saveFailed, checkView, notice, select, check, hint, setSelfCheck, resetTask, resetAll, exportProgress, importProgress, registerApp, onWorkspaceChange],
   )
   return <TasksContext.Provider value={api}>{children}</TasksContext.Provider>
 }

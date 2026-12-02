@@ -1,12 +1,17 @@
 // The task sidebar (inside the Plan 2 shell's `sidebar` slot): which task, progress, the task list,
 // instructions and hints, Check / Hint / Reset task / More, and Check's results. It collapses to a
 // thin rail so documents get the width back. It also hosts the bridge that tells the task layer
-// about the app's workspace (see ./TaskProvider).
+// about the app's workspace (see ./TaskProvider). For a lesson (Plan 5) it also shows the lesson
+// text (./LessonPanel) and the success criteria checklist, ticked from the last Check's results.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useApp } from '../../app/store'
+import type { CheckResult } from '../../checks/types'
+import type { TaskRun } from '../../tasks/run'
 import { progressOf } from '../../tasks/session'
+import type { LessonInfo } from '../../tasks/types'
 import { useViewHost } from '../viewHost'
 import { CheckResults } from './CheckResults'
+import { LessonPanel } from './LessonPanel'
 import { TaskList } from './TaskList'
 import { ANOTHER_TAB, SAVE_FAILED, SAVE_FIRST, STORAGE_UNAVAILABLE, useTasks, type TasksApi } from './TaskProvider'
 import './sidebar.css'
@@ -50,6 +55,85 @@ function withFocusAfterRemount(target: FocusTarget, action: () => Promise<boolea
 function rich(text: string): ReactNode {
   return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
     part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <Fragment key={i}>{part}</Fragment>,
+  )
+}
+
+// ---- success criteria (lessons) -----------------------------------------------------------------
+
+export type CriterionStatus = 'pass' | 'fail' | 'unsure' | 'notChecked'
+
+// Drafted wording (docs/superpowers/plans/ui-wording-for-review.md, "Lessons in the app").
+export const CRITERIA_HEADING = 'Success criteria'
+export const CRITERION_STATUS: Record<CriterionStatus, { sign: string; text: string }> = {
+  pass: { sign: '✓', text: 'passed' },
+  fail: { sign: '✗', text: 'not passed' },
+  unsure: { sign: '?', text: "couldn't be checked" },
+  notChecked: { sign: '–', text: 'not checked yet' },
+}
+export const DEV_PROBLEMS_LABEL = 'Lesson files that could not be used'
+export const DEV_PROBLEMS_INTRO = 'Development only: these lesson files could not be used, so pupils will not see them.'
+
+/**
+ * A criterion's status from the last Check: it passes when all its checks pass, fails when any fails,
+ * otherwise it couldn't be checked (an unsure check, or a check with no result). Before a Check: not
+ * checked yet.
+ */
+export function criterionStatus(checkIds: string[], run: TaskRun | null): CriterionStatus {
+  if (!run) return 'notChecked'
+  const byId = new Map<string, CheckResult['status']>(run.results.map((r) => [r.checkId, r.status]))
+  const statuses = checkIds.map((id) => byId.get(id))
+  if (statuses.some((s) => s === 'fail')) return 'fail'
+  if (statuses.length === 0 || statuses.some((s) => s !== 'pass')) return 'unsure'
+  return 'pass'
+}
+
+function SuccessCriteria({ lesson, run, ticked, onTick }: { lesson: LessonInfo; run: TaskRun | null; ticked: string[]; onTick: (id: string, on: boolean) => void }) {
+  if (lesson.criteria.length === 0) return null
+  return (
+    <div className="ts-criteria">
+      <h3 id="ts-criteria-title" className="ts-criteria-title">
+        {CRITERIA_HEADING}
+      </h3>
+      <ul className="ts-criteria-list" role="list" aria-labelledby="ts-criteria-title">
+        {lesson.criteria.map((c) => {
+          if (c.selfCheck) {
+            return (
+              <li key={c.id} className="ts-criterion ts-criterion-self">
+                <label>
+                  <input type="checkbox" checked={ticked.includes(c.id)} onChange={(e) => onTick(c.id, e.target.checked)} />
+                  <span>{c.text}</span>
+                </label>
+              </li>
+            )
+          }
+          const status = criterionStatus(c.checkIds, run)
+          return (
+            <li key={c.id} className={`ts-criterion ts-criterion-${status}`}>
+              <span className="ts-criterion-mark" aria-hidden="true">
+                {CRITERION_STATUS[status].sign}
+              </span>
+              <span className="ts-criterion-text">{c.text}</span>
+              <span className="ts-sr-only">{CRITERION_STATUS[status].text}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/** Content files that could not be used: shown only in development builds. */
+function DevProblems({ problems }: { problems: string[] | undefined }) {
+  if (!import.meta.env.DEV || !problems?.length) return null
+  return (
+    <section className="ts-banner ts-banner-warn ts-dev-problems" aria-label={DEV_PROBLEMS_LABEL}>
+      <p>{DEV_PROBLEMS_INTRO}</p>
+      <ul>
+        {problems.map((p, i) => (
+          <li key={i}>{p}</li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -226,16 +310,31 @@ export function TaskSidebar({ mountKey }: { mountKey: string }) {
       </div>
 
       <Banners t={t} />
+      <DevProblems problems={taskSet.problems} />
 
-      <TaskList tasks={taskSet.tasks} session={session} onSelect={(id) => withFocusAfterRemount('list', () => t.select(id))} />
+      <TaskList
+        tasks={taskSet.tasks}
+        units={taskSet.units}
+        session={session}
+        onSelect={(id) => withFocusAfterRemount('list', () => t.select(id))}
+      />
 
       <section className="ts-task" aria-labelledby="ts-task-title">
         <h2 id="ts-task-title" className="ts-title">
           {current.title}
         </h2>
+        {current.lesson && <LessonPanel task={current} />}
         {current.instructions.map((p, i) => (
           <p key={i}>{rich(p)}</p>
         ))}
+        {current.lesson && (
+          <SuccessCriteria
+            lesson={current.lesson}
+            run={view?.kind === 'run' ? view.run : null}
+            ticked={state?.selfChecks ?? []}
+            onTick={t.setSelfCheck}
+          />
+        )}
         {hintsShown > 0 && (
           <div className="ts-hints">
             <p className="ts-hint-count">{`Hint ${hintsShown} of ${current.hints.length}`}</p>

@@ -554,6 +554,25 @@ Refusals are `{ errors: [{ path, message }] }` with isError; `<…>` marks a val
 - Prompt author_lesson (title "Author a lesson"; args unitTitle, learningGoal): a 9-step walk-through beginning "Write one lesson for the database simulator, in the unit "<unitTitle>", so that pupils can: <learningGoal>" (full text in mcp/guide.ts, authorLessonPrompt).
 - Guide guide://authoring (generated; section titles only): Authoring units and lessons for the database simulator; Workflow; Units; Lessons; Lesson text (HTML); Pictures; The exercise: the start database; Writing success criteria for pupils; Check kinds (one subsection per kind, from describe_check_kinds); The model answer; Validation and publishing; Making it live: commit and push; Errors, revisions and retries; Tool reference (generated from the tool list).
 
+### Lessons in the app (Plan 5 Task 5, task sidebar and src/content/load.ts)
+
+- Unit headings in the task list (ui/tasks/TaskList): the built-in tasks are under "Guided practice", then each published unit under its own title (the teacher's words). Each unit is a group named by its title (the visible heading is not read twice). With no published lessons there are no headings: one plain list as before. Lessons are numbered on from the built-in tasks ("Task 20: <lesson title>"), and the header counts every task ("Task 20 of 21", "3 of 21 done").
+- Lesson text toggle (ui/tasks/LessonPanel): a button "Lesson" with ▾ (open) or ▸ (closed), read as "Lesson, expanded/collapsed". Open by default; a lesson the pupil closes stays closed for the rest of the visit (not saved).
+- Success criteria heading (ui/tasks/TaskSidebar): Success criteria
+- Criterion status (ui/tasks/TaskSidebar; mark shown, word read by screen readers only): ✓ passed / ✗ not passed / ? couldn't be checked / – not checked yet. Before the first Check, and after switching task, every criterion says "not checked yet".
+- Self-check criteria (ui/tasks/TaskSidebar): a tick box labelled with the criterion's text (the teacher's words); the tick is saved with the task and does not count towards passing.
+- Development-only banner (ui/tasks/TaskSidebar; only in development builds; region "Lesson files that could not be used"): Development only: these lesson files could not be used, so pupils will not see them. Then one line per file (below).
+- Console warning (src/tasks/index.ts, every build): Some lesson files could not be used: <one line per file>
+- Lesson text not shown (ui/tasks/LessonPanel, development console only): The text of lesson:<id> was not shown: <sanitiser message>
+- File not valid JSON / not a lesson (src/content/load): <file>: the file is not valid lesson data (is it valid JSON?), so it was skipped.
+- Unit file not valid JSON (src/content/load): <file>: the file is not valid unit data (is it valid JSON?), so it was skipped.
+- Stray file (src/content/load): <file>: not a unit or lesson file, so it was ignored.
+- Invalid unit or lesson (src/content/load): <file>: <path>: <validator message>[; <path>: <message>; <path>: <message>][ (and N more)]
+- Unit in the wrong folder (src/content/load): The unit id "<id>" does not match its folder "<folder>".
+- Lesson without a unit file (src/content/load): <file>: its unit "<unitId>" has no unit.json, so it was skipped.
+- Lesson id used twice (src/content/load): <file>: the lesson id "<id>" is already used by <first file>, so it was skipped.
+- Lesson that does not compile (src/content/load): <file>: the lesson could not be used: <path>: <compiler message>[; …][ (and N more)]
+
 ## Check in real Access
 
 Wording to confirm against UK Access:

@@ -13,6 +13,8 @@ export interface TaskState {
   passedAt?: string
   lastModified: string
   touched: boolean
+  /** A lesson's self-check criteria the pupil has ticked (not workspace changes; never counted for passing). */
+  selfChecks?: string[]
 }
 
 export interface TaskSession {
@@ -23,6 +25,9 @@ export interface TaskSession {
 }
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** The ids of the task's self-check criteria (none for a built-in task). */
+const selfCheckIds = (task: TaskDef): Set<string> => new Set((task.lesson?.criteria ?? []).filter((c) => c.selfCheck).map((c) => c.id))
 
 function freshState(task: TaskDef): TaskState {
   return { workspace: startWorkspace(task), hintsShown: 0, passed: false, lastModified: '', touched: false }
@@ -46,6 +51,10 @@ export function newSession(taskSet: TaskSet, saved?: SavedProgress | null): Task
       touched: !sameJson(ws, startWorkspace(task)),
     }
     if (s.passedAt !== undefined) st.passedAt = s.passedAt
+    // Ticks for criteria the lesson no longer has (or that are no longer self-checks) are dropped.
+    const own = selfCheckIds(task)
+    const ticks = (s.selfChecks ?? []).filter((id) => own.has(id))
+    if (ticks.length) st.selfChecks = ticks
     tasks[task.id] = st
   }
   const known = (id: string | null | undefined): id is string => !!id && id in tasks
@@ -78,6 +87,19 @@ export function showNextHint(s: TaskSession, id: string, task: TaskDef): TaskSes
   return withTask(s, id, { hintsShown: cur.hintsShown + 1 })
 }
 
+/**
+ * Ticks or unticks one of a lesson's self-check criteria. Anything else (a built-in task, a checked
+ * criterion, an unknown id, no change) returns the session unchanged.
+ */
+export function setSelfCheck(s: TaskSession, id: string, criterionId: string, ticked: boolean, taskSet: TaskSet): TaskSession {
+  const cur = s.tasks[id]
+  const task = taskSet.tasks.find((t) => t.id === id)
+  if (!cur || !task || !selfCheckIds(task).has(criterionId)) return s
+  const had = cur.selfChecks ?? []
+  if (had.includes(criterionId) === ticked) return s
+  return withTask(s, id, { selfChecks: ticked ? [...had, criterionId] : had.filter((c) => c !== criterionId) })
+}
+
 /** Appends the event. `passed` becomes true on the first passing attempt and stays true. */
 export function recordAttempt(s: TaskSession, id: string, run: TaskRun, now: string): TaskSession {
   const cur = s.tasks[id]
@@ -105,16 +127,18 @@ export function progressOf(s: TaskSession, taskSet: TaskSet): { passed: number; 
   return { passed: taskSet.tasks.filter((t) => s.tasks[t.id]?.passed).length, total: taskSet.tasks.length }
 }
 
-/** Saves tasks the pupil has worked on (touched, hinted or passed); untouched ones restart from the snapshot. */
+/** Saves tasks the pupil has worked on (touched, hinted, passed or ticked); untouched ones restart from the snapshot. */
 export function toSavedProgress(s: TaskSession, taskSet: TaskSet): SavedProgress {
   const tasks: Record<string, SavedTask> = {}
   for (const task of taskSet.tasks) {
     const t = s.tasks[task.id]
-    if (!t || !(t.touched || t.hintsShown > 0 || t.passed)) continue
+    const ticks = t?.selfChecks ?? []
+    if (!t || !(t.touched || t.hintsShown > 0 || t.passed || ticks.length > 0)) continue
     const out: SavedTask = {
       taskId: task.id, workspace: structuredClone(t.workspace), hintsShown: t.hintsShown, passed: t.passed, lastModified: t.lastModified,
     }
     if (t.passedAt !== undefined) out.passedAt = t.passedAt
+    if (ticks.length) out.selfChecks = [...ticks]
     tasks[task.id] = out
   }
   return {

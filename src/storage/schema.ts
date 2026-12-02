@@ -8,6 +8,8 @@ export interface SavedTask {
   passed: boolean
   passedAt?: string
   lastModified: string
+  /** Ids of the lesson's self-check criteria the pupil has ticked (Plan 5; absent when none). */
+  selfChecks?: string[]
 }
 
 export interface SavedProgress {
@@ -38,6 +40,9 @@ export interface Store {
 }
 
 export const SCHEMA_VERSION = 1
+
+/** At most this many self-check ticks are kept per saved task (a lesson has at most 12 criteria). */
+export const MAX_SELF_CHECKS = 50
 
 export type ProgressResult = { ok: true; progress: SavedProgress } | { ok: false; reason: string }
 
@@ -82,6 +87,11 @@ export function cleanSavedTask(t: unknown): SavedTask | null {
     taskId: t.taskId, workspace: t.workspace, hintsShown: t.hintsShown, passed: t.passed, lastModified: t.lastModified,
   }
   if (isStr(t.passedAt)) out.passedAt = t.passedAt
+  // Optional (Plan 5): kept only as a list of short strings, without repeats; anything else is dropped.
+  if (Array.isArray(t.selfChecks)) {
+    const ids = [...new Set(t.selfChecks.filter((x): x is string => isStr(x) && x.length > 0 && x.length <= 64))].slice(0, MAX_SELF_CHECKS)
+    if (ids.length) out.selfChecks = ids
+  }
   return out
 }
 

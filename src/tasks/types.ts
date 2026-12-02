@@ -26,11 +26,22 @@ export interface LessonInfo {
   criteria: { id: string; text: string; selfCheck?: true; checkIds: string[] }[]
 }
 
+/** A heading in the task list and the tasks under it, in order (src/content/load.ts). */
+export interface TaskUnit {
+  id: string
+  title: string
+  taskIds: string[]
+}
+
 export interface TaskSet {
   id: string
   version: number
   title: string
   tasks: TaskDef[]
+  /** The unit headings of the task list, in order, covering every task (absent: one plain list). */
+  units?: TaskUnit[]
+  /** Content files that could not be used (shown in a development-only banner). */
+  problems?: string[]
 }
 
 export interface AttemptEvent {

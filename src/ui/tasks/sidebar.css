@@ -308,3 +308,194 @@
 .ts-results-area:empty {
   margin-top: -8px;
 }
+
+/* ---- Units, lessons and success criteria (Plan 5) ------------------------------------------- */
+
+/* The grouped task list: one scrolling box (.ts-list) holding a heading and list per unit. */
+.ts-unit-title {
+  padding: 4px 6px 2px;
+  font-size: 0.85em;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--bg-panel);
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.ts-unit-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ts-lesson {
+  margin: 0 0 6px;
+}
+
+.ts-lesson-toggle {
+  font: inherit;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 2px 4px;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ts-lesson-toggle:hover {
+  background: var(--bg-hover);
+}
+
+.ts-lesson-chevron {
+  min-width: 1em;
+  color: var(--text-muted);
+}
+
+.ts-criteria {
+  margin-top: 8px;
+}
+
+.ts-criteria-title {
+  font-size: 1em;
+  margin: 0 0 4px;
+}
+
+.ts-criteria-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ts-criterion {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  line-height: 1.4;
+}
+
+.ts-criterion-mark {
+  font-weight: 700;
+  min-width: 1em;
+  color: var(--text-muted);
+}
+
+.ts-criterion-pass .ts-criterion-mark {
+  color: var(--success);
+}
+
+.ts-criterion-fail .ts-criterion-mark {
+  color: var(--danger);
+}
+
+.ts-criterion-self label {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.ts-criterion-self input {
+  margin: 3px 0 0;
+}
+
+.ts-dev-problems ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* The lesson text (LessonPanel) and the lesson-* classes lesson authors may use. SAFETY: authors can
+   put any lesson-* class on their own elements, so these rules may only set typography, spacing,
+   colour and borders: never position (fixed/absolute/sticky/relative), z-index, overlays, transforms,
+   display:none or sizes that could cover or hide the app. */
+.lesson-body {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.lesson-body[hidden] {
+  display: none;
+}
+
+.lesson-body h2,
+.lesson-body h3,
+.lesson-body h4 {
+  font-size: 1em;
+  margin: 8px 0 4px;
+}
+
+.lesson-body p,
+.lesson-body ul,
+.lesson-body ol,
+.lesson-body pre,
+.lesson-body blockquote,
+.lesson-body table {
+  margin: 0 0 6px;
+}
+
+.lesson-body ul,
+.lesson-body ol {
+  padding-left: 18px;
+}
+
+.lesson-body img {
+  max-width: 100%;
+  height: auto;
+}
+
+.lesson-body code,
+.lesson-body pre {
+  font-family: var(--font-mono);
+}
+
+.lesson-body pre {
+  white-space: pre-wrap;
+}
+
+.lesson-body blockquote {
+  padding-left: 8px;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.lesson-body table {
+  border-collapse: collapse;
+}
+
+.lesson-body th,
+.lesson-body td {
+  padding: 2px 4px;
+  border: var(--border-width) solid var(--border);
+  text-align: left;
+}
+
+.lesson-body .lesson-note,
+.lesson-body .lesson-tip,
+.lesson-body .lesson-warn {
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--border-strong);
+  background: var(--bg-panel);
+}
+
+.lesson-body .lesson-tip {
+  border-left-color: var(--success);
+  background: var(--success-bg);
+}
+
+.lesson-body .lesson-warn {
+  border-left-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.lesson-body .lesson-code {
+  font-family: var(--font-mono);
+}
