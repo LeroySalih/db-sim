@@ -1,0 +1,75 @@
+/* The lessons page (/lessons). Chrome, cards and buttons come from site.css. */
+.lp-lead {
+  margin-top: 20px !important;
+}
+
+.lp-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+.lp-unit {
+  scroll-margin-top: 90px;
+  padding-bottom: 56px;
+}
+
+.lp-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 24px;
+}
+
+.lp-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.lp-card-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.lp-num {
+  margin-bottom: 0 !important;
+}
+
+.lp-skill {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.lp-summary {
+  flex: 1;
+}
+
+.lp-open {
+  align-self: flex-start;
+  margin-top: 20px;
+}
+
+.lp-free {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 24px;
+}
+
+.lp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

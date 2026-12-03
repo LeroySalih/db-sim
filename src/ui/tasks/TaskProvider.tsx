@@ -172,10 +172,16 @@ export function TaskProvider({
   store: given,
   writerLock,
   identity,
+  startTaskId,
   children,
 }: {
   taskSet: TaskSet
   store?: Store
+  /**
+   * Opens this task instead of the saved current one (the lessons page links to `/app?task=<id>`).
+   * Ignored when the task set has no task with this id.
+   */
+  startTaskId?: string
   /**
    * Signed in with DINO: work is kept in this user's own database, and attempts and exports carry their
    * id and class ids. The caller remounts the provider (`key`) when the user changes.
@@ -185,7 +191,7 @@ export function TaskProvider({
   writerLock?: AcquireWriterLock
   children: ReactNode
 }) {
-  const [loaded, setLoaded] = useState<{ store: Store; session: TaskSession; anotherTab: boolean } | null>(null)
+  const [loaded, setLoaded] = useState<{ store: Store; session: TaskSession; anotherTab: boolean; startChanged: boolean } | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -211,13 +217,15 @@ export function TaskProvider({
       if (saved && saved.taskSetId !== '' && saved.taskSetId !== taskSet.id) saved = null
       // Another tab is saving: show the saved work but save nothing from this tab.
       if (!writer) store = createMemoryStore(false)
-      if (!cancelled) setLoaded({ store, session: newSession(taskSet, saved), anotherTab: !writer })
+      const fresh = newSession(taskSet, saved)
+      const session = startTaskId !== undefined ? selectTask(fresh, startTaskId) : fresh
+      if (!cancelled) setLoaded({ store, session, anotherTab: !writer, startChanged: session.currentTaskId !== fresh.currentTaskId })
     })()
     return () => {
       cancelled = true
       lock?.release()
     }
-  }, [given, taskSet, writerLock, identity?.sub])
+  }, [given, taskSet, writerLock, identity?.sub, startTaskId])
 
   if (!loaded) {
     return (
@@ -227,7 +235,7 @@ export function TaskProvider({
     )
   }
   return (
-    <LoadedTasks taskSet={taskSet} store={loaded.store} initial={loaded.session} anotherTab={loaded.anotherTab} identity={identity}>
+    <LoadedTasks taskSet={taskSet} store={loaded.store} initial={loaded.session} anotherTab={loaded.anotherTab} identity={identity} startChanged={loaded.startChanged}>
       {children}
     </LoadedTasks>
   )
@@ -239,6 +247,7 @@ function LoadedTasks({
   initial,
   anotherTab,
   identity,
+  startChanged,
   children,
 }: {
   taskSet: TaskSet
@@ -246,6 +255,8 @@ function LoadedTasks({
   initial: TaskSession
   anotherTab: boolean
   identity?: TaskIdentity
+  /** The start task replaced the saved current task: save the new choice. */
+  startChanged: boolean
   children: ReactNode
 }) {
   // The session lives in a ref (always current for async code); `version` re-renders when something
@@ -394,6 +405,13 @@ function LoadedTasks({
       void persistNow()
     }
   }, [persistNow, store, unsaved])
+
+  // A deep link chose the task: remember it, so a reload opens the same task.
+  useEffect(() => {
+    if (!startChanged) return
+    markDirty()
+    scheduleSave()
+  }, [startChanged, markDirty, scheduleSave])
 
   // ---- bridge from the app subtree -------------------------------------------------------
   const registerApp = useCallback((bridge: AppBridge | null) => {

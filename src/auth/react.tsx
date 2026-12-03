@@ -22,7 +22,8 @@ export interface DinoSession {
   message: string | null
   groups: DinoGroup[]
   groupsStatus: GroupsStatus
-  signIn: () => void
+  /** Starts DINO sign-in; afterwards the page returns to `returnTo` (a site path) or to this page. */
+  signIn: (returnTo?: string) => void
   signOut: () => void
 }
 
@@ -51,7 +52,7 @@ const toSession = (s: AuthSnapshot, auth: DinoAuth | null): DinoSession => ({
   message: s.message,
   groups: s.groups,
   groupsStatus: s.groupsStatus,
-  signIn: () => void auth?.signIn(),
+  signIn: (returnTo?: string) => void auth?.signIn(typeof returnTo === 'string' ? returnTo : undefined),
   signOut: () => void auth?.signOut(),
 })
 

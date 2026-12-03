@@ -46,7 +46,7 @@ async function overrideLesson(page: Page, lesson: Record<string, unknown>) {
 }
 
 async function openLesson(page: Page) {
-  await page.goto('/')
+  await page.goto('/app')
   await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
   await lessonButton(page).click()
   await expect(sidebar(page).getByRole('heading', { name: 'Choose a primary key' })).toBeVisible()
@@ -100,7 +100,7 @@ test.afterEach(({ page }) => {
 })
 
 test('the sample lesson is listed under its unit heading, after "Guided practice"', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/app')
   await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
   const headings = await taskGroups(page).getByRole('group').evaluateAll((gs) => gs.map((g) => g.getAttribute('aria-label')))
   expect(headings[0]).toBe('Guided practice')
@@ -199,7 +199,7 @@ test('script and event-handler payloads in a lesson file do not run, and the saf
 
 test('an unpublished lesson is not shown, and its unit gets no heading', async ({ page }) => {
   await overrideLesson(page, { ...LESSON, status: 'draft' })
-  await page.goto('/')
+  await page.goto('/app')
   await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS - 1}`)).toBeVisible()
   await expect(sidebar(page).getByRole('button', { name: /Choose a primary key/ })).toHaveCount(0)
   await expect(sidebar(page).getByRole('group', { name: UNIT_TITLE, exact: true })).toHaveCount(0)

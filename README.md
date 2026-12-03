@@ -48,6 +48,10 @@ checked against the learner's database structure and query results.
   saved like a task's. One sample lesson is published: "Choose a primary key" in the unit
   "Primary keys (sample)".
 
+- **Lessons page** (`/lessons`): every unit and lesson in order with a short outline; "Start lesson"
+  opens the simulator on that lesson (`/app?task=<id>`). After such a link the address follows the
+  open task, so a reload or signing in stays on it; an unknown id opens the saved task.
+
 ## Commands
 
 - `npm run dev` starts the development server (http://localhost:5173). `/` opens the tasks.

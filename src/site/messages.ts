@@ -1,0 +1,12 @@
+// Wording for the landing, About and Lessons pages (UK English).
+export const SITE_NAME = 'Database Practice'
+export const SITE_TAGLINE = 'iGCSE ICT databases'
+export const HOME_SITE_URL = 'https://www.mr-salih.org'
+export const HOME_SITE_LABEL = 'mr-salih.org'
+export const BACK_TO_HOME_SITE = 'Back to mr-salih.org'
+export const NAV_HOME = 'Home'
+export const NAV_LESSONS = 'Lessons'
+export const NAV_ABOUT = 'About'
+export const OPEN_SIMULATOR = 'Open the simulator'
+export const ENTER_WITHOUT_SIGNING_IN = 'Enter without signing in'
+export const SIGNED_OUT_SAVE_NOTE = 'Signed out, your work is saved in this browser only. Signing in keeps your work in your own space on this computer.'

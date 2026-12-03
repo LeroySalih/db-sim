@@ -31,3 +31,6 @@ const byId = new Map(taskSet.tasks.map((t) => [t.id, t]))
 export function taskById(id: string): TaskDef | undefined {
   return byId.get(id)
 }
+
+/** The published units of content/units (their summaries are shown on the lessons page). */
+export const contentUnits = content.units

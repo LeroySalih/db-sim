@@ -18,7 +18,7 @@ test('signed out is unchanged, then sign in, keep work per user, sign out', asyn
   page.on('request', (r) => { if (r.url().startsWith(FAKE)) dinoCalls.push(r.url()) })
 
   // Signed out: the site works as before; the only difference is the optional button.
-  await page.goto('/')
+  await page.goto('/app')
   await expect(sidebar(page).getByText(/^Task 1 of /)).toBeVisible()
   await expect(account(page).getByRole('button', { name: 'Sign in with DINO' })).toBeVisible()
   expect(dinoCalls).toEqual([]) // nothing is sent to DINO until the pupil asks
@@ -30,7 +30,7 @@ test('signed out is unchanged, then sign in, keep work per user, sign out', asyn
   // Sign in (the fake DINO redirects straight back with a code).
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
   await expect(account(page).getByText('Signed in as Pupil One · 10A')).toBeVisible()
-  await expect(page).toHaveURL('http://localhost:5174/') // the code is gone from the address bar
+  await expect(page).toHaveURL('http://localhost:5174/app') // the code is gone from the address bar
   await expect(sidebar(page).getByText(/^Task 1 of /)).toBeVisible() // the user's own workspace, not the anonymous one
 
   // Work as the user: one hint.
@@ -87,7 +87,7 @@ test('signed out is unchanged, then sign in, keep work per user, sign out', asyn
 
 test('a teacher sees their classes with pupil counts', async ({ page }) => {
   await as({ sub: 'teacher-1', roles: ['teacher'], groups: ['10A', '11B'], pupils: ['p1', 'p2', 'p3'], name: 'Teacher Two' })
-  await page.goto('/')
+  await page.goto('/app')
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
   await expect(account(page).getByText('Signed in as Teacher Two · 10A, 11B')).toBeVisible()
   await account(page).getByRole('button', { name: 'My classes' }).click()
@@ -99,6 +99,25 @@ test('a teacher sees their classes with pupil counts', async ({ page }) => {
 test('a refused sign-in leaves the site working with a plain message', async ({ page }) => {
   await page.goto('/auth/callback?error=access_denied&state=nope')
   await expect(account(page).getByText(/can't sign in|try again/)).toBeVisible()
-  await expect(page).toHaveURL('http://localhost:5174/')
+  await expect(page).toHaveURL('http://localhost:5174/app')
   await expect(sidebar(page).getByText(/^Task 1 of /)).toBeVisible()
+})
+
+test('the landing page signs in and opens the simulator, or goes in without signing in', async ({ page }) => {
+  await page.goto('/')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('link', { name: 'Enter without signing in' })).toBeVisible()
+  await main.getByRole('button', { name: 'Sign in with DINO' }).click()
+  await expect(page).toHaveURL('http://localhost:5174/app')
+  await expect(account(page).getByText('Signed in as Pupil One · 10A')).toBeVisible()
+  await expect(sidebar(page).getByText(/^Task 1 of /)).toBeVisible()
+
+  // Back on the landing page, a signed-in pupil just carries on.
+  await page.goto('/')
+  await expect(main.getByText('Signed in as Pupil One')).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await main.getByRole('button', { name: 'Sign out' }).click()
+  await main.getByRole('link', { name: 'Enter without signing in' }).click()
+  await expect(page).toHaveURL('http://localhost:5174/app')
+  await expect(account(page).getByRole('button', { name: 'Sign in with DINO' })).toBeVisible()
 })

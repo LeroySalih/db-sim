@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DinoAuth, mapGroups, PENDING_KEY, REFRESH_KEY, type AuthDeps, type KeyValue } from '../../src/auth/client'
+import { DinoAuth, mapGroups, PENDING_KEY, REFRESH_KEY, safeReturnPath, type AuthDeps, type KeyValue } from '../../src/auth/client'
 import { readDinoConfig } from '../../src/auth/config'
 import { challengeFor } from '../../src/auth/pkce'
 import { CONFIG, makeFakeDino, signJwt, type FakeDino } from './fakeDino'
@@ -307,4 +307,41 @@ describe('tokens are verified before use', () => {
     expect((await signJwt(d.keys, NOW)).split('.')).toHaveLength(3)
   })
   beforeEach(() => undefined)
+})
+
+describe('return after sign-in', () => {
+  async function callbackAfter(signIn: (r: Rig) => Promise<void>, path = '/') {
+    const first = await rig({ path })
+    await signIn(first)
+    const state = new URL(first.nav[0]).searchParams.get('state')!
+    const second = await rig({ path: '/auth/callback', search: `?code=good-code&state=${state}`, dino: first.dino })
+    second.session.data.set(PENDING_KEY, first.session.data.get(PENDING_KEY)!)
+    await second.auth.init()
+    return second
+  }
+
+  it('returns to the page sign-in started from, with its query', async () => {
+    const second = await callbackAfter((r) => r.auth.signIn(), '/app')
+    expect(second.urls).toEqual(['/app'])
+    expect(second.auth.getSnapshot().status).toBe('signedIn')
+  })
+
+  it('goes where the caller asks (the landing page sends pupils into the simulator)', async () => {
+    const second = await callbackAfter((r) => r.auth.signIn('/app?task=t1'))
+    expect(second.urls).toEqual(['/app?task=t1'])
+  })
+
+  it('opens the simulator when nothing was recorded', async () => {
+    const r = await rig({ path: '/auth/callback', search: '?code=good-code&state=x' })
+    await r.auth.init()
+    expect(r.urls).toEqual(['/app'])
+  })
+
+  it('keeps only plain same-site paths', () => {
+    expect(safeReturnPath('/about')).toBe('/about')
+    expect(safeReturnPath('/app?task=a&b=c')).toBe('/app?task=a&b=c')
+    for (const bad of [undefined, '', 'app', '//evil.test/x', 'https://evil.test', '/\\evil.test', '/auth/callback', '/auth/callback?code=x']) {
+      expect(safeReturnPath(bad)).toBe('/app')
+    }
+  })
 })
