@@ -44,7 +44,7 @@ For local work, put the same three lines in `.env.local`, run `npm run dev`, and
 - Refresh tokens rotate, so refreshes run one at a time across tabs (Web Locks) and read the stored token inside the lock.
 - Work is saved in IndexedDB `database-practice-u-<DINO user id>`; signed-out work stays in `database-practice`.
 - Attempt events and exported progress files carry the DINO user id and class ids (no names or emails).
-- The display name comes from `/oauth/userinfo` after sign-in, is shown as "Signed in as <name>" and is kept in memory only (never in storage, exports or events). An email, which DINO gives to teachers and admins, is never read.
+- The display name comes from `/oauth/userinfo` after sign-in, is shown as "Signed in as <name>" (classes and roles only in its tooltip) and is kept in memory only (never in storage, exports or events). A sign-in made before `profile` was requested keeps its old scopes on every refresh, so on load the app sends such a user back through DINO once per tab (no consent page for DINO's own apps) to pick up `profile`. An email, which DINO gives to teachers and admins, is never read.
 - `useDinoSession()` and `useGroups()` (`src/auth/react.tsx`) give later features `user`, `roles`, `groupIds`, `isTeacher` and, for teachers and admins, `groups` from `/oauth/groups`.
 
 Tests: `npx vitest run tests/auth`; end to end against a fake DINO: `npm run e2e:dino`.

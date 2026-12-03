@@ -785,7 +785,7 @@ Sign-in is optional and only appears when the site is built with DINO settings. 
 
 - Button: "Sign in with DINO"; "Sign out"; "My classes" (teachers and admins only).
 - Title bar, signed out: "Not signed in: your work is saved in this browser only." Tooltip on the button: "Work you did before signing in stays in the signed-out workspace. To bring it with you: sign out, choose More → Export progress, sign in again, then choose More → Import progress."
-- Title bar, signed in: "Signed in as Leroy Salih · 10A, 10B" (the name DINO gives, kept in memory only and never saved; the classes only when there are some). Without a name (DINO could not be asked, or has none): "Signed in · 10A" or just "Signed in". The role is never the label; hovering shows it as a tooltip (e.g. "admin"). Teachers' classes in the label are their DINO classes once loaded.
+- Title bar, signed in: "Signed in as Leroy Salih" (the name DINO gives, kept in memory only and never saved). Without a name (DINO could not be asked, or has none): just "Signed in". Classes and the role are never in the label (a teacher can have dozens of classes; they have the "My classes" button); hovering shows them as a tooltip, e.g. "Signed in as Leroy Salih / Classes: 10A, 10B / Roles: teacher". A long name is cut with "…" so the title bar stays one line.
 - While the page finishes signing in: "Signing you in…"
 - Classes panel: "Your classes"; each line "10A · ICT · Year 10 — 24 pupils" (or "1 pupil"); "Loading your classes…"; "You have no classes in DINO yet."; "We couldn't load your classes. Try again later."
 - Refused or cancelled: "DINO says you can't sign in to this site with that account. If you think that is wrong, ask your teacher."

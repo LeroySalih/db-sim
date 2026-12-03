@@ -1,10 +1,10 @@
-// The small account control in the title bar: "Sign in with DINO", or "Signed in · classes · Sign out",
+// The small account control in the title bar: "Sign in with DINO", or "Signed in as <name> · Sign out",
 // and for teachers and admins a panel listing their DINO classes with pupil counts. Nothing is shown
 // when the build has no DINO settings.
 import { useState } from 'react'
 import {
   ANONYMOUS_WORK_HINT, CLASSES_BUTTON, CLASSES_HEADING, CLASSES_LOADING, CLASSES_NONE, CLASSES_UNAVAILABLE, pupilCount,
-  SIGN_IN_LABEL, SIGN_OUT_LABEL, signedInLabel, SIGNED_OUT_NOTE, SIGNING_IN,
+  SIGN_IN_LABEL, SIGN_OUT_LABEL, signedInLabel, signedInTooltip, SIGNED_OUT_NOTE, SIGNING_IN,
 } from './messages'
 import { useDinoSession } from './react'
 import './account.css'
@@ -35,12 +35,13 @@ export function AccountControl() {
       </div>
     )
   }
-  // A pupil's classes come from the token; a teacher's from /oauth/groups. Roles go in the tooltip only.
-  const labels = s.isTeacher ? s.groups.map((g) => g.name) : s.groupIds
+  // Only the name is shown. Classes (a pupil's from the token, a teacher's from /oauth/groups) and
+  // roles go in the tooltip; teachers also have the "My classes" panel.
+  const classes = s.isTeacher ? s.groups.map((g) => g.name) : s.groupIds
   return (
     <div className="account" aria-label="Account" role="group">
-      <span className="account-who" title={s.roles.join(', ')}>
-        {signedInLabel(s.name, labels)}
+      <span className="account-who" title={signedInTooltip(s.name, classes, s.roles)}>
+        {signedInLabel(s.name)}
       </span>
       {s.isTeacher && (
         <button type="button" className="account-btn" aria-expanded={open} aria-controls="account-classes" onClick={() => setOpen(!open)}>
