@@ -14,3 +14,12 @@ export function readDinoConfig(env: Record<string, unknown>): DinoConfig | null 
   const pick = (k: string, d: string) => (typeof env[k] === 'string' && (env[k] as string).trim() ? (env[k] as string).trim() : d)
   return { origin: url.origin, clientId: pick('VITE_DINO_CLIENT_ID', 'db-sim'), audience: pick('VITE_DINO_AUDIENCE', 'db-sim') }
 }
+
+/**
+ * Which sign-in the build uses: AUTH_PROVIDER (baked in as VITE_AUTH_PROVIDER). `ums` = the school
+ * identity service through this site's sign-in server (/bff/); anything else = DINO as before.
+ */
+export function readAuthProvider(env: Record<string, unknown>): 'dino' | 'ums' {
+  const raw = typeof env.VITE_AUTH_PROVIDER === 'string' ? env.VITE_AUTH_PROVIDER.trim().toLowerCase() : ''
+  return raw === 'ums' ? 'ums' : 'dino'
+}

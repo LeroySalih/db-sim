@@ -795,6 +795,21 @@ Sign-in is optional and only appears when the site is built with DINO settings. 
 - DINO down: "We couldn't reach DINO, so you are working signed out for now. Your work is saved on this computer. Reload the page to try signing in again."
 - Import of another account's file (a second question before the usual replace question): "This file was exported by a different DINO account. Import it into this account anyway? Your current work will be replaced."
 
+### Signing in with the school identity service (AUTH_PROVIDER=ums, src/auth/messages.ts) — for the teacher to review
+
+Same places and tone as DINO sign-in; the wording never names Keycloak or UMS. Names come from UMS and are kept in memory only.
+
+- Button: "Sign in" (instead of "Sign in with DINO"); "Sign out"; "My classes" (teachers only, class names without pupil counts); "Switch group" (only for an account in more than one group).
+- Picker after sign-in, when the account is in several groups: heading "Which school or group?", then "Your account is in more than one. Choose the one to work in now. You can switch later." Each choice is the group name with its schools ("Al Noor · Al Noor Girls"); the current one ends "(current)". A "Sign out" button under the list.
+- Title bar panel from "Switch group": heading "Your groups" and the same list.
+- Classes panel, none: "You have no classes in this group yet."
+- Refused: "You can't sign in to this site with that account. If you think that is wrong, ask your teacher."
+- No UMS account: "Your sign-in worked, but your account isn't set up for this site yet. Ask your teacher."
+- No group: "Your sign-in worked, but your account isn't in a school or class yet. Ask your teacher."
+- Session over (signed out at Keycloak, or removed from the group): "Your sign-in has ended. Please sign in again."
+- Service down: "We couldn't reach the sign-in service, so you are working signed out for now. Your work is saved on this computer. Reload the page to try again."
+- Wrong state and other failures reuse the DINO wording ("Sign-in didn't work because the page was opened in an unexpected way. Please try again." / "Sign-in didn't work. Please try again.").
+
 ### Walkthrough ("Show me", src/tour/messages.ts and src/tasks/tours.ts) — for the teacher to review
 
 A pupil who wants more than a text hint presses **Show me** (next to Hint in the task sidebar, only on tasks that have a walkthrough). The rest of the screen is dimmed, the thing to use is left bright with a red ring, and a small card says what to press or type. The walkthrough never clicks or types for the pupil and does not count as a hint. UK English.

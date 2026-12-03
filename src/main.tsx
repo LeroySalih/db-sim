@@ -5,6 +5,7 @@ import App from './App.tsx'
 import { chooseStart, opensTasks } from './app/start'
 import { DinoProvider, useDinoSession } from './auth/react'
 import { SIGNING_IN } from './auth/messages'
+import { GroupPicker } from './auth/GroupPicker'
 import { browserWriterLock, writerLockFor } from './storage'
 import { taskSet } from './tasks'
 import { TaskApp } from './ui/tasks/TaskApp'
@@ -56,9 +57,12 @@ function Tasks() {
       </div>
     )
   }
+  // UMS sign-in with several groups: the person picks one before any workspace opens (each group is
+  // a different person id, so a different saved workspace).
+  if (dino.status === 'choosingGroup') return <GroupPicker />
   return (
     // One tab saves at a time: a second tab works but tells the pupil its changes won't be saved.
-    // Each DINO user has their own saved work (and writer lock); signed out is the original workspace.
+    // Each signed-in user (DINO user id, or UMS person_id, which is the same id for migrated users) has their own saved work (and writer lock); signed out is the original workspace.
     // `key`: signing in or out swaps the whole workspace for the other user's.
     <TaskProvider key={sub ?? 'anonymous'} taskSet={taskSet} writerLock={sub ? writerLockFor(sub) : browserWriterLock} identity={identity} startTaskId={startTaskId}>
       <TaskAddress />

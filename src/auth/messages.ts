@@ -28,3 +28,40 @@ export const ANONYMOUS_WORK_HINT =
   'Work you did before signing in stays in the signed-out workspace. To bring it with you: sign out, choose More → Export progress, sign in again, then choose More → Import progress.'
 export const IMPORT_OTHER_USER_QUESTION =
   'This file was exported by a different DINO account. Import it into this account anyway? Your current work will be replaced.'
+
+// ---- School sign-in (AUTH_PROVIDER=ums): Keycloak + UMS. Same tone; never names the systems behind it. ----
+export const UMS_SIGN_IN_LABEL = 'Sign in'
+export const signInLabelFor = (provider: 'dino' | 'ums') => (provider === 'ums' ? UMS_SIGN_IN_LABEL : SIGN_IN_LABEL)
+export const PICK_GROUP_HEADING = 'Which school or group?'
+export const PICK_GROUP_INTRO = 'Your account is in more than one. Choose the one to work in now. You can switch later.'
+export const SWITCH_GROUP_BUTTON = 'Switch group'
+export const SWITCH_GROUP_HEADING = 'Your groups'
+export const CURRENT_GROUP = 'current'
+export const UMS_CLASSES_NONE = 'You have no classes in this group yet.'
+export const UMS_DENIED = "You can't sign in to this site with that account. If you think that is wrong, ask your teacher."
+export const UMS_NO_ACCOUNT = "Your sign-in worked, but your account isn't set up for this site yet. Ask your teacher."
+export const UMS_NO_GROUP = "Your sign-in worked, but your account isn't in a school or class yet. Ask your teacher."
+export const UMS_ENDED = 'Your sign-in has ended. Please sign in again.'
+export const UMS_UNREACHABLE = "We couldn't reach the sign-in service, so you are working signed out for now. Your work is saved on this computer. Reload the page to try again."
+
+/** The server's message codes (server/bff.ts MessageCode) in words. */
+export function umsMessage(code: string | null): string | null {
+  switch (code) {
+    case null:
+      return null
+    case 'denied':
+      return UMS_DENIED
+    case 'state':
+      return STATE_MISMATCH
+    case 'no_account':
+      return UMS_NO_ACCOUNT
+    case 'no_group':
+      return UMS_NO_GROUP
+    case 'ended':
+      return UMS_ENDED
+    case 'unreachable':
+      return UMS_UNREACHABLE
+    default:
+      return GENERIC_FAILURE
+  }
+}

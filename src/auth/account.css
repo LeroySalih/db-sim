@@ -7,3 +7,12 @@
 .account-panel { position: absolute; top: 100%; right: 0; z-index: 50; min-width: 280px; max-height: 60vh; overflow: auto; background: #fff; color: #222; border: 1px solid #888; padding: 8px 12px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); text-align: left; }
 .account-panel h2 { font-size: 13px; margin: 0 0 6px; }
 .account-panel ul { margin: 0; padding-left: 18px; }
+/* The group picker (UMS sign-in with several groups): on the landing page, the simulator's start, and the title bar panel. */
+.group-picker { max-width: 480px; margin: 24px auto; padding: 16px; text-align: left; }
+.group-picker h2 { font-size: 18px; margin: 0 0 8px; }
+.group-picker ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.group-picker .account-btn { width: 100%; text-align: left; padding: 8px 12px; font-size: 14px; white-space: normal; }
+.group-picker .account-btn:hover, .group-picker .account-btn:focus-visible { background: rgba(0, 0, 0, 0.06); }
+.account-panel .group-picker { margin: 0; padding: 0; max-width: none; }
+.account-panel .group-picker h2 { font-size: 13px; }
+.account-panel .group-picker .account-btn { font-size: 12px; padding: 4px 8px; }

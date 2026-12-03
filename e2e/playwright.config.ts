@@ -5,7 +5,7 @@ import { defineConfig, devices } from '@playwright/test'
 export default defineConfig({
   testDir: '.',
   // dino/ needs a fake DINO and a dev server built with sign-in on: it has its own config (npm run e2e:dino).
-  testIgnore: 'dino/**',
+  testIgnore: ['dino/**', 'ums/**'],
   outputDir: '../test-results',
   reporter: [['list'], ['html', { outputFolder: '../playwright-report', open: 'never' }]],
   retries: process.env.CI ? 1 : 0,
