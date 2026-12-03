@@ -14,8 +14,10 @@
     "test": "vitest run",
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "e2e:dino": "playwright test -c e2e/dino/playwright.config.ts",
+    "e2e:ums": "playwright test -c e2e/ums/playwright.config.ts",
     "docs:review": "UPDATE_DOCS=1 vitest run tests/docs",
-    "mcp": "tsx mcp/server.ts"
+    "mcp": "tsx mcp/server.ts",
+    "bff": "node --experimental-strip-types server/main.ts"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.0",

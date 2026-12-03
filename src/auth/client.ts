@@ -6,6 +6,7 @@ import { verifyAccessToken } from './jwt'
 import { GENERIC_FAILURE, SESSION_ENDED, TOKEN_REJECTED, UNREACHABLE } from './messages'
 import { challengeFor, randomToken } from './pkce'
 import { AuthError, type DinoConfig, type DinoGroup, type VerifiedToken } from './types'
+import type { Capacity } from './caps'
 
 export const REFRESH_KEY = 'database-practice.dino.refresh'
 export const PENDING_KEY = 'database-practice.dino.pending'
@@ -61,7 +62,7 @@ export interface AuthDeps {
   clearTimer?: (t: unknown) => void
 }
 
-export type AuthStatus = 'off' | 'loading' | 'signedOut' | 'signedIn' | 'unreachable'
+export type AuthStatus = 'off' | 'loading' | 'signedOut' | 'signedIn' | 'unreachable' | 'choosingGroup'
 export type GroupsStatus = 'idle' | 'loading' | 'ready' | 'unavailable'
 
 export interface AuthUser {
@@ -82,9 +83,37 @@ export interface AuthSnapshot {
   groupsStatus: GroupsStatus
   /** The person's display name from DINO's userinfo. In memory only: never stored, exported or put in an event. */
   name: string | null
+  /** UMS only: the person's capacities in the current group, one entry each, never merged. */
+  caps: Capacity[]
+  /** UMS only: the groups this account can use (several: the person picks one). */
+  groupChoices: GroupChoice[]
+  /** UMS only: the group the context token is for. */
+  currentGroup: string | null
 }
 
-export const OFF: AuthSnapshot = { status: 'off', user: null, message: null, groups: [], groupsStatus: 'idle', name: null }
+/** A UMS group the signed-in account has a person in. */
+export interface GroupChoice {
+  id: string
+  name: string
+  schools: string[]
+}
+
+export const OFF: AuthSnapshot = { status: 'off', user: null, message: null, groups: [], groupsStatus: 'idle', name: null, caps: [], groupChoices: [], currentGroup: null }
+
+export type AuthProvider = 'dino' | 'ums'
+
+/** What the React side needs from a sign-in implementation (DinoAuth, or UmsAuth in src/auth/ums.ts). */
+export interface AuthBackend {
+  readonly provider: AuthProvider
+  init(): Promise<void>
+  dispose(): void
+  subscribe(l: () => void): () => void
+  getSnapshot(): AuthSnapshot
+  signIn(returnTo?: string): Promise<void>
+  signOut(): Promise<void>
+  /** UMS only: use this group (a new context token; no new Keycloak sign-in). */
+  chooseGroup?(groupId: string): Promise<void>
+}
 
 export const isTeacherRoles = (roles: string[]) => roles.includes('teacher') || roles.includes('admin')
 
@@ -99,7 +128,8 @@ export function browserLocks(): AuthDeps['withLock'] {
   }
 }
 
-export class DinoAuth {
+export class DinoAuth implements AuthBackend {
+  readonly provider = 'dino' as const
   private snap: AuthSnapshot = { ...OFF, status: 'loading' }
   private listeners = new Set<() => void>()
   private access: { token: string; v: VerifiedToken } | null = null

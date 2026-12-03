@@ -1,15 +1,20 @@
 # Builds Database Practice (the Access-style revision site) and serves it with nginx
-# (port 8080 inside the container).
-# Deploy: git pull && docker compose up -d --build   (--build matters: the DINO settings are baked in at build time).
+# (port 8080 inside the container), plus the small sign-in server nginx sends /bff/ to.
+# Deploy: git pull && docker compose up -d --build   (--build matters: the sign-in settings are baked in at build time).
 # The server already runs a Cloudflare tunnel (container "cloudflared") on the external
 # "dino-app" network, so this stack joins that network and the tunnel reaches it as
 # http://db-sim-web:8080. No second cloudflared is needed.
+#
+# AUTH_PROVIDER (in .env): dino = sign in with DINO as before (the default); ums = sign in through
+# Keycloak + UMS, which needs the bff settings below and DB_SIM_OIDC_SECRET. See docs/UMS-SIGN-IN.md.
 services:
   web:
     build:
       context: .
+      target: web
       args:
         # Read from a .env file next to this one (see .env.example). Build-time: use --build after a change.
+        AUTH_PROVIDER: ${AUTH_PROVIDER:-dino}
         VITE_DINO_ORIGIN: ${VITE_DINO_ORIGIN:-}
         VITE_DINO_CLIENT_ID: ${VITE_DINO_CLIENT_ID:-db-sim}
         VITE_DINO_AUDIENCE: ${VITE_DINO_AUDIENCE:-db-sim}
@@ -19,7 +24,31 @@ services:
     ports:
       - "127.0.0.1:8085:8080"   # for curl checks on the server only (8080 is taken by mr-salih-web)
     networks: [dino-app]
+    depends_on: [bff]
     # The image's own HEALTHCHECK polls /healthz.
+
+  # Sign-in server for AUTH_PROVIDER=ums (does nothing but answer its health check otherwise).
+  # Holds the Keycloak refresh tokens in memory only: restarting it signs everyone out of db-sim
+  # (their next "Sign in" goes straight through while their Keycloak session lasts).
+  bff:
+    build:
+      context: .
+      target: bff
+    image: db-sim-bff:latest
+    container_name: db-sim-bff
+    restart: unless-stopped
+    environment:
+      AUTH_PROVIDER: ${AUTH_PROVIDER:-dino}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://db-sim.mr-salih.org}
+      OIDC_ISSUER: ${OIDC_ISSUER:-https://auth.mr-salih.org/realms/mrsalih}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-db-sim}
+      DB_SIM_OIDC_SECRET: ${DB_SIM_OIDC_SECRET:-}   # secret: only in .env on the server, never committed
+      UMS_ORIGIN: ${UMS_ORIGIN:-https://ums.mr-salih.org}
+      UMS_AUDIENCE: ${UMS_AUDIENCE:-db-sim}
+    networks: [dino-app]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 
 networks:
   dino-app:

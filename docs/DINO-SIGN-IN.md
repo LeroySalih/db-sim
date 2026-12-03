@@ -1,5 +1,7 @@
 # Signing in with DINO
 
+This is the sign-in used while `AUTH_PROVIDER` is `dino` (the default). For the school identity service (`AUTH_PROVIDER=ums`), see [UMS-SIGN-IN.md](UMS-SIGN-IN.md).
+
 Pupils can optionally sign in with DINO (https://dino.mr-salih.org). The site works signed out exactly as before.
 Pupil work stays in the browser, in a separate store for each DINO user; nothing is sent to a server (that is a later phase).
 

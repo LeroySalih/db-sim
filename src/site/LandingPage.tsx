@@ -1,6 +1,7 @@
 // The front page: what the site is for, and the two ways in, signing in with DINO or going straight
 // into the simulator without signing in.
-import { SIGN_IN_LABEL, SIGN_OUT_LABEL, SIGNING_IN, signedInLabel } from '../auth/messages'
+import { GroupPicker } from '../auth/GroupPicker'
+import { SIGN_OUT_LABEL, SIGNING_IN, signedInLabel } from '../auth/messages'
 import { useDinoSession } from '../auth/react'
 import { SiteLayout } from './SiteLayout'
 import { SiteLink } from './SiteLink'
@@ -39,6 +40,7 @@ function WaysIn() {
       </p>
     )
   }
+  if (s.status === 'choosingGroup') return <GroupPicker />
   if (s.status === 'signedIn') {
     return (
       <>
@@ -58,7 +60,7 @@ function WaysIn() {
     <>
       <div className="landing-actions">
         <button type="button" className="site-btn" onClick={() => s.signIn(PATHS.app)}>
-          {SIGN_IN_LABEL}
+          {s.signInLabel}
         </button>
         <SiteLink href={PATHS.app} className="site-btn site-btn--outline">
           {ENTER_WITHOUT_SIGNING_IN}

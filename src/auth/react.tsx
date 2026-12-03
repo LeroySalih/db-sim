@@ -1,9 +1,12 @@
-// The React side of DINO sign-in: <DinoProvider> runs DinoAuth for the page; useDinoSession() and
+// The React side of sign-in: <DinoProvider> runs DinoAuth (AUTH_PROVIDER=dino) or UmsAuth
+// (AUTH_PROVIDER=ums, src/auth/ums.ts) for the page; useDinoSession() and
 // useGroups() are what the rest of the app (and later features: class lists, assigning lessons to
 // groups, per-class results) read. Roles are for the interface only, never for security.
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { createBrowserAuth, OFF, type AuthSnapshot, type AuthStatus, type AuthUser, type DinoAuth, type GroupsStatus } from './client'
-import { readDinoConfig } from './config'
+import type { Capacity } from './caps'
+import { OFF, type AuthBackend, type AuthProvider, type AuthSnapshot, type AuthStatus, type AuthUser, type GroupChoice, type GroupsStatus } from './client'
+import { createConfiguredAuth } from './configured'
+import { signInLabelFor } from './messages'
 import type { DinoGroup } from './types'
 
 export interface DinoSession {
@@ -25,6 +28,17 @@ export interface DinoSession {
   /** Starts DINO sign-in; afterwards the page returns to `returnTo` (a site path) or to this page. */
   signIn: (returnTo?: string) => void
   signOut: () => void
+  /** Which sign-in this build uses (AUTH_PROVIDER). */
+  provider: AuthProvider
+  /** "Sign in with DINO" or, for UMS, "Sign in". */
+  signInLabel: string
+  /** UMS only: capacities in the current group. Check one at a time with src/auth/caps.ts; never merge them. */
+  caps: Capacity[]
+  /** UMS only: the account's groups (more than one: a picker is shown). */
+  groupChoices: GroupChoice[]
+  currentGroup: string | null
+  /** UMS only: switch to (or pick) a group. */
+  chooseGroup: (groupId: string) => void
 }
 
 export interface GroupsApi {
@@ -36,12 +50,12 @@ export interface GroupsApi {
   isTeacher: boolean
 }
 
-const Ctx = createContext<DinoAuth | null>(null)
+const Ctx = createContext<AuthBackend | null>(null)
 const noop = () => {}
 const idleSub = () => noop
 const idleSnap = () => OFF
 
-const toSession = (s: AuthSnapshot, auth: DinoAuth | null): DinoSession => ({
+const toSession = (s: AuthSnapshot, auth: AuthBackend | null): DinoSession => ({
   enabled: auth !== null,
   status: s.status,
   user: s.user,
@@ -54,14 +68,16 @@ const toSession = (s: AuthSnapshot, auth: DinoAuth | null): DinoSession => ({
   groupsStatus: s.groupsStatus,
   signIn: (returnTo?: string) => void auth?.signIn(typeof returnTo === 'string' ? returnTo : undefined),
   signOut: () => void auth?.signOut(),
+  provider: auth?.provider ?? 'dino',
+  signInLabel: signInLabelFor(auth?.provider ?? 'dino'),
+  caps: s.caps ?? [],
+  groupChoices: s.groupChoices ?? [],
+  currentGroup: s.currentGroup ?? null,
+  chooseGroup: (groupId: string) => void auth?.chooseGroup?.(groupId),
 })
 
-export function DinoProvider({ auth: given, children }: { auth?: DinoAuth | null; children: ReactNode }) {
-  const [auth] = useState<DinoAuth | null>(() => {
-    if (given !== undefined) return given
-    const config = readDinoConfig(import.meta.env as Record<string, unknown>)
-    return config ? createBrowserAuth(config) : null
-  })
+export function DinoProvider({ auth: given, children }: { auth?: AuthBackend | null; children: ReactNode }) {
+  const [auth] = useState<AuthBackend | null>(() => (given !== undefined ? given : createConfiguredAuth(import.meta.env as Record<string, unknown>)))
   useEffect(() => {
     if (!auth) return
     void auth.init()

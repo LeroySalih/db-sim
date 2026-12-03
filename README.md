@@ -87,9 +87,12 @@ sidebar (the Plan 2 end-to-end tests use these):
 
 Production builds ignore `?start=` and always open the tasks.
 
-## Signing in with DINO (optional)
+## Signing in (optional)
 
-Pupils can sign in with DINO; work is then kept per user in the browser. Off unless the site is built with `VITE_DINO_ORIGIN`. Client registration values, build settings and the deploy command are in [docs/DINO-SIGN-IN.md](docs/DINO-SIGN-IN.md).
+Pupils can sign in; work is then kept per user in the browser. `AUTH_PROVIDER` chooses how:
+
+- `dino` (the default): sign in with DINO. Off unless the site is built with `VITE_DINO_ORIGIN`. Client registration values, build settings and the deploy command are in [docs/DINO-SIGN-IN.md](docs/DINO-SIGN-IN.md).
+- `ums`: sign in with the school identity service (Keycloak + UMS) through a small sign-in server in `server/` that keeps the refresh token off the browser. Settings, the Keycloak and UMS registration, and how it works are in [docs/UMS-SIGN-IN.md](docs/UMS-SIGN-IN.md).
 
 ## How the tasks are built
 
