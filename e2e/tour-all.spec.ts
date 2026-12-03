@@ -143,7 +143,7 @@ for (const lesson of LESSONS) {
     test.setTimeout(90_000)
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
-    await page.goto('/')
+    await page.goto('/app')
     await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
     await taskList(page).getByRole('button', { name: new RegExp(`^Task \\d+: ${lesson.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).click()
     await expect(sidebar(page).getByRole('heading', { name: lesson.title })).toBeVisible()
