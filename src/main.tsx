@@ -1,4 +1,4 @@
-import { StrictMode, useMemo } from 'react'
+import { StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
@@ -13,7 +13,9 @@ import { newWorkspace } from './workspace/workspace'
 import { AboutPage } from './site/AboutPage'
 import { LandingPage } from './site/LandingPage'
 import { LessonsPage } from './site/LessonsPage'
+import { requestedTaskId } from './site/lessons'
 import { routeFor, usePathname } from './site/route'
+import { TaskAddress } from './ui/tasks/TaskAddress'
 
 // Development builds only (for the end-to-end tests): `?start=library` or `?start=library-norelationships`
 // opens the plain workspace on a known database without the task layer. Production builds always
@@ -45,6 +47,8 @@ function Tasks() {
   const sub = dino.status === 'signedIn' ? dino.user!.sub : null
   // Memoised: the provider's effect depends on the identity object and the lock function.
   const identity = useMemo(() => (sub ? { sub, groupIds: dino.groupIds } : undefined), [sub, dino.groupIds])
+  // `/app?task=<id>` (from the lessons page) opens that task; read once, when the simulator opens.
+  const [startTaskId] = useState(() => requestedTaskId(window.location.search))
   if (dino.status === 'loading') {
     return (
       <div className="ts-loading" role="status">
@@ -56,7 +60,8 @@ function Tasks() {
     // One tab saves at a time: a second tab works but tells the pupil its changes won't be saved.
     // Each DINO user has their own saved work (and writer lock); signed out is the original workspace.
     // `key`: signing in or out swaps the whole workspace for the other user's.
-    <TaskProvider key={sub ?? 'anonymous'} taskSet={taskSet} writerLock={sub ? writerLockFor(sub) : browserWriterLock} identity={identity}>
+    <TaskProvider key={sub ?? 'anonymous'} taskSet={taskSet} writerLock={sub ? writerLockFor(sub) : browserWriterLock} identity={identity} startTaskId={startTaskId}>
+      <TaskAddress />
       <TaskApp />
     </TaskProvider>
   )

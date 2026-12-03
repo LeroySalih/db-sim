@@ -2,6 +2,7 @@
 // Sign-in is off on this dev server, so the landing page offers only the simulator; the DINO
 // version is in e2e/dino/dino.spec.ts.
 import { expect, test } from '@playwright/test'
+import { TOTAL_TASKS } from './taskCount.ts'
 
 test.beforeEach(({ page }) => {
   page.on('pageerror', (e) => { throw e })
@@ -51,4 +52,34 @@ test('the site pages fit a phone without sideways scrolling', async ({ page }) =
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow, path).toBeLessThanOrEqual(0)
   }
+})
+
+test('the lessons page outlines every lesson and each opens in the simulator', async ({ page }) => {
+  await page.goto('/lessons')
+  await expect(page).toHaveTitle('Lessons · Database Practice')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { level: 2, name: 'Guided practice' })).toBeVisible()
+  const starts = main.getByRole('link', { name: /^Start lesson \d+: / })
+  await expect(starts).toHaveCount(TOTAL_TASKS)
+  await expect(main.getByRole('listitem').filter({ hasText: 'Validate book prices' })).toContainText('Validation rule and text')
+
+  // Lesson 7 opens task 7 (no reload), and the address keeps following the open task.
+  await main.getByRole('link', { name: /^Start lesson 7: / }).click()
+  await expect(page).toHaveURL(/\/app\?task=/)
+  const sidebar = page.getByRole('complementary', { name: 'Task sidebar' })
+  await expect(sidebar.getByText(`Task 7 of ${TOTAL_TASKS}`)).toBeVisible()
+  await sidebar.getByRole('button', { name: /^Task 3: / }).click()
+  await expect(sidebar.getByText(`Task 3 of ${TOTAL_TASKS}`)).toBeVisible()
+  const url = page.url()
+  await page.reload()
+  expect(page.url()).toBe(url)
+  await expect(page.getByRole('complementary', { name: 'Task sidebar' }).getByText(`Task 3 of ${TOTAL_TASKS}`)).toBeVisible()
+
+  // A typed link opens its task directly; an unknown id opens the saved task.
+  await page.goto('/lessons')
+  const href = await page.getByRole('main').getByRole('link', { name: /^Start lesson 12: / }).getAttribute('href')
+  await page.goto(href!)
+  await expect(page.getByRole('complementary', { name: 'Task sidebar' }).getByText(`Task 12 of ${TOTAL_TASKS}`)).toBeVisible()
+  await page.goto('/app?task=no-such-task')
+  await expect(page.getByRole('complementary', { name: 'Task sidebar' }).getByText(`Task 12 of ${TOTAL_TASKS}`)).toBeVisible()
 })
