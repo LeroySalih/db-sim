@@ -35,7 +35,7 @@ describe('the sample lesson seed', () => {
     expect(r.report.problems).toEqual([])
     expect(r.report.atStart.map((a: { status: string }) => a.status)).toEqual(['fail', 'fail'])
     expect(r.report.withExample.map((a: { status: string }) => a.status)).toEqual(['pass', 'pass'])
-    for (const tool of ['create_unit', 'update_unit', 'create_lesson', 'add_image', 'update_lesson', 'set_exercise_start', 'set_success_criteria', 'get_start_workspace', 'set_example_solution', 'validate_lesson', 'publish_lesson', 'publish_unit']) {
+    for (const tool of ['create_unit', 'update_unit', 'create_lesson', 'add_image', 'update_lesson', 'set_walkthrough', 'set_exercise_start', 'set_success_criteria', 'get_start_workspace', 'set_example_solution', 'validate_lesson', 'publish_lesson', 'publish_unit']) {
       expect(r.calls, tool).toContain(tool)
     }
 
@@ -50,6 +50,7 @@ describe('the sample lesson seed', () => {
     expect(lesson.status).toBe('published')
     expect(lesson.bodyHtml).toContain(`<img src="${r.imageUrl}"`)
     expect(lesson.hints.length).toBeGreaterThan(0)
+    expect(lesson.walkthrough.length).toBeGreaterThan(0)
     expect(lesson.exercise.example).toBeDefined()
   }, 120_000)
 

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryStore } from '../../src/storage'
 import { taskById, taskSet } from '../../src/tasks'
 import { tourFor } from '../../src/tasks/tours'
+import { validateTourSteps } from '../../src/tour/validate'
 import type { TourStep, TourTarget } from '../../src/tour/types'
 import { TaskApp } from '../../src/ui/tasks/TaskApp'
 import { TaskProvider } from '../../src/ui/tasks/TaskProvider'
@@ -24,9 +25,20 @@ function targetsOf(step: TourStep): TourTarget[] {
 }
 
 describe('built-in walkthroughs', () => {
-  it('exist for every built-in task, and for no lesson that does not carry its own', () => {
+  it('exist for every built-in task, and for a lesson only when it carries its own', () => {
     const withTour = taskSet.tasks.filter((t) => tourFor(t) !== null).map((t) => t.id)
-    expect(withTour).toEqual(BUILT_IN_WITH_TOUR)
+    const lessonsWithTour = taskSet.tasks.filter((t) => t.lesson && t.tour?.length).map((t) => t.id)
+    expect(withTour).toEqual([...BUILT_IN_WITH_TOUR, ...lessonsWithTour])
+    expect(tourFor({ id: 'lesson:none' })).toBeNull()
+    expect(tourFor({ id: 'lesson:none', tour: [] })).toBeNull()
+  })
+
+  it('pass the lesson walkthrough validator, so anything they use can be written in a lesson', () => {
+    for (const id of BUILT_IN_WITH_TOUR) {
+      const steps = tourFor(taskById(id)!)!
+      const r = validateTourSteps(steps)
+      expect(r, id).toEqual({ ok: true, value: steps })
+    }
   })
 
   it('are plain data: they survive a JSON round trip unchanged', () => {
@@ -103,13 +115,18 @@ describe('Show me in the task sidebar', () => {
     }
   }
 
-  it('has a Show me button for a built-in task and none for a lesson without one', async () => {
-    const { sb, pick } = await mount()
+  it('has a Show me button for a built-in task and for a lesson with a walkthrough, which opens the lesson\'s own steps', async () => {
+    const { sb, pick, user } = await mount()
     expect(sb.getByRole('button', { name: 'Show me' })).toBeInTheDocument() // task 1
-    const lesson = taskSet.tasks.findIndex((t) => tourFor(t) === null)
-    expect(lesson, 'the sample lesson has no walkthrough').toBeGreaterThan(-1)
+    const lesson = taskSet.tasks.findIndex((t) => t.id === 'lesson:choose-a-primary-key')
+    if (lesson < 0) return // the teacher has unpublished the sample lesson (e2e/lessons.spec.ts skips then too)
+    const steps = taskSet.tasks[lesson].tour!
     await pick(lesson + 1)
-    await waitFor(() => expect(sb.queryByRole('button', { name: 'Show me' })).toBeNull())
+    await user.click(await sb.findByRole('button', { name: 'Show me' }))
+    const card = await screen.findByRole('region', { name: 'Walkthrough' })
+    expect(card).toHaveTextContent(`Step 1 of ${steps.length + 1}`) // the practice-copy screen first
+    await user.click(within(card).getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(card).toHaveTextContent('tblBooks'))
   })
 
   it('opens the walkthrough, which does not change the pupil\'s work or use a hint, and Esc closes it', async () => {

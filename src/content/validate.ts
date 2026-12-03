@@ -6,6 +6,7 @@
 /* oxlint-disable no-control-regex -- slugify matches non-ASCII characters on purpose */
 import type { AggregateFn, Check, ReportTotal } from '../checks/types'
 import type { DataType, FormControlKind, Indexed, NumberSize, ReportControlKind, SortDir, TotalKind } from '../model/types'
+import { validateTourSteps } from '../tour/validate'
 import type { ContentError, Exercise, ExerciseStart, Lesson, Result, SuccessCriterion, Unit } from './types'
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -178,6 +179,7 @@ export function validateUnit(x: unknown): Result<Unit> {
 // ----- lessons -----
 
 const LESSON_REQUIRED = ['id', 'unitId', 'title', 'order', 'status', 'revision', 'bodyHtml', 'hints', 'exercise'] as const
+const LESSON_OPTIONAL = ['walkthrough'] as const
 const EXERCISE_REQUIRED = ['start', 'successCriteria'] as const
 const EXERCISE_OPTIONAL = ['example'] as const
 const START_REQUIRED = ['scenario', 'relationships'] as const
@@ -270,7 +272,7 @@ function validateExercise(c: Ctx, path: string, x: unknown): Exercise | undefine
 
 export function validateLesson(x: unknown, opts: ValidateLessonOptions = {}): Result<Lesson> {
   const c = new Ctx()
-  if (!shape(c, '', x, LESSON_REQUIRED, [])) return { ok: false, errors: c.errors }
+  if (!shape(c, '', x, LESSON_REQUIRED, LESSON_OPTIONAL)) return { ok: false, errors: c.errors }
   const id = slug(c, 'id', x.id)
   if (id !== undefined && opts.expectId !== undefined && id !== opts.expectId) c.add('id', MSG.expected(opts.expectId, id))
   const unitId = slug(c, 'unitId', x.unitId)
@@ -289,6 +291,11 @@ export function validateLesson(x: unknown, opts: ValidateLessonOptions = {}): Re
       : text(c, 'bodyHtml', x.bodyHtml, 0, LIMITS.bodyHtml)!,
     hints: (hints ?? []).map((h, i) => text(c, join('hints', i), h, 1, LIMITS.hint)!),
     exercise: validateExercise(c, 'exercise', x.exercise)!,
+  }
+  if (x.walkthrough !== undefined) {
+    const w = validateTourSteps(x.walkthrough, 'walkthrough')
+    if (w.ok) value.walkthrough = w.value
+    else c.errors.push(...w.errors)
   }
   return c.errors.length ? { ok: false, errors: c.errors } : { ok: true, value }
 }

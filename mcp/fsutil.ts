@@ -26,7 +26,7 @@ function orderKeys(x: object, declared: readonly string[]): Obj {
 /** Declared key order of each content type (types.ts, spec §5.1). */
 export const KEY_ORDER = {
   unit: ['id', 'title', 'summary', 'order', 'status', 'revision'],
-  lesson: ['id', 'unitId', 'title', 'order', 'status', 'revision', 'bodyHtml', 'hints', 'exercise'],
+  lesson: ['id', 'unitId', 'title', 'order', 'status', 'revision', 'bodyHtml', 'hints', 'walkthrough', 'exercise'],
   exercise: ['start', 'successCriteria', 'example'],
   start: ['scenario', 'relationships', 'tables', 'withoutKeys', 'savedQueries', 'forms', 'reports'],
   criterion: ['id', 'text', 'checks', 'selfCheck'],

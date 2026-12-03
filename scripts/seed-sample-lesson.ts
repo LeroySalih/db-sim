@@ -62,6 +62,67 @@ const CRITERIA = [
   { id: 'explain', text: 'I can explain why a primary key must be unique and never empty.', selfCheck: true },
 ]
 
+// The "Show me" walkthrough (src/tour/types.ts), written as plain JSON the way an authoring client sends it.
+// e2e/lessons-tour.spec.ts follows it in the browser, acting only on the ringed element, to a passing Check.
+const ribbon = { role: 'region', name: 'Ribbon' }
+const navPane = { role: 'navigation', name: 'Navigation Pane' }
+
+function setKeySteps(p: string, table: string, field: string, first: boolean) {
+  const grid = { role: 'grid', name: `Fields of ${table}` }
+  const designTab = { role: 'tab', name: 'Table Design', within: ribbon }
+  return [
+    {
+      id: `${p}-right-click`,
+      target: { role: 'listitem', name: table, within: navPane },
+      text: `Right-click **${table}** in the Navigation Pane on the left.`,
+      advance: { on: 'rightClick' },
+      missing: `Open the **Tables** group in the Navigation Pane (click its heading) to see **${table}**.`,
+    },
+    {
+      id: `${p}-design-view`,
+      target: { role: 'menuitem', name: 'Design View' },
+      text: 'Choose **Design View** from the menu.',
+      missing: `Right-click **${table}** in the Navigation Pane to open its menu.`,
+    },
+    {
+      id: `${p}-select-row`,
+      target: { role: 'rowheader', nth: 0, within: grid },
+      text: `Click the small grey box to the left of **${field}**, to select that whole row.`,
+      missing: `The design of **${table}** is not open. Right-click **${table}** in the Navigation Pane and choose **Design View**.`,
+    },
+    ...(first ? [] : [{
+      id: `${p}-design-tab`,
+      target: designTab,
+      text: 'Click the **Table Design** tab at the top of the ribbon.',
+      skipIf: { target: designTab, is: 'selected' },
+    }]),
+    {
+      id: `${p}-primary-key`,
+      target: { role: 'button', name: 'Primary Key', within: ribbon },
+      text: 'Click **Primary Key** on the ribbon. A key symbol appears next to the field.',
+      missing: 'Click the **Table Design** tab at the top of the ribbon first.',
+    },
+    { id: `${p}-file-tab`, target: { role: 'tab', name: 'File', within: ribbon }, text: 'Click the **File** tab to find Save.' },
+    {
+      id: `${p}-save`,
+      target: { role: 'button', name: 'Save', within: ribbon },
+      text: `Click **Save**, so that the change to ${table} is kept. (The keys Ctrl and S do the same.) Check only sees what has been saved.`,
+      missing: 'Click the **File** tab on the ribbon to find Save.',
+    },
+  ]
+}
+
+const WALKTHROUGH = [
+  ...setKeySteps('books', 'tblBooks', 'BookID', true),
+  ...setKeySteps('members', 'tblMembers', 'MemberID', false),
+  {
+    id: 'check',
+    target: { role: 'button', name: 'Check', within: { role: 'complementary', name: 'Task sidebar' } },
+    text: 'Both tables now have a key. Press **Check** to see whether the practice copy is right. This Check is not recorded.',
+    missing: 'Open the task sidebar on the right (the « button), then press **Check**.',
+  },
+]
+
 class SeedError extends Error {}
 
 /** Runs the whole authoring workflow against a fresh server on `root`; closes the server at the end. */
@@ -108,6 +169,7 @@ export async function seedSampleLesson(root: string, opts: { replace?: boolean }
       alt: 'tblLoans in Design view: the Primary Key button on the Table Design tab, and a key symbol next to the LoanID field.',
     })
     await call('update_lesson', { lessonId: SAMPLE_LESSON_ID, bodyHtml: bodyHtml(image.html as string), hints: HINTS })
+    await call('set_walkthrough', { lessonId: SAMPLE_LESSON_ID, steps: WALKTHROUGH })
 
     // 3. Exercise: the library without relationships (they need the keys) and with no key on tblBooks or tblMembers.
     await call('set_exercise_start', { lessonId: SAMPLE_LESSON_ID, scenario: 'library', relationships: false, withoutKeys: ['tblBooks', 'tblMembers'] })

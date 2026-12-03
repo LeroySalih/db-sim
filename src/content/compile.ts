@@ -157,6 +157,7 @@ export function compileLesson(input: Lesson, opts: CompileOptions = {}): Compile
       start: start.value,
       checks,
       lesson: { unitId: lesson.unitId, unitTitle, bodyHtml: lesson.bodyHtml, criteria },
+      ...(lesson.walkthrough?.length ? { tour: structuredClone(lesson.walkthrough) } : {}),
     }
     return { ok: true, task, criterionOf, warnings }
   } catch (e) {
