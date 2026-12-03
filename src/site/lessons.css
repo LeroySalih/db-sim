@@ -73,3 +73,69 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* The proposed structure (draft for review). */
+.lp-code {
+  width: auto !important;
+  min-width: 48px;
+  padding: 0 10px;
+  font-size: 16px !important;
+}
+
+.lp-status {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-muted, var(--text));
+}
+
+.lp-status--new {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.lp-status--needs-feature {
+  color: #8a4b00;
+  border-color: #c77700;
+  background: #fff4e0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .lp-status--needs-feature {
+    color: #ffc773;
+    border-color: #c77700;
+    background: transparent;
+  }
+}
+
+.lp-spec {
+  margin-top: 6px !important;
+  font-size: 14px;
+  color: var(--text-muted, var(--text));
+}
+
+.lp-parts {
+  flex: 1;
+  margin: 14px 0 0;
+  font-size: 15px;
+}
+
+.lp-parts dt {
+  font-weight: 600;
+  margin-top: 10px;
+}
+
+.lp-parts dd {
+  margin: 2px 0 0;
+}
+
+.lp-current {
+  margin-top: 16px !important;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
