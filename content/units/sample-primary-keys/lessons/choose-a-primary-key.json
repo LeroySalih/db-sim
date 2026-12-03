@@ -4,12 +4,202 @@
   "title": "Choose a primary key",
   "order": 1,
   "status": "published",
-  "revision": 6,
+  "revision": 7,
   "bodyHtml": "<h3>What is a primary key?</h3><p>A <strong>primary key</strong> is the field that picks out one record in a table. No two records can have the same value in it, and it can never be left empty.</p><p>In the picture, <strong>LoanID</strong> is the primary key of <strong>tblLoans</strong>: Design view shows a key symbol next to it. Your copy of tblLoans already has this key, so you can open it and look.</p><img src=\"lesson-assets/0270951f-primary-key-design-view.png\" alt=\"tblLoans in Design view: the Primary Key button on the Table Design tab, and a key symbol next to the LoanID field.\"><h3>Your task</h3><ol><li>Open <strong>tblBooks</strong> in Design view and make <strong>BookID</strong> its primary key.</li><li>Open <strong>tblMembers</strong> in Design view and make <strong>MemberID</strong> its primary key.</li><li>Save each table, then press <strong>Check</strong>.</li></ol><p>Why not <strong>Surname</strong>? Two members can have the same surname, so a surname cannot pick out one member.</p>",
   "hints": [
     "Right-click the table in the Navigation Pane and choose Design View.",
     "Click the row of the field, then click Primary Key on the Table Design tab. A key symbol appears next to the field.",
     "Save the table (Ctrl+S) before you press Check. Do the same for the other table."
+  ],
+  "walkthrough": [
+    {
+      "id": "books-right-click",
+      "target": {
+        "role": "listitem",
+        "name": "tblBooks",
+        "within": {
+          "role": "navigation",
+          "name": "Navigation Pane"
+        }
+      },
+      "text": "Right-click **tblBooks** in the Navigation Pane on the left.",
+      "advance": {
+        "on": "rightClick"
+      },
+      "missing": "Open the **Tables** group in the Navigation Pane (click its heading) to see **tblBooks**."
+    },
+    {
+      "id": "books-design-view",
+      "target": {
+        "role": "menuitem",
+        "name": "Design View"
+      },
+      "text": "Choose **Design View** from the menu.",
+      "missing": "Right-click **tblBooks** in the Navigation Pane to open its menu."
+    },
+    {
+      "id": "books-select-row",
+      "target": {
+        "role": "rowheader",
+        "nth": 0,
+        "within": {
+          "role": "grid",
+          "name": "Fields of tblBooks"
+        }
+      },
+      "text": "Click the small grey box to the left of **BookID**, to select that whole row.",
+      "missing": "The design of **tblBooks** is not open. Right-click **tblBooks** in the Navigation Pane and choose **Design View**."
+    },
+    {
+      "id": "books-primary-key",
+      "target": {
+        "role": "button",
+        "name": "Primary Key",
+        "within": {
+          "role": "region",
+          "name": "Ribbon"
+        }
+      },
+      "text": "Click **Primary Key** on the ribbon. A key symbol appears next to the field.",
+      "missing": "Click the **Table Design** tab at the top of the ribbon first."
+    },
+    {
+      "id": "books-file-tab",
+      "target": {
+        "role": "tab",
+        "name": "File",
+        "within": {
+          "role": "region",
+          "name": "Ribbon"
+        }
+      },
+      "text": "Click the **File** tab to find Save."
+    },
+    {
+      "id": "books-save",
+      "target": {
+        "role": "button",
+        "name": "Save",
+        "within": {
+          "role": "region",
+          "name": "Ribbon"
+        }
+      },
+      "text": "Click **Save**, so that the change to tblBooks is kept. (The keys Ctrl and S do the same.) Check only sees what has been saved.",
+      "missing": "Click the **File** tab on the ribbon to find Save."
+    },
+    {
+      "id": "members-right-click",
+      "target": {
+        "role": "listitem",
+        "name": "tblMembers",
+        "within": {
+          "role": "navigation",
+          "name": "Navigation Pane"
+        }
+      },
+      "text": "Right-click **tblMembers** in the Navigation Pane on the left.",
+      "advance": {
+        "on": "rightClick"
+      },
+      "missing": "Open the **Tables** group in the Navigation Pane (click its heading) to see **tblMembers**."
+    },
+    {
+      "id": "members-design-view",
+      "target": {
+        "role": "menuitem",
+        "name": "Design View"
+      },
+      "text": "Choose **Design View** from the menu.",
+      "missing": "Right-click **tblMembers** in the Navigation Pane to open its menu."
+    },
+    {
+      "id": "members-select-row",
+      "target": {
+        "role": "rowheader",
+        "nth": 0,
+        "within": {
+          "role": "grid",
+          "name": "Fields of tblMembers"
+        }
+      },
+      "text": "Click the small grey box to the left of **MemberID**, to select that whole row.",
+      "missing": "The design of **tblMembers** is not open. Right-click **tblMembers** in the Navigation Pane and choose **Design View**."
+    },
+    {
+      "id": "members-design-tab",
+      "target": {
+        "role": "tab",
+        "name": "Table Design",
+        "within": {
+          "role": "region",
+          "name": "Ribbon"
+        }
+      },
+      "text": "Click the **Table Design** tab at the top of the ribbon.",
+      "skipIf": {
+        "target": {
+          "role": "tab",
+          "name": "Table Design",
+          "within": {
+            "role": "region",
+            "name": "Ribbon"
+          }
+        },
+        "is": "selected"
+      }
+    },
+    {
+      "id": "members-primary-key",
+      "target": {
+        "role": "button",
+        "name": "Primary Key",
+        "within": {
+          "role": "region",
+          "name": "Ribbon"
+        }
+      },
+      "text": "Click **Primary Key** on the ribbon. A key symbol appears next to the field.",
+      "missing": "Click the **Table Design** tab at the top of the ribbon first."
+    },
+    {
+      "id": "members-file-tab",
+      "target": {
+        "role": "tab",
+        "name": "File",
+        "within": {
+          "role": "region",
+          "name": "Ribbon"
+        }
+      },
+      "text": "Click the **File** tab to find Save."
+    },
+    {
+      "id": "members-save",
+      "target": {
+        "role": "button",
+        "name": "Save",
+        "within": {
+          "role": "region",
+          "name": "Ribbon"
+        }
+      },
+      "text": "Click **Save**, so that the change to tblMembers is kept. (The keys Ctrl and S do the same.) Check only sees what has been saved.",
+      "missing": "Click the **File** tab on the ribbon to find Save."
+    },
+    {
+      "id": "check",
+      "target": {
+        "role": "button",
+        "name": "Check",
+        "within": {
+          "role": "complementary",
+          "name": "Task sidebar"
+        }
+      },
+      "text": "Both tables now have a key. Press **Check** to see whether the practice copy is right. This Check is not recorded.",
+      "missing": "Open the task sidebar on the right (the « button), then press **Check**."
+    }
   ],
   "exercise": {
     "start": {

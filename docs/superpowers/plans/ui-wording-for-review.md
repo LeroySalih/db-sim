@@ -811,6 +811,26 @@ A pupil who wants more than a text hint presses **Show me** (next to Hint in the
 - During a walkthrough the Hint and Show me buttons are greyed out, Check shows its result but records nothing (no attempt, no progress), and nothing is saved. Anything the pupil does of their own during the walkthrough is undone too.
 - Things to check with the teacher: the walkthrough names the Access-style screen parts only by the names the simulator itself shows (ribbon tabs, Navigation Pane, Design View, Field Size); Task 10's step 10 gives the criterion outright ("Sci-Fi" with quotation marks), which the task's own text hints only reveal from the second hint. Decide whether a walkthrough should give the answer that outright.
 
+#### Walkthroughs in lessons (src/tour/validate.ts, set_walkthrough in mcp/tools/lessons.ts, mcp/guide.ts) — for the teacher to review
+
+A lesson can carry its own Show me walkthrough (`walkthrough` in the lesson file), set through the authoring tool `set_walkthrough`. Pupils see exactly the same Show me as on the built-in tasks: the practice-copy screen first, the spotlight and red ring, and everything undone at the end.
+
+- Tool result after saving: "Try it: open the lesson in the simulator and press Show me. Each step must ring the thing it names; follow it to the end and press Check."
+- Problems with a step list (shown to the MCP client with the path, e.g. `steps[2].target.role`): "Expected a list of steps ([ … ])." / "A walkthrough can have at most 40 steps (it has N). Split the task, or leave out steps the pupil can see for themselves." / "Must be plain text: no HTML tags and no line breaks (**bold** is allowed)." / "Must be letters a–z or A–Z, digits and hyphens, starting with a letter or digit, at most 64 characters (got "…")." / "Duplicate step id "…": every step id in the walkthrough must be different." / "Unknown role "…". Use one of: …." / "The simulator has no element with data-tour="…". Use a role and name instead, or one of: new-record." / "A target needs "role" (with an optional "name") or "tour", not both." / "Expected a whole number from 0 to 50." / ""within" is nested more than 4 levels deep." / "Expected one of the state words, or { "value": "text" }." / "A step that moves on by "click" needs a "target"." (also the shared "Unknown field", "Required field is missing", "Expected text" and length messages).
+- Authoring guide: a new section "Walkthroughs ("Show me")" describing the step fields, the roles, useful targets and the rules (one action per step, save before Check, end with Check, try it yourself in the simulator).
+
+#### Walkthrough: lesson "Choose a primary key" (15 screens)
+
+- "Right-click **tblBooks** in the Navigation Pane on the left."
+- "Choose **Design View** from the menu."
+- "Click the small grey box to the left of **BookID**, to select that whole row."
+- "Click **Primary Key** on the ribbon. A key symbol appears next to the field."
+- "Click the **File** tab to find Save."
+- "Click **Save**, so that the change to tblBooks is kept. (The keys Ctrl and S do the same.) Check only sees what has been saved."
+- The same six for **tblMembers** and **MemberID**, with one more before Primary Key (skipped when it is already chosen): "Click the **Table Design** tab at the top of the ribbon."
+- "Both tables now have a key. Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Open the **Tables** group in the Navigation Pane (click its heading) to see **tblBooks**." / "Right-click **tblBooks** in the Navigation Pane to open its menu." / "The design of **tblBooks** is not open. Right-click **tblBooks** in the Navigation Pane and choose **Design View**." / "Click the **Table Design** tab at the top of the ribbon first." / "Click the **File** tab on the ribbon to find Save." / "Open the task sidebar on the right (the « button), then press **Check**." (and the same for tblMembers)
+
 #### Walkthrough: task 1, Enter new members (13 screens)
 
 - "Double-click **tblMembers** in the Navigation Pane to open it."

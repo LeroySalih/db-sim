@@ -1,9 +1,10 @@
-// Lesson tools: create_lesson, get_lesson, update_lesson, reorder_lessons, delete_lesson.
+// Lesson tools: create_lesson, get_lesson, update_lesson, set_walkthrough, reorder_lessons, delete_lesson.
 // Lesson text is cleaned with sanitizeLessonHtml BEFORE it reaches the (strict) store: what was removed
 // comes back as warnings so the client can fix its HTML; text that cannot be cleaned is refused.
 import { z } from 'zod'
 import { LIMITS, slugify } from '../../src/content/validate'
 import { SANITIZE_LIMITS } from '../../src/content/sanitize'
+import { TOUR_LIMITS, validateTourSteps } from '../../src/tour/validate'
 import type { Lesson } from '../../src/content/types'
 import {
   MAX_RETRIES, MSG, Refusal, capWarnings, checkLessonFits, done, echoLesson, loadLesson, loadUnit, imageProblems, optRevision, sameTitle,
@@ -19,6 +20,7 @@ const LMSG = {
   bodyTooLong: (chars: number) => `bodyHtml is too long: it has ${n(chars)} characters; the limit is ${n(SANITIZE_LIMITS.maxChars)}. Shorten the text, or split the lesson in two.`,
   tooManyHints: (count: number) => `hints has ${count} hints; a lesson can have at most ${LIMITS.hints}. Merge or remove some.`,
   nothingToChange: 'Nothing to change: give title, bodyHtml and/or hints.',
+  walkthroughNext: 'Try it: open the lesson in the simulator and press Show me. Each step must ring the thing it names; follow it to the end and press Check.',
   wouldDelete: (title: string, status: string) => `Nothing was deleted. To delete the ${status} lesson "${title}", call delete_lesson again with confirm: true.`,
   retired: (id: string) => `Pupils who worked on this lesson keep their saved progress in their browsers, but it is hidden now. The id "${id}" is retired: a new lesson never gets it (the deleted ids are listed in content/.deleted-ids.json; commit that file too).`,
   tooLongAfterCleaning: (chars: number) => `The text is too long after cleaning (${n(chars)} characters; the limit is ${n(LIMITS.bodyHtml)}). Shorten it.`,
@@ -136,6 +138,27 @@ export const lessonTools: ToolDef[] = [
         ...(hints ? { hints } : {}),
       }), { expectedRevision: optRevision(args.expectedRevision) })
       return done({ ...echoLesson(saved), warnings: capWarnings(body?.warnings ?? []) })
+    },
+  },
+  {
+    name: 'set_walkthrough',
+    title: 'Set the Show me walkthrough',
+    description: `Sets the lesson's "Show me" walkthrough: the steps that dim the screen, ring one control and say what to do, on a practice copy that is undone when it ends. steps replaces the old list; [] removes it (the lesson then has no Show me button). Each step is { id, text, target?, typed?, advance?, skipIf?, missing } as described in guide://authoring ("Walkthroughs"). At most ${TOUR_LIMITS.steps} steps. Allowed on published lessons too (they stay published).`,
+    input: {
+      lessonId: lessonIdArg,
+      steps: z.array(z.looseObject({})).describe(`The steps in order (at most ${TOUR_LIMITS.steps}; [] removes the walkthrough). Shape and an example in guide://authoring, "Walkthroughs".`),
+      expectedRevision: expectedRevisionArg,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    async run(args, ctx) {
+      const checked = validateTourSteps(args.steps, 'steps')
+      if (!checked.ok) throw new Refusal(checked.errors)
+      const steps = checked.value
+      const saved = await updateLesson(ctx, args.lessonId, l => {
+        const { walkthrough: _old, ...rest } = l
+        return steps.length ? { ...rest, walkthrough: steps } : rest
+      }, { expectedRevision: optRevision(args.expectedRevision), paths: [['walkthrough', 'steps']] })
+      return done({ ...echoLesson(saved), stepCount: steps.length, ...(steps.length ? { next: LMSG.walkthroughNext } : {}) })
     },
   },
   {

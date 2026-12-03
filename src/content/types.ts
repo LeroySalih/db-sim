@@ -3,6 +3,7 @@
 
 import type { Check } from '../checks/types'
 import type { DatabaseModel, Dataset, FormDef, QueryDef, ReportDef } from '../model/types'
+import type { TourStep } from '../tour/types'
 
 export type ContentStatus = 'draft' | 'published'
 
@@ -53,6 +54,8 @@ export interface Lesson {
   bodyHtml: string
   hints: string[]
   exercise: Exercise
+  /** The "Show me" walkthrough (src/tour): absent or empty, the lesson has no Show me button. */
+  walkthrough?: TourStep[]
 }
 
 export interface ContentError { path: string; message: string }

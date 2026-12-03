@@ -12,8 +12,32 @@ import { MAX_DATA_IMAGE_CHARS, SANITIZE_LIMITS } from '../src/content/sanitize'
 import { LIMITS } from '../src/content/validate'
 import { MAX_EXAMPLE_RECORDS } from '../src/content/validateLesson'
 import { STORE_LIMITS } from './store'
+import { TOUR_LIMITS, TOUR_ROLES } from '../src/tour/validate'
 
 export const GUIDE_URI = 'guide://authoring'
+
+/** The example walkthrough in the guide (tests check it passes set_walkthrough's validation). */
+export const SAMPLE_WALKTHROUGH = [
+  {
+    id: 'right-click',
+    target: { role: 'listitem', name: 'tblBooks', within: { role: 'navigation', name: 'Navigation Pane' } },
+    text: 'Right-click **tblBooks** in the Navigation Pane on the left.',
+    advance: { on: 'rightClick' },
+    missing: 'Open the **Tables** group in the Navigation Pane (click its heading) to see **tblBooks**.',
+  },
+  { id: 'design-view', target: { role: 'menuitem', name: 'Design View' }, text: 'Choose **Design View** from the menu.' },
+  {
+    id: 'select-row',
+    target: { role: 'rowheader', nth: 0, within: { role: 'grid', name: 'Fields of tblBooks' } },
+    text: 'Click the small grey box to the left of **BookID**, to select that whole row.',
+  },
+  {
+    id: 'primary-key',
+    target: { role: 'button', name: 'Primary Key', within: { role: 'region', name: 'Ribbon' } },
+    text: 'Click **Primary Key** on the ribbon.',
+    missing: 'Click the **Table Design** tab at the top of the ribbon first.',
+  },
+]
 
 const n = (x: number) => x.toLocaleString('en-GB')
 
@@ -86,7 +110,7 @@ This server lets you, the teacher's assistant, write **units** (named groups of 
 1. Read this guide, then call \`list_scenarios\` and \`get_scenario\` (the starting databases and their exact tables and fields) and \`describe_check_kinds\` (what checks can test).
 2. Find or make the unit: \`list_units\`, \`get_unit\`, or \`create_unit\` (title, summary).
 3. \`create_lesson\` in that unit with a title (and optionally the text). Use the returned \`lessonId\` from now on.
-4. Write the text with \`update_lesson\` (\`bodyHtml\`, \`hints\`). Add pictures first with \`add_image\` and paste the returned \`html\`.
+4. Write the text with \`update_lesson\` (\`bodyHtml\`, \`hints\`). Add pictures first with \`add_image\` and paste the returned \`html\`. Optionally add a Show me walkthrough with \`set_walkthrough\` (see "Walkthroughs").
 5. Choose the starting database with \`set_exercise_start\`.
 6. Write the success criteria and their checks with \`set_success_criteria\`.
 7. Get the start database with \`get_start_workspace\`, apply the change the pupil must make, and send the result (the model answer) with \`set_example_solution\`.
@@ -113,6 +137,27 @@ Read a lesson back at any time with \`get_lesson\`.`)
 - \`update_lesson\` replaces the title, \`bodyHtml\` and/or \`hints\` (at most ${LIMITS.hints} hints of at most ${LIMITS.hint} characters each, shown to the pupil one at a time). These edits are allowed on published lessons too, and the lesson stays published (a published lesson cannot be left without text).
 - \`reorder_lessons\` takes EVERY lesson id of the unit in the new order.
 - \`delete_lesson\` works like \`delete_unit\`: without \`confirm: true\` it only says what would be deleted. Its id is retired (see Units).`)
+
+  s.push(`## Walkthroughs ("Show me")
+
+A lesson can have a **Show me** walkthrough: the screen is dimmed, one control is ringed in red and a card says what to do. It runs on a practice copy of the pupil's work, and everything done in it is undone when it ends (nothing is saved, counted as a Check or used up as a hint). Set it with \`set_walkthrough\` (\`steps: []\` removes it, and the lesson then has no Show me button). Without one, pupils see Hint but no Show me.
+
+Each step (at most ${TOUR_LIMITS.steps}; text at most ${TOUR_LIMITS.text} characters, plain text with \`**bold**\`):
+
+- \`id\`: a slug, unique in the walkthrough.
+- \`target\` (leave out for a note): \`{ "role", "name"?, "match"?, "nth"?, "within"? }\`, the accessible role and the name a screen reader announces (case and spacing ignored). \`match\` is \`exact\` (default), \`prefix\` or \`contains\`; \`nth\` picks among several matches (0 = first); \`within\` is another target to look inside, so "Save" on the ribbon is \`{ "role": "button", "name": "Save", "within": { "role": "region", "name": "Ribbon" } }\`. Roles: ${TOUR_ROLES.join(', ')}. (\`{ "tour": "new-record" }\` rings a datasheet's new-record row.)
+- \`text\`: what to do, saying where ("on the ribbon", "in the Navigation Pane").
+- \`typed\`: text the pupil should type, shown in a box.
+- \`advance\`: what moves on to the next step: \`{ "on": "click" }\` (the default with a target; also \`rightClick\`, \`doubleClick\`), \`{ "on": "input", "equals": "text" }\`, \`{ "on": "when", "condition": { "target", "is" } }\` (\`is\` is visible, hidden, enabled, selected, pressed, checked, unchecked or \`{ "value": "text" }\`), or \`{ "on": "next" }\` (only the Next button).
+- \`skipIf\`: a condition; the step is skipped when it is already true (for example a ribbon tab already selected).
+- \`missing\`: how to get to the target when it is not on the screen.
+
+Useful targets: the Navigation Pane items (\`{ "role": "listitem", "name": "tblBooks", "within": { "role": "navigation", "name": "Navigation Pane" } }\`), ribbon tabs (\`{ "role": "tab", "name": "Create", "within": { "role": "region", "name": "Ribbon" } }\`), the right-click menu (\`{ "role": "menuitem", "name": "Design View" }\`), a table design's rows (\`{ "role": "rowheader", "nth": 0, "within": { "role": "grid", "name": "Fields of tblBooks" } }\`) and Check (\`{ "role": "button", "name": "Check", "within": { "role": "complementary", "name": "Task sidebar" } }\`).
+
+Rules: one action per step; save before Check (Check only sees saved work); end with the Check button; after \`set_walkthrough\`, open the lesson in the simulator, press Show me and follow it to the end yourself, because the tools cannot see the screen.
+
+The sample lesson's first steps:
+${json(SAMPLE_WALKTHROUGH)}`)
 
   s.push(`## Lesson text (HTML)
 

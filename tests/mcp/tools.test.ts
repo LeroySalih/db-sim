@@ -18,13 +18,14 @@ import { GUIDE_TAGS } from '../../mcp/guide'
 import { JSDOM } from 'jsdom'
 import type { WindowLike } from 'dompurify'
 import { describeCheckKinds } from '../../src/content/describe'
+import { SAMPLE_WALKTHROUGH } from '../../mcp/guide'
 
 const testWindow = () => new JSDOM('').window as unknown as WindowLike
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 const EXPECTED_TOOLS = [
   'list_scenarios', 'describe_check_kinds', 'list_units', 'get_unit', 'create_unit', 'update_unit', 'reorder_units',
-  'delete_unit', 'publish_unit', 'unpublish_unit', 'create_lesson', 'get_lesson', 'update_lesson', 'reorder_lessons',
+  'delete_unit', 'publish_unit', 'unpublish_unit', 'create_lesson', 'get_lesson', 'update_lesson', 'set_walkthrough', 'reorder_lessons',
   'delete_lesson', 'add_image', 'set_exercise_start', 'set_success_criteria', 'set_example_solution', 'validate_lesson',
   'publish_lesson', 'unpublish_lesson', 'get_scenario', 'get_start_workspace',
 ]
@@ -410,6 +411,30 @@ describe('lesson text', () => {
     expect(r3.errors[0].path).toBe('bodyHtml')
     expect((await ok('get_lesson', { lessonId: l.lessonId })).revision).toBe(1)
     expect((await ok('get_unit', { unitId: u.unitId })).lessons).toHaveLength(1)
+  })
+
+  it('set_walkthrough saves a walkthrough (also on a published lesson), refuses a bad one with paths, and [] removes it', async () => {
+    const u = await makeUnit()
+    const l = await makeLesson(u.unitId)
+    const r = await ok('set_walkthrough', { lessonId: l.lessonId, steps: SAMPLE_WALKTHROUGH, expectedRevision: 1 })
+    expect(r).toMatchObject({ lessonId: l.lessonId, revision: 2, stepCount: SAMPLE_WALKTHROUGH.length })
+    expect(r.next).toMatch(/Show me/)
+    expect((await ok('get_lesson', { lessonId: l.lessonId })).lesson.walkthrough).toEqual(SAMPLE_WALKTHROUGH)
+
+    const { errors } = await bad('set_walkthrough', {
+      lessonId: l.lessonId,
+      steps: [
+        { id: 'a', text: 'Click it.', target: { role: 'spinbutton', name: 'X' } },
+        { id: 'a', text: '<b>Click</b>' },
+        { id: 'c', text: 'Type.', advance: { on: 'input' } },
+      ],
+    })
+    expect(errors.map((e: { path: string }) => e.path)).toEqual(['steps[0].target.role', 'steps[1].id', 'steps[1].text', 'steps[2].target'])
+    expect((await ok('get_lesson', { lessonId: l.lessonId })).revision).toBe(2)
+
+    const gone = await ok('set_walkthrough', { lessonId: l.lessonId, steps: [] })
+    expect(gone.stepCount).toBe(0)
+    expect((await ok('get_lesson', { lessonId: l.lessonId })).lesson).not.toHaveProperty('walkthrough')
   })
 
   it('more than 20 hints are refused', async () => {

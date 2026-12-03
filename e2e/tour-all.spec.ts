@@ -1,7 +1,9 @@
 /// <reference lib="dom" />
-// Every built-in task's walkthrough, followed in a real browser the way a pupil would: only the thing
+// Every built-in task's walkthrough (and every published lesson's), followed in a real browser the way a pupil would: only the thing
 // inside the red ring is clicked or typed into. Each step must find a real element (the ring appears),
 // the action must move the walkthrough on, and Check on the finished practice copy must pass.
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { TOTAL_TASKS } from './taskCount.ts'
 
@@ -80,6 +82,29 @@ async function perform(page: Page, task: string, step: TourStep) {
 
 const TASKS = Array.from({ length: 19 }, (_, i) => i + 1)
 
+/** Follows a walkthrough from the practice-copy screen to its Check step, then presses Check, which must pass. */
+async function follow(page: Page, key: string, steps: TourStep[]) {
+  await sidebar(page).getByRole('button', { name: 'Show me', exact: true }).click()
+  await card(page).getByRole('button', { name: 'Next' }).click() // the practice-copy screen
+
+  const total = steps.length + 1
+  let at = 1
+  while (at < total) {
+    const counter = card(page).getByText(/^Step \d+ of \d+$/)
+    await expect(counter).not.toHaveText(`Step ${at} of ${total}`)
+    at = Number((await counter.innerText()).split(' ')[1])
+    const step = steps[at - 2]
+    // The last step is Check, followed below.
+    if (at === total) break
+    await test.step(`${at}: ${step.id}`, () => perform(page, key, step))
+  }
+  await expect(card(page)).toHaveAttribute('data-phase', 'ready')
+  const { x, y } = await ringCentre(page)
+  await page.mouse.click(x, y)
+  await expect(sidebar(page).getByText('All checks passed')).toBeVisible()
+  await expect(card(page)).toContainText('That is the walkthrough')
+}
+
 for (const n of TASKS) {
   const id = `t${String(n).padStart(2, '0')}`
   test(`Show me, task ${n}: every step finds its target and following them passes Check`, async ({ page }) => {
@@ -94,25 +119,41 @@ for (const n of TASKS) {
     await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
     if (n !== 1) await taskList(page).getByRole('button', { name: new RegExp(`^Task ${n}: `) }).click()
     await expect(sidebar(page).getByText(`Task ${n} of ${TOTAL_TASKS}`)).toBeVisible()
-    await sidebar(page).getByRole('button', { name: 'Show me', exact: true }).click()
-    await card(page).getByRole('button', { name: 'Next' }).click() // the practice-copy screen
+    await follow(page, id, steps!)
+    expect(errors).toEqual([])
+  })
+}
 
-    const total = steps!.length + 1
-    let at = 1
-    while (at < total) {
-      const counter = card(page).getByText(/^Step \d+ of \d+$/)
-      await expect(counter).not.toHaveText(`Step ${at} of ${total}`)
-      at = Number((await counter.innerText()).split(' ')[1])
-      const step = steps![at - 2]
-      // The last step is Check, followed below.
-      if (at === total) break
-      await test.step(`${at}: ${step.id}`, () => perform(page, id, step))
-    }
-    await expect(card(page)).toHaveAttribute('data-phase', 'ready')
-    const { x, y } = await ringCentre(page)
-    await page.mouse.click(x, y)
-    await expect(sidebar(page).getByText('All checks passed')).toBeVisible()
-    await expect(card(page)).toContainText('That is the walkthrough')
+// Every published lesson (of a published unit) that has a walkthrough, read from the content files the
+// way the build reads them, is followed the same way. A lesson's steps are plain JSON written through the
+// authoring tools, so this is the only check that its targets really exist on the screen.
+interface LessonFile { id: string; title: string; status: string; walkthrough?: TourStep[] }
+const UNITS = resolve(import.meta.dirname, '../content/units')
+const LESSONS: LessonFile[] = existsSync(UNITS)
+  ? readdirSync(UNITS).flatMap((unit) => {
+      const dir = join(UNITS, unit, 'lessons')
+      const unitFile = join(UNITS, unit, 'unit.json')
+      if (!existsSync(dir) || !existsSync(unitFile) || JSON.parse(readFileSync(unitFile, 'utf8')).status !== 'published') return []
+      return readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as LessonFile)
+    }).filter((l) => l.status === 'published' && (l.walkthrough?.length ?? 0) > 0)
+  : []
+
+for (const lesson of LESSONS) {
+  test(`Show me, lesson "${lesson.title}": every step finds its target, following them passes Check, and Done undoes it`, async ({ page }) => {
+    test.setTimeout(90_000)
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await page.goto('/app')
+    await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
+    await taskList(page).getByRole('button', { name: new RegExp(`^Task \\d+: ${lesson.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).click()
+    await expect(sidebar(page).getByRole('heading', { name: lesson.title })).toBeVisible()
+    await follow(page, `lesson:${lesson.id}`, lesson.walkthrough!)
+
+    // Done puts the pupil's own work back: the practice changes are gone, so Check no longer passes.
+    await card(page).getByRole('button', { name: 'Done' }).click()
+    await expect(card(page)).toBeHidden()
+    await sidebar(page).getByRole('button', { name: 'Check', exact: true }).click()
+    await expect(sidebar(page).getByText(/^0 of \d+ checks passed$/)).toBeVisible()
     expect(errors).toEqual([])
   })
 }
