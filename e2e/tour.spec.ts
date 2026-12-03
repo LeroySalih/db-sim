@@ -14,7 +14,7 @@ const ring = (page: Page) => page.getByTestId('tour-ring')
 const taskList = (page: Page) => sidebar(page).getByRole('list', { name: 'Tasks' }).or(sidebar(page).getByRole('group', { name: 'Tasks', exact: true }))
 
 async function openTask(page: Page, n: number) {
-  await page.goto('/')
+  await page.goto('/app')
   await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
   if (n !== 1) {
     await taskList(page).getByRole('button', { name: new RegExp(`^Task ${n}: `) }).click()

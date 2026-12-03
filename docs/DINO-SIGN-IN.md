@@ -39,7 +39,7 @@ For local work, put the same three lines in `.env.local`, run `npm run dev`, and
 
 ## 3. How it behaves
 
-- Authorization code + PKCE; `state` and the code verifier are random (32 bytes) and kept in `sessionStorage` only while the pupil is at DINO. The code is removed from the address bar at once.
+- Authorization code + PKCE; `state` and the code verifier are random (32 bytes) and kept in `sessionStorage` only while the pupil is at DINO, with the same-site path to return to (the simulator, `/app`, when sign-in starts from the landing page). The code is removed from the address bar at once.
 - The access token (RS256 JWT) is checked in the browser against `/oauth/jwks` (algorithm, `typ`, `iss`, `aud`, `exp`, `nbf`, `token_use`, `sid`, `client_id`) and kept in memory only. The refresh token is in `localStorage` (`database-practice.dino.refresh`).
 - Refresh tokens rotate, so refreshes run one at a time across tabs (Web Locks) and read the stored token inside the lock.
 - Work is saved in IndexedDB `database-practice-u-<DINO user id>`; signed-out work stays in `database-practice`.

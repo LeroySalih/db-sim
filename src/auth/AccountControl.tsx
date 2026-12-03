@@ -29,7 +29,7 @@ export function AccountControl() {
     return (
       <div className="account" aria-label="Account" role="group">
         {notice ?? <span className="account-note">{SIGNED_OUT_NOTE}</span>}
-        <button type="button" className="account-btn" onClick={s.signIn} title={ANONYMOUS_WORK_HINT}>
+        <button type="button" className="account-btn" onClick={() => s.signIn()} title={ANONYMOUS_WORK_HINT}>
           {SIGN_IN_LABEL}
         </button>
       </div>

@@ -90,7 +90,7 @@ for (const n of TASKS) {
     const steps = tourFor({ id })
     expect(steps, `${id} has a walkthrough`).not.toBeNull()
 
-    await page.goto('/')
+    await page.goto('/app')
     await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
     if (n !== 1) await taskList(page).getByRole('button', { name: new RegExp(`^Task ${n}: `) }).click()
     await expect(sidebar(page).getByText(`Task ${n} of ${TOTAL_TASKS}`)).toBeVisible()

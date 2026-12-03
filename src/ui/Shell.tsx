@@ -1,5 +1,6 @@
 // The application window: title bar, ribbon, navigation pane, tabbed documents, task sidebar.
 import { AccountControl } from '../auth/AccountControl'
+import { SiteLink } from '../site/SiteLink'
 import { useEffect, useLayoutEffect, useRef, type ComponentType, type ReactNode } from 'react'
 import { APP_TITLE, useApp, type AppApi } from '../app/store'
 import type { Doc } from '../app/state'
@@ -183,7 +184,9 @@ function ShellLayout({ sidebar }: ShellProps) {
   return (
     <div className="shell">
       <header className="title-bar" inert={modalOpen}>
-        <span>{APP_TITLE}</span>
+        <SiteLink href="/" className="title-bar-home" title="Back to the Database Practice home page">
+          {APP_TITLE}
+        </SiteLink>
         <AccountControl />
       </header>
       <Ribbon contextual={[...staticGroups, ...published]} invoke={invoke} inert={modalOpen} />

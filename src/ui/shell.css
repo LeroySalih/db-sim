@@ -18,6 +18,16 @@
   align-items: center;
 }
 
+/* The title is a link back to the home page, styled as plain title text. */
+.title-bar-home {
+  color: inherit;
+  text-decoration: none;
+}
+
+.title-bar-home:hover {
+  text-decoration: underline;
+}
+
 /* ---- ribbon ---- */
 
 .ribbon {

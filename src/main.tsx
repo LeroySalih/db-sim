@@ -10,6 +10,10 @@ import { taskSet } from './tasks'
 import { TaskApp } from './ui/tasks/TaskApp'
 import { TaskProvider } from './ui/tasks/TaskProvider'
 import { newWorkspace } from './workspace/workspace'
+import { AboutPage } from './site/AboutPage'
+import { LandingPage } from './site/LandingPage'
+import { LessonsPage } from './site/LessonsPage'
+import { routeFor, usePathname } from './site/route'
 
 // Development builds only (for the end-to-end tests): `?start=library` or `?start=library-norelationships`
 // opens the plain workspace on a known database without the task layer. Production builds always
@@ -17,11 +21,23 @@ import { newWorkspace } from './workspace/workspace'
 const plainStart = !opensTasks(window.location.search, import.meta.env.DEV)
 
 function Root() {
+  const route = routeFor(usePathname())
   if (plainStart) {
     const start = chooseStart(window.location.search, import.meta.env.DEV)
     return <App initialWorkspace={newWorkspace(start.model, start.data)} />
   }
-  return <Tasks />
+  switch (route) {
+    case 'home':
+      return <LandingPage />
+    case 'about':
+      return <AboutPage />
+    case 'lessons':
+      return <LessonsPage />
+    // The DINO callback shows "Signing you in…" until sign-in moves the page on (usually to /app).
+    case 'callback':
+    case 'app':
+      return <Tasks />
+  }
 }
 
 function Tasks() {

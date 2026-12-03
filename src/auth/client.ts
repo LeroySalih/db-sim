@@ -9,6 +9,25 @@ import { AuthError, type DinoConfig, type DinoGroup, type VerifiedToken } from '
 
 export const REFRESH_KEY = 'database-practice.dino.refresh'
 export const PENDING_KEY = 'database-practice.dino.pending'
+
+/** Where a finished sign-in lands when nothing (or nothing safe) was recorded: the simulator. */
+export const DEFAULT_RETURN_PATH = '/app'
+
+interface Pending {
+  state: string
+  verifier: string
+  returnTo?: string
+}
+
+/**
+ * A path on this site to return to after sign-in, or the simulator. Only plain same-site paths are
+ * kept (no `//host`, no scheme, no backslashes), and never the callback itself.
+ */
+export function safeReturnPath(p: string | undefined): string {
+  if (typeof p !== 'string' || !p.startsWith('/') || p.startsWith('//') || p.includes('\\')) return DEFAULT_RETURN_PATH
+  if (p === CALLBACK_PATH || p.startsWith(`${CALLBACK_PATH}?`)) return DEFAULT_RETURN_PATH
+  return p
+}
 export const REFRESH_LOCK = 'database-practice-dino-refresh'
 /** The access token is renewed this long (seconds) before it expires. */
 export const REFRESH_AHEAD_S = 60
@@ -116,9 +135,11 @@ export class DinoAuth {
   private async start() {
     const { pathname, search } = this.d.location()
     if (pathname === CALLBACK_PATH) {
-      // The code leaves the address bar at once, before anything else can fail or log it.
-      this.d.replaceUrl('/')
-      await this.finishCallback(search)
+      // The code leaves the address bar at once, before anything else can fail or log it. The page
+      // goes back to where sign-in started (the simulator when started from the landing page).
+      const pending = this.takePending()
+      this.d.replaceUrl(safeReturnPath(pending?.returnTo))
+      await this.finishCallback(search, pending)
       return
     }
     if (this.readRefresh()) {
@@ -132,8 +153,7 @@ export class DinoAuth {
     this.set({ status: 'signedOut' })
   }
 
-  private async finishCallback(search: string) {
-    const pending = this.takePending()
+  private async finishCallback(search: string, pending: Pending | null) {
     try {
       const { code } = parseCallback(search, pending?.state ?? null)
       const body = new URLSearchParams({
@@ -151,11 +171,14 @@ export class DinoAuth {
   }
 
   // ---- sign in / out -------------------------------------------------------------------------
-  async signIn(): Promise<void> {
+  /** `returnTo`: the same-site path to open after DINO sends the user back; defaults to this page. */
+  async signIn(returnTo?: string): Promise<void> {
     const state = randomToken()
     const verifier = randomToken()
     const challenge = await challengeFor(verifier)
-    this.d.session.setItem(PENDING_KEY, JSON.stringify({ state, verifier }))
+    const here = this.d.location()
+    const back = safeReturnPath(returnTo ?? here.pathname + here.search)
+    this.d.session.setItem(PENDING_KEY, JSON.stringify({ state, verifier, returnTo: back }))
     this.d.navigate(buildAuthorizeUrl(this.d.config, redirectUriFor(this.d.pageOrigin), state, challenge))
   }
 
@@ -198,13 +221,14 @@ export class DinoAuth {
       /* this tab still works; a reload signs out */
     }
   }
-  private takePending(): { state: string; verifier: string } | null {
+  private takePending(): Pending | null {
     try {
       const raw = this.d.session.getItem(PENDING_KEY)
       this.d.session.removeItem(PENDING_KEY) // single use
       if (!raw) return null
-      const v = JSON.parse(raw) as { state?: unknown; verifier?: unknown }
-      return typeof v.state === 'string' && typeof v.verifier === 'string' ? { state: v.state, verifier: v.verifier } : null
+      const v = JSON.parse(raw) as { state?: unknown; verifier?: unknown; returnTo?: unknown }
+      if (typeof v.state !== 'string' || typeof v.verifier !== 'string') return null
+      return { state: v.state, verifier: v.verifier, returnTo: typeof v.returnTo === 'string' ? v.returnTo : undefined }
     } catch {
       return null
     }
@@ -423,6 +447,10 @@ export function createBrowserAuth(config: DinoConfig): DinoAuth {
     pageOrigin: window.location.origin,
     location: () => ({ pathname: window.location.pathname, search: window.location.search }),
     navigate: (u) => window.location.assign(u),
-    replaceUrl: (p) => window.history.replaceState(null, '', p),
+    replaceUrl: (p) => {
+      window.history.replaceState(null, '', p)
+      // Lets the page's router (src/site/route.ts) show the page for the new address.
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    },
   })
 }

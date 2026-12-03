@@ -23,7 +23,7 @@ const results = (page: Page) => sidebar(page).getByRole('list', { name: 'Check r
 const appQuestion = (page: Page) => dialog(page, 'Database Practice')
 
 async function openTasks(page: Page) {
-  await page.goto('/')
+  await page.goto('/app')
   await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
 }
 

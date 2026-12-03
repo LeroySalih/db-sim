@@ -425,7 +425,7 @@ const sideButton = (page: Page, name: string) => sidebar(page).getByRole('button
 const results = (page: Page) => sidebar(page).getByRole('list', { name: 'Check results' })
 
 async function openTask(page: Page, n: number) {
-  await page.goto('/')
+  await page.goto('/app')
   await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
   await taskButton(page, n).click()
   await expect(sidebar(page).getByText(`Task ${n} of ${TOTAL_TASKS}`)).toBeVisible()
