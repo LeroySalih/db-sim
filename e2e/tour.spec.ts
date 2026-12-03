@@ -111,33 +111,31 @@ test('Show me: create-a-table walkthrough passes Check on the practice copy, the
   await grid.getByRole('rowheader').first().click()
   await expectStep(page, 6, total, 'Primary Key')
   await ribbon(page).getByRole('button', { name: 'Primary Key', exact: true }).click()
-  await expectStep(page, 7, total, 'other three fields')
-
-  // The pupil adds the other fields; the walkthrough waits for Next.
-  const names = ['AuthorName', 'Country', 'Born']
-  const types = ['Short Text', 'Short Text', 'Date/Time']
-  for (let i = 0; i < 3; i++) {
-    await grid.getByRole('textbox', { name: 'Field Name' }).nth(i + 1).fill(names[i])
+  // The other three fields, one step each: name, type and (for Short Text) size.
+  const fields = [['AuthorName', 'Short Text', '50'], ['Country', 'Short Text', '30'], ['Born', 'Date/Time', '']] as const
+  for (const [i, [name, type, size]] of fields.entries()) {
+    await grid.getByRole('textbox', { name: 'Field Name' }).nth(i + 1).fill(name)
     await page.keyboard.press('Tab')
-    await grid.getByRole('combobox', { name: 'Data Type' }).nth(i + 1).selectOption({ label: types[i] })
+    await grid.getByRole('combobox', { name: 'Data Type' }).nth(i + 1).selectOption({ label: type })
+    if (size) {
+      const box = page.getByRole('region', { name: 'Field Properties' }).filter({ visible: true }).getByLabel('Field Size', { exact: true })
+      await expect(card(page)).toContainText('Set Field Size')
+      await box.fill(size)
+      await page.keyboard.press('Enter')
+      // The walkthrough sees the size before the pupil (here, the test) goes on to the next row.
+      await expect(card(page)).not.toContainText('Set Field Size')
+    }
   }
-  for (const [row, size] of [[1, '50'], [2, '30']] as const) {
-    await grid.getByRole('rowheader').nth(row).click()
-    const box = page.getByRole('region', { name: 'Field Properties' }).filter({ visible: true }).getByLabel('Field Size', { exact: true })
-    await box.fill(size)
-    await page.keyboard.press('Enter')
-  }
-  await card(page).getByRole('button', { name: 'Next' }).click()
 
-  await expectStep(page, 8, total, 'File')
+  await expectStep(page, 15, total, 'File')
   await ribbon(page).getByRole('tab', { name: 'File', exact: true }).click()
-  await expectStep(page, 9, total, 'Save')
+  await expectStep(page, 16, total, 'Save')
   await ribbon(page).getByRole('button', { name: 'Save', exact: true }).click()
-  await expectStep(page, 10, total, 'Table Name')
+  await expectStep(page, 17, total, 'Table Name')
   await page.getByRole('dialog', { name: 'Save As' }).getByRole('textbox', { name: 'Table Name' }).fill('tblAuthors')
-  await expectStep(page, 11, total, 'OK')
+  await expectStep(page, 18, total, 'OK')
   await page.getByRole('dialog', { name: 'Save As' }).getByRole('button', { name: 'OK' }).click()
-  await expectStep(page, 12, total, 'Check')
+  await expectStep(page, 19, total, 'Check')
   // The table exists on the practice copy …
   await expect(navPane(page).getByText('tblAuthors', { exact: true })).toBeVisible()
   await finishWithCheck(page)

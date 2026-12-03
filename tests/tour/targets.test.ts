@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
-import { conditionMet, nameOf, resolveTarget, roleOf, valueMatches } from '../../src/tour/targets'
+import { conditionMet, nameOf, resolveTarget, roleOf, valueMatches, visibleBox } from '../../src/tour/targets'
 
 function page(html: string) {
   document.body.innerHTML = html
@@ -104,5 +104,25 @@ describe('conditions', () => {
     expect(valueMatches('  ', undefined)).toBe(false)
     expect(valueMatches('a', undefined)).toBe(true)
     expect(valueMatches(' A  b ', 'a b')).toBe(true)
+  })
+})
+
+describe('visibleBox', () => {
+  const rect = (left: number, top: number, width: number, height: number) => () =>
+    ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect
+
+  it('is cut down to what a scrolling or clipping ancestor shows', () => {
+    page('<div id="pane" style="overflow: auto"><button id="bar">Detail</button></div>')
+    const bar = document.getElementById('bar')!
+    document.getElementById('pane')!.getBoundingClientRect = rect(100, 50, 300, 200)
+    bar.getBoundingClientRect = rect(100, 60, 900, 20)
+    expect(visibleBox(bar)).toEqual({ left: 100, top: 60, width: 300, height: 20 })
+  })
+
+  it('is the whole box when nothing clips it', () => {
+    page('<div><button id="b">x</button></div>')
+    const b = document.getElementById('b')!
+    b.getBoundingClientRect = rect(1, 2, 3, 4)
+    expect(visibleBox(b)).toEqual({ left: 1, top: 2, width: 3, height: 4 })
   })
 })

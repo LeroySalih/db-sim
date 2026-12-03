@@ -153,6 +153,29 @@ export function resolveTarget(target: TourTarget, root: ParentNode = document): 
   return (on[target.nth ?? 0] as HTMLElement | undefined) ?? null
 }
 
+/**
+ * The part of an element that can be seen: its box cut down by every ancestor that clips or scrolls
+ * (a section bar wider than the design area, say), so the ring never reaches over other panes.
+ */
+export function visibleBox(el: Element): { top: number; left: number; width: number; height: number } {
+  const own = el.getBoundingClientRect()
+  let { top, left } = own
+  let right = own.left + own.width
+  let bottom = own.top + own.height
+  for (let node = el.parentElement; node && node !== el.ownerDocument.body; node = node.parentElement) {
+    const style = el.ownerDocument.defaultView?.getComputedStyle(node)
+    const clips = (v: string | undefined) => v === 'auto' || v === 'scroll' || v === 'hidden' || v === 'clip'
+    if (!style || !(clips(style.overflowX) || clips(style.overflowY) || clips(style.overflow))) continue
+    const r = node.getBoundingClientRect()
+    if (r.width === 0 || r.height === 0) continue
+    left = Math.max(left, r.left)
+    top = Math.max(top, r.top)
+    right = Math.min(right, r.left + r.width)
+    bottom = Math.min(bottom, r.top + r.height)
+  }
+  return { top, left, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }
+}
+
 function textOf(el: Element): string {
   // A list or drop-down: the words of the first chosen option (what the pupil reads), not its internal value.
   if (el instanceof HTMLSelectElement) return el.selectedOptions[0]?.textContent ?? el.value

@@ -25,7 +25,7 @@ import {
   TOUR_TYPE_LABEL,
 } from './messages'
 import { padBox, placeCard, sameBox, type Box, type Size } from './placement'
-import { conditionMet, controlText, resolveTarget, valueMatches } from './targets'
+import { conditionMet, controlText, resolveTarget, valueMatches, visibleBox } from './targets'
 import type { TourAdvance, TourStep } from './types'
 import { usePrefersReducedMotion } from './useReducedMotion'
 import './tour.css'
@@ -61,8 +61,6 @@ const frame = (fn: () => void): (() => void) => {
   const id = setTimeout(fn, 16)
   return () => clearTimeout(id)
 }
-
-const toBox = (r: DOMRect): Box => ({ top: r.top, left: r.left, width: r.width, height: r.height })
 
 export function Tour({ steps, onClose, grace = 400 }: TourProps) {
   const [index, setIndex] = useState(0)
@@ -124,7 +122,7 @@ export function Tour({ steps, onClose, grace = 400 }: TourProps) {
               e.scrolled = true
               el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
             }
-            const box = toBox(el.getBoundingClientRect())
+            const box = visibleBox(el)
             setRect((r) => (sameBox(r, box) ? r : box))
             setPhase((p) => (p === 'ready' ? p : 'ready'))
           } else {

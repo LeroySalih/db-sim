@@ -804,13 +804,362 @@ A pupil who wants more than a text hint presses **Show me** (next to Hint in the
 - Text to type is shown after "Type:" in a box, for example "Type: tblAuthors".
 - Target not on screen (shown under the step's instruction when the thing has not appeared for a moment): "This step points at something that is not on the screen at the moment. It may be on another tab or document, or a box may be open. Go there, or use Skip step, Back or Close." Steps usually have their own, more helpful version (below).
 - Finished: "That is the walkthrough. When you press Done, the practice changes are undone and your work is back as it was. Then try it yourself and press Check."
-- Task 2, Set the primary key (7 steps): "Right-click **tblLoans** in the Navigation Pane on the left." / "Choose **Design View** from the menu." / "Click the small grey box to the left of **LoanID**, to select that whole row." / "Click **Primary Key** on the ribbon." / "Click the **File** tab to find Save." / "Click **Save**, so that the change to tblLoans is kept. (The keys Ctrl and S do the same.) Check only sees what has been saved." / "A key symbol is saved next to **LoanID**. Press **Check** to see whether the practice copy is right. This Check is not recorded."
-  - If a step's target is missing: "Open the **Tables** group in the Navigation Pane (click its heading) to see **tblLoans**." / "Right-click **tblLoans** in the Navigation Pane to open its menu." / "The design of **tblLoans** is not open. Right-click **tblLoans** in the Navigation Pane and choose **Design View**." / "Click the **Table Design** tab at the top of the ribbon first." / "Click the **File** tab on the ribbon to find Save." / "Open the task sidebar on the right (the « button), then press **Check**."
-- Task 7, Create the authors table (12 steps): "Click the **Create** tab on the ribbon." / "Click **Table Design**. A new table opens in Design view." / "Click the first **Field Name** box, type the name of the first field, then press Tab." (type: AuthorID) / "In the **Data Type** box beside it, choose **AutoNumber**." / "Click the small grey box to the left of **AuthorID**, to select that row." / "Click **Primary Key** on the ribbon." / "Add the other three fields on the next rows: **AuthorName** (Short Text), **Country** (Short Text) and **Born** (Date/Time). For each Short Text field, click its row and set **Field Size** in the box below (50 for AuthorName, 30 for Country). Press **Next** when all four fields are there." / "Click the **File** tab to find Save." / "Click **Save**. (The keys Ctrl and S do the same.)" / "In the **Table Name** box, type the name." (type: tblAuthors) / "Click **OK**." / "Press **Check** to see whether the practice copy is right. This Check is not recorded."
-  - If a step's target is missing: "Click the **Create** tab on the ribbon first." / "Click **Create**, then **Table Design**, to open a new table." / "Click **Save** (File tab) and a box will ask for the name."
-- Task 10, Find the Sci-Fi books (16 steps): "Click the **Create** tab on the ribbon." / "Click **Query Design**. A new query opens, with a box for choosing tables." / "In the **Show Table** box, click **tblBooks** in the list." / "Click **Add**." / "Click **Close**." / "Click the **Field** box in column 1 of the grid, and type the field name. Press Tab when you have typed it." (type: Title, then Author, Price, Genre for columns 2 to 4) / "In the **Criteria** row under **Genre**, type the genre you want, with quotation marks round it. Press Enter when you have typed it." (type: "Sci-Fi") / "Genre is only used to choose the books, so untick its **Show** box." / "Click the **File** tab to find Save." / "Click **Save**. (The keys Ctrl and S do the same.)" / "In the **Query Name** box, type the name." (type: qrySciFiBooks) / "Click **OK**." / "Press **Check** to see whether the practice copy is right. This Check is not recorded."
-  - If a step's target is missing: "On the ribbon, under Query Design, click **Show Table** to open the box again." / "The query is not open. Click **Create**, then **Query Design**."
+- The steps and their "how to get there" messages for every built-in task (1 to 19) are listed in `src/tasks/tours.ts`; the full text of each is under "Walkthrough: task N" at the end of this document (copied from that file).
+
 - Practice copy. Every walkthrough starts with this first screen (step 1, "Next" to go on): "This walkthrough works on a **practice copy** of your work. When it ends, everything done in it is undone and your work is back as it was. Nothing here is saved, counted as a Check or used up as a hint." The walkthrough then counts its own steps from 2.
 - When a walkthrough ends, however it ends, a note shows in the task sidebar: "The practice changes have been undone. Your work is back as it was." If the undo itself fails (it should not): "The practice changes couldn't be undone yet. Your own work is safe. Try again." with a "Try again" button.
 - During a walkthrough the Hint and Show me buttons are greyed out, Check shows its result but records nothing (no attempt, no progress), and nothing is saved. Anything the pupil does of their own during the walkthrough is undone too.
 - Things to check with the teacher: the walkthrough names the Access-style screen parts only by the names the simulator itself shows (ribbon tabs, Navigation Pane, Design View, Field Size); Task 10's step 10 gives the criterion outright ("Sci-Fi" with quotation marks), which the task's own text hints only reveal from the second hint. Decide whether a walkthrough should give the answer that outright.
+
+#### Walkthrough: task 1, Enter new members (13 screens)
+
+- "Double-click **tblMembers** in the Navigation Pane to open it."
+- "On the blank row at the bottom, click the **FirstName** box, type Priya's first name, then press Tab." (type: Priya)
+- "Type the surname, then press Tab." (type: Nair)
+- "Type the year group, then press Tab." (type: 9)
+- "Type the email address." (type: priya.nair@stmarks.example)
+- "Press **Tab** to save the record. MemberID was filled in for you."
+- "On the blank row at the bottom, click the **FirstName** box, type Daniel's first name, then press Tab." (type: Daniel)
+- "Type the surname, then press Tab." (type: Reid)
+- "Type the year group, then press Tab." (type: 11)
+- "Type the email address." (type: daniel.reid@stmarks.example)
+- "Press **Tab** to save the record. MemberID was filled in for you."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Open its group in the Navigation Pane (click the group heading) to see **tblMembers**." / "Open **tblMembers** in Datasheet view (double-click it in the Navigation Pane)." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 2, Set the primary key (8 screens)
+
+- "Right-click **tblLoans** in the Navigation Pane on the left."
+- "Choose **Design View** from the menu."
+- "Click the small grey box to the left of **LoanID**, to select that whole row."
+- "Click **Primary Key** on the ribbon."
+- "Click the **File** tab to find Save."
+- "Click **Save**, so that the change to tblLoans is kept. (The keys Ctrl and S do the same.) Check only sees what has been saved."
+- "A key symbol is saved next to **LoanID**. Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Open the **Tables** group in the Navigation Pane (click its heading) to see **tblLoans**." / "Right-click **tblLoans** in the Navigation Pane to open its menu." / "The design of **tblLoans** is not open. Right-click **tblLoans** in the Navigation Pane and choose **Design View**." / "Click the **Table Design** tab at the top of the ribbon first." / "Click the **File** tab on the ribbon to find Save." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 3, Add an Email field (8 screens)
+
+- "Right-click **tblMembers** in the Navigation Pane on the left."
+- "Choose **Design View** from the menu."
+- "Click the first empty **Field Name** box, type the name of the new field, then press Tab." (type: Email)
+- "Check **Data Type** says Short Text, then set **Field Size**. Leave **Required** as No." (type: 50)
+- "Click the **File** tab to find Save."
+- "Click **Save**, so that the change to tblMembers is kept. (The keys Ctrl and S do the same.) Check only sees what has been saved."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Open its group in the Navigation Pane (click the group heading) to see **tblMembers**." / "Right-click **tblMembers** in the Navigation Pane to open its menu." / "The design of **tblMembers** is not open. Right-click it in the Navigation Pane and choose **Design View**." / "Click in the **Email** row of the grid, so that its properties show below." / "Click the **File** tab on the ribbon to find Save." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 4, Validate book prices (9 screens)
+
+- "Right-click **tblBooks** in the Navigation Pane on the left."
+- "Choose **Design View** from the menu."
+- "Click the **Price** field, so that its properties show in the lower half of the window."
+- "In **Validation Rule**, type the rule." (type: Between 0 And 50)
+- "In **Validation Text**, type the message exactly as shown, with no full stop." (type: Price must be between £0 and £50)
+- "Click the **File** tab to find Save."
+- "Click **Save**, so that the change to tblBooks is kept. (The keys Ctrl and S do the same.) Check only sees what has been saved."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Open its group in the Navigation Pane (click the group heading) to see **tblBooks**." / "Right-click **tblBooks** in the Navigation Pane to open its menu." / "The design of **tblBooks** is not open. Right-click it in the Navigation Pane and choose **Design View**." / "Click the field in the grid again, so that its properties show below." / "Click the **File** tab on the ribbon to find Save." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 5, Input mask for card numbers (8 screens)
+
+- "Right-click **tblMembers** in the Navigation Pane on the left."
+- "Choose **Design View** from the menu."
+- "Click the **CardNumber** field, so that its properties show in the lower half of the window."
+- "In **Input Mask**, type two L characters (letters) and four zeros (digits)." (type: LL0000)
+- "Click the **File** tab to find Save."
+- "Click **Save**, so that the change to tblMembers is kept. (The keys Ctrl and S do the same.) Check only sees what has been saved."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Open its group in the Navigation Pane (click the group heading) to see **tblMembers**." / "Right-click **tblMembers** in the Navigation Pane to open its menu." / "The design of **tblMembers** is not open. Right-click it in the Navigation Pane and choose **Design View**." / "Click the field in the grid again, so that its properties show below." / "Click the **File** tab on the ribbon to find Save." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 6, Choose a genre from a list (11 screens)
+
+- "Right-click **tblBooks** in the Navigation Pane on the left."
+- "Choose **Design View** from the menu."
+- "Click the **Genre** field, so that its properties show in the lower half of the window."
+- "Click the **Lookup** tab in the lower half."
+- "In **Display Control**, choose **Combo Box**."
+- "In **Row Source Type**, choose **Value List**."
+- "In **Row Source**, type the ten genres in this order, with semicolons between them." (type: Fantasy;Sci-Fi;Mystery;Biography;History;Cooking;Science;Poetry;Adventure;Romance)
+- "Click the **File** tab to find Save."
+- "Click **Save**, so that the change to tblBooks is kept. (The keys Ctrl and S do the same.) Check only sees what has been saved."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Open its group in the Navigation Pane (click the group heading) to see **tblBooks**." / "Right-click **tblBooks** in the Navigation Pane to open its menu." / "The design of **tblBooks** is not open. Right-click it in the Navigation Pane and choose **Design View**." / "Click the field in the grid again, and the **Lookup** tab below, to see this property." / "Click the field in the grid again, so that its properties show below." / "Click the **File** tab on the ribbon to find Save." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 7, Create the authors table (20 screens)
+
+- "Click the **Create** tab on the ribbon."
+- "Click **Table Design**. A new table opens in Design view."
+- "Click the first **Field Name** box, type the name of the first field, then press Tab." (type: AuthorID)
+- "In the **Data Type** box beside it, choose **AutoNumber**."
+- "Click the small grey box to the left of **AuthorID**, to select that row."
+- "Click **Primary Key** on the ribbon."
+- "Click the next empty **Field Name** box, type the name, then press Tab." (type: AuthorName)
+- "Make sure **Data Type** says **Short Text** (choose it if it does not)."
+- "Set **Field Size** in the lower half of the window." (type: 50)
+- "Click the next empty **Field Name** box, type the name, then press Tab." (type: Country)
+- "Make sure **Data Type** says **Short Text** (choose it if it does not)."
+- "Set **Field Size** in the lower half of the window." (type: 30)
+- "Click the next empty **Field Name** box, type the name, then press Tab." (type: Born)
+- "Make sure **Data Type** says **Date/Time** (choose it if it does not)."
+- "Click the **File** tab to find Save."
+- "Click **Save**. (The keys Ctrl and S do the same.)"
+- "In the **Table Name** box, type the name." (type: tblAuthors)
+- "Click **OK**."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Create** tab on the ribbon first." / "Click **Create**, then **Table Design**, to open a new table." / "Click the **Table Design** tab at the top of the ribbon first." / "Click in the **AuthorName** row of the grid, so that its properties show below." / "Click in the **Country** row of the grid, so that its properties show below." / "Click the **File** tab on the ribbon to find Save." / "Click **Save** (File tab) and a box will ask for the name." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 8, Enter valid members (13 screens)
+
+- "Double-click **tblMembers** in the Navigation Pane to open it."
+- "On the blank row at the bottom, click the **FirstName** box, type Zainab's first name, then press Tab." (type: Zainab)
+- "Type the surname, then press Tab." (type: Malik)
+- "Type the year group, then press Tab." (type: 7)
+- "Type the email address." (type: zainab.malik@stmarks.example)
+- "Press **Tab** to save the record. MemberID was filled in for you."
+- "On the blank row at the bottom, click the **FirstName** box, type Oliver's first name, then press Tab." (type: Oliver)
+- "Type the surname, then press Tab." (type: Grant)
+- "Type the year group, then press Tab." (type: 13)
+- "Type the email address." (type: oliver.grant@stmarks.example)
+- "Press **Tab** to save the record. MemberID was filled in for you."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Open its group in the Navigation Pane (click the group heading) to see **tblMembers**." / "Open **tblMembers** in Datasheet view (double-click it in the Navigation Pane)." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 9, Link the tables (14 screens)
+
+- "Click the **Database Tools** tab."
+- "Click **Relationships**."
+- "Double-click **tblBooks** to add it."
+- "Double-click **tblLoans** to add it."
+- "Double-click **tblMembers** to add it."
+- "Click **Close**."
+- "Drag **BookID** from **tblBooks** and drop it on **BookID** in **tblLoans**."
+- "Tick **Enforce Referential Integrity**."
+- "Click **Create**."
+- "Drag **MemberID** from **tblMembers** and drop it on **MemberID** in **tblLoans**."
+- "Tick **Enforce Referential Integrity**."
+- "Click **Create**."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Database Tools** tab first." / "Click **Show Table** on the ribbon to open the box again." / "Show all three tables in the Relationships window (use **Show Table** on the ribbon)." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 10, Find the Sci-Fi books (17 screens)
+
+- "Click the **Create** tab on the ribbon."
+- "Click **Query Design**. A new query opens, with a box for choosing tables."
+- "In the **Show Table** box, click **tblBooks** in the list."
+- "Click **Add**."
+- "Click **Close**."
+- "Click the **Field** box in column 1 of the grid, and type the field name. Press Tab when you have typed it." (type: Title)
+- "Click the **Field** box in column 2 of the grid, and type the field name. Press Tab when you have typed it." (type: Author)
+- "Click the **Field** box in column 3 of the grid, and type the field name. Press Tab when you have typed it." (type: Price)
+- "Click the **Field** box in column 4 of the grid, and type the field name. Press Tab when you have typed it." (type: Genre)
+- "In the **Criteria** row under **Genre**, type the genre you want, with quotation marks round it. Press Enter when you have typed it." (type: "Sci-Fi")
+- "**Genre** is only used to choose the books, so untick its **Show** box."
+- "Click the **File** tab to find Save."
+- "Click **Save**. (The keys Ctrl and S do the same.)"
+- "In the **Query Name** box, type the name." (type: qrySciFiBooks)
+- "Click **OK**."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Create** tab on the ribbon first." / "On the ribbon, under Query Design, click **Show Table** to open the box again." / "The query is not open. Click **Create**, then **Query Design**." / "Click the **File** tab on the ribbon to find Save." / "Click **Save** (File tab) and a box will ask for the name." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 11, In-stock books over £10 (19 screens)
+
+- "Click the **Create** tab on the ribbon."
+- "Click **Query Design**. A new query opens, with a box for choosing tables."
+- "In the **Show Table** box, click **tblBooks** in the list."
+- "Click **Add**."
+- "Click **Close**."
+- "Click the **Field** box in column 1 of the grid, and type the field name. Press Tab when you have typed it." (type: Title)
+- "Click the **Field** box in column 2 of the grid, and type the field name. Press Tab when you have typed it." (type: Genre)
+- "Click the **Field** box in column 3 of the grid, and type the field name. Press Tab when you have typed it." (type: Price)
+- "Click the **Field** box in column 4 of the grid, and type the field name. Press Tab when you have typed it." (type: InStock)
+- "In the **Sort** row under **Title**, choose **Ascending**."
+- "In the **Criteria** row under **Price**, type the condition for “over £10”." (type: >10)
+- "In the same **Criteria** row under **InStock**, type Yes." (type: Yes)
+- "**InStock** is only used to choose the books, so untick its **Show** box."
+- "Click the **File** tab to find Save."
+- "Click **Save**. (The keys Ctrl and S do the same.)"
+- "In the **Query Name** box, type the name." (type: qryInStockOver10)
+- "Click **OK**."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Create** tab on the ribbon first." / "On the ribbon, under Query Design, click **Show Table** to open the box again." / "The query is not open. Click **Create**, then **Query Design**." / "Click the **File** tab on the ribbon to find Save." / "Click **Save** (File tab) and a box will ask for the name." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 12, Poetry or cheap books (16 screens)
+
+- "Click the **Create** tab on the ribbon."
+- "Click **Query Design**. A new query opens, with a box for choosing tables."
+- "In the **Show Table** box, click **tblBooks** in the list."
+- "Click **Add**."
+- "Click **Close**."
+- "Click the **Field** box in column 1 of the grid, and type the field name. Press Tab when you have typed it." (type: Title)
+- "Click the **Field** box in column 2 of the grid, and type the field name. Press Tab when you have typed it." (type: Genre)
+- "Click the **Field** box in column 3 of the grid, and type the field name. Press Tab when you have typed it." (type: Price)
+- "In the **Criteria** row under **Genre**, type the genre." (type: Poetry)
+- "One row lower, in the **or** row under **Price**, type the condition. Different rows mean OR." (type: <7.50)
+- "Click the **File** tab to find Save."
+- "Click **Save**. (The keys Ctrl and S do the same.)"
+- "In the **Query Name** box, type the name." (type: qryPoetryOrCheap)
+- "Click **OK**."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Create** tab on the ribbon first." / "On the ribbon, under Query Design, click **Show Table** to open the box again." / "The query is not open. Click **Create**, then **Query Design**." / "Click the **File** tab on the ribbon to find Save." / "Click **Save** (File tab) and a box will ask for the name." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 13, Titles beginning with S from the 2000s (16 screens)
+
+- "Click the **Create** tab on the ribbon."
+- "Click **Query Design**. A new query opens, with a box for choosing tables."
+- "In the **Show Table** box, click **tblBooks** in the list."
+- "Click **Add**."
+- "Click **Close**."
+- "Click the **Field** box in column 1 of the grid, and type the field name. Press Tab when you have typed it." (type: Title)
+- "Click the **Field** box in column 2 of the grid, and type the field name. Press Tab when you have typed it." (type: Author)
+- "Click the **Field** box in column 3 of the grid, and type the field name. Press Tab when you have typed it." (type: Published)
+- "In the **Criteria** row under **Title**, type the pattern for titles that begin with S." (type: Like "S*")
+- "In the same row under **Published**, type the range of dates." (type: Between #01/01/2000# And #31/12/2009#)
+- "Click the **File** tab to find Save."
+- "Click **Save**. (The keys Ctrl and S do the same.)"
+- "In the **Query Name** box, type the name." (type: qryTitlesStartingS)
+- "Click **OK**."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Create** tab on the ribbon first." / "On the ribbon, under Query Design, click **Show Table** to open the box again." / "The query is not open. Click **Create**, then **Query Design**." / "Click the **File** tab on the ribbon to find Save." / "Click **Save** (File tab) and a box will ask for the name." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 14, Prices including VAT (15 screens)
+
+- "Click the **Create** tab on the ribbon."
+- "Click **Query Design**. A new query opens, with a box for choosing tables."
+- "In the **Show Table** box, click **tblBooks** in the list."
+- "Click **Add**."
+- "Click **Close**."
+- "Click the **Field** box in column 1 of the grid, and type the field name. Press Tab when you have typed it." (type: Title)
+- "Click the **Field** box in column 2 of the grid, and type the field name. Press Tab when you have typed it." (type: Price)
+- "In the **Field** box of the third column, type the calculated field: its name, a colon, then the calculation. Press Tab." (type: PriceWithVAT: [Price]*1.2)
+- "In the **Criteria** row under the calculated field, type the condition." (type: >18)
+- "Click the **File** tab to find Save."
+- "Click **Save**. (The keys Ctrl and S do the same.)"
+- "In the **Query Name** box, type the name." (type: qryPriceWithVAT)
+- "Click **OK**."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Create** tab on the ribbon first." / "On the ribbon, under Query Design, click **Show Table** to open the box again." / "The query is not open. Click **Create**, then **Query Design**." / "Click the **File** tab on the ribbon to find Save." / "Click **Save** (File tab) and a box will ask for the name." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 15, Count by genre and search by genre (30 screens)
+
+- "Click the **Create** tab on the ribbon."
+- "Click **Query Design**. A new query opens, with a box for choosing tables."
+- "In the **Show Table** box, click **tblBooks** in the list."
+- "Click **Add**."
+- "Click **Close**."
+- "Click the **Field** box in column 1 of the grid, and type the field name. Press Tab when you have typed it." (type: Genre)
+- "Click the **Field** box in column 2 of the grid, and type the field name. Press Tab when you have typed it." (type: BookID)
+- "Click **Totals** on the ribbon. A **Total** row appears in the grid."
+- "In the **Total** row under **BookID**, choose **Count**."
+- "Click the **File** tab to find Save."
+- "Click **Save**. (The keys Ctrl and S do the same.)"
+- "In the **Query Name** box, type the name." (type: qryBooksPerGenre)
+- "Click **OK**."
+- "Click the **Create** tab on the ribbon."
+- "Click **Query Design**. A new query opens, with a box for choosing tables."
+- "In the **Show Table** box, click **tblBooks** in the list."
+- "Click **Add**."
+- "Click **Close**."
+- "Click the **Field** box in column 1 of the grid, and type the field name. Press Tab when you have typed it." (type: Title)
+- "Click the **Field** box in column 2 of the grid, and type the field name. Press Tab when you have typed it." (type: Author)
+- "Click the **Field** box in column 3 of the grid, and type the field name. Press Tab when you have typed it." (type: Price)
+- "Click the **Field** box in column 4 of the grid, and type the field name. Press Tab when you have typed it." (type: Genre)
+- "In the **Criteria** row under **Genre**, type the prompt, with square brackets." (type: [Enter genre])
+- "**Genre** is only used to choose the books, so untick its **Show** box."
+- "Click the **File** tab to find Save."
+- "Click **Save**. (The keys Ctrl and S do the same.)"
+- "In the **Query Name** box, type the name." (type: qryGenreSearch)
+- "Click **OK**."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Create** tab on the ribbon first." / "On the ribbon, under Query Design, click **Show Table** to open the box again." / "The query is not open. Click **Create**, then **Query Design**." / "Click the **Query Design** tab on the ribbon first." / "Click the **File** tab on the ribbon to find Save." / "Click **Save** (File tab) and a box will ask for the name." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 16, A form for new members (11 screens)
+
+- "Click the **Create** tab on the ribbon."
+- "Click **Form Wizard**."
+- "In **Tables/Queries**, choose **Table: tblMembers**."
+- "Double-click **FirstName** to move it to Selected Fields."
+- "Double-click **Surname** to move it to Selected Fields."
+- "Double-click **Year** to move it to Selected Fields."
+- "Make sure **Columnar** is chosen, so the form shows one record at a time."
+- "Type the title." (type: Member details)
+- "Click **Finish**."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Create** tab on the ribbon first." / "Click **Create** on the ribbon, then **Form Wizard**." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 17, A book entry form with a combo box (29 screens)
+
+- "Click the **Create** tab on the ribbon."
+- "Click **Form Wizard**."
+- "In **Tables/Queries**, choose **Table: tblBooks**."
+- "Double-click **Title** to move it to Selected Fields."
+- "Double-click **Author** to move it to Selected Fields."
+- "Double-click **Genre** to move it to Selected Fields."
+- "Double-click **Price** to move it to Selected Fields."
+- "Type the title." (type: Add a book)
+- "Click **Finish**. The form opens in Form View."
+- "Click the **Home** tab."
+- "Click **View**."
+- "Choose **Design View**."
+- "Click the title label in the Form Header."
+- "In the Property Sheet, set **Font Size**. The title stays bold." (type: 20)
+- "Click the **Price** text box."
+- "Click **Align Right** on the ribbon."
+- "Click the **File** tab to find Save."
+- "Click **Save**, so that the change to the form is kept. (The keys Ctrl and S do the same.)"
+- "Click the **Home** tab."
+- "Click **View**."
+- "Choose **Form View**."
+- "Click the **New (blank) record** button at the bottom of the form."
+- "Click the **Title** box and type it." (type: The Clockwork Garden)
+- "Click the **Author** box and type it." (type: Mina Okafor)
+- "Choose **Sci-Fi** from the **Genre** list."
+- "Click the **Price** box and type it." (type: 8.99)
+- "Click **New (blank) record** again. That saves the book you typed."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Create** tab on the ribbon first." / "Click **Create** on the ribbon, then **Form Wizard**." / "Click the **Home** tab on the ribbon first." / "Click **View** on the Home tab to open the menu." / "Click the control on the design first, so the Property Sheet shows its properties." / "Click the **Form Design** tab on the ribbon first." / "Click the **File** tab on the ribbon to find Save." / "Switch the form to **Form View** (Home tab, View)." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 18, Books grouped by genre (16 screens)
+
+- "Click the **Create** tab on the ribbon."
+- "Click **Report Wizard**."
+- "In **Tables/Queries**, choose **Table: tblBooks**."
+- "Double-click **Title** to move it to Selected Fields."
+- "Double-click **Author** to move it to Selected Fields."
+- "Double-click **Genre** to move it to Selected Fields."
+- "Double-click **Price** to move it to Selected Fields."
+- "In **Group by field**, choose **Genre**."
+- "Click **Add group**."
+- "In **Sort field 1**, choose **Title**."
+- "Tick **Sum of Price**: a total for each genre."
+- "Tick **Count rows**: this counts the books."
+- "Type the title." (type: Books by genre)
+- "Keep **Portrait**, then click **Finish**."
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Create** tab on the ribbon first." / "Click **Create** on the ribbon, then **Report Wizard**." / "Open the task sidebar on the right (the « button), then press **Check**."
+
+#### Walkthrough: task 19, Expensive books with VAT (23 screens)
+
+- "Click the **Create** tab on the ribbon."
+- "Click **Report Wizard**."
+- "In **Tables/Queries**, choose **Query: qryExpensive**."
+- "Double-click **Title** to move it to Selected Fields."
+- "Double-click **Author** to move it to Selected Fields."
+- "Double-click **Genre** to move it to Selected Fields."
+- "Double-click **Price** to move it to Selected Fields."
+- "In **Sort field 1**, choose **Title**."
+- "Choose **Landscape**."
+- "Click **Finish**. The report opens in Print Preview."
+- "Click the **Home** tab."
+- "Click **View**."
+- "Choose **Design View**."
+- "Click the **Detail** section bar, so new controls go into Detail."
+- "Click **Text Box** on the ribbon."
+- "In the Property Sheet, type the calculation in **Control Source**." (type: =[Price]*1.2)
+- "Click the **Page Header** section bar, so the label goes above."
+- "Click **Label** on the ribbon."
+- "In the Property Sheet, type the label’s words in **Caption**." (type: Price inc VAT)
+- "Click the **File** tab to find Save."
+- "Click **Save**, so that the change to the report is kept. (The keys Ctrl and S do the same.)"
+- "Press **Check** to see whether the practice copy is right. This Check is not recorded."
+- If a target is not on screen: "Click the **Create** tab on the ribbon first." / "Click **Create** on the ribbon, then **Report Wizard**." / "Click the **Home** tab on the ribbon first." / "Click **View** on the Home tab to open the menu." / "Switch the report to **Design View** (Home tab, View)." / "Click the **Report Design** tab on the ribbon first." / "Click the control on the design first, so the Property Sheet shows its properties." / "Click the **File** tab on the ribbon to find Save." / "Open the task sidebar on the right (the « button), then press **Check**."

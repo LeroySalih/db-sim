@@ -50,7 +50,7 @@ A step going *Back* is never re-skipped and a state condition that is already tr
 
 ### Rules of thumb for authors
 
-1. Walk the task yourself in the browser and write each real click. The three built-in walkthroughs are followed to the end in `e2e/tour.spec.ts`, each finishing with Check passing: that is what showed that task 2 also needs **Save** before Check.
+1. Walk the task yourself in the browser and write each real click. The built-in walkthroughs are followed to the end in `e2e/tour-all.spec.ts`, each finishing with Check passing: that is what showed that task 2 also needs **Save** before Check.
 2. One action per step. Say where ("on the ribbon", "in the Navigation Pane") and what the thing is called on screen.
 3. Give `missing` text for any step whose target can be hidden by an earlier choice of tab, document or group.
 4. End with the Check button (`{ role: 'button', name: 'Check', within: { role: 'complementary', name: 'Task sidebar' } }`).
@@ -58,7 +58,9 @@ A step going *Back* is never re-skipped and a state condition that is already tr
 
 ### Built-in tasks
 
-Steps for tasks 2, 7 and 10 are in `src/tasks/tours.ts`, found by task id (`tourFor`). A task that carries its own `tour: TourStep[]` (the new optional field of `TaskDef`) wins over the built-in list. To add one, write the steps there and add the task id to `BUILT_IN`; the unit tests (`tests/tour/walkthrough.test.tsx`) check the list is plain data, ids are unique, typed steps show their text and the list ends at Check.
+All 19 built-in tasks have walkthroughs in `src/tasks/tours.ts`, found by task id (`tourFor`). A task that carries its own `tour: TourStep[]` (the optional field of `TaskDef`) wins over the built-in list; lessons have none yet. `e2e/tour-all.spec.ts` follows every one in the browser, acting only on the ringed element, and requires Check to pass at the end, so a new or changed step is checked automatically. The only gestures it needs outside the step data are the relationship drags (task 9) and the Tab that saves a record (tasks 1 and 8).
+
+Two traps found while writing them: a condition can be met by something about to close (a dialog still open from the previous step), so choose one that only the new thing satisfies (task 9 waits for an *unticked* box); and a state condition should be the moment the app has accepted the change, not the first keystroke.
 
 ## Later: walkthroughs in lessons (design only, nothing here is built)
 

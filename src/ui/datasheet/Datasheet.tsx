@@ -650,6 +650,7 @@ export function Datasheet({ doc }: ViewProps) {
                   aria-rowindex={i + 2}
                   aria-selected={current && s.selected ? true : undefined}
                   data-active-row={current ? '' : undefined}
+                  data-tour={r === 'new' ? 'new-record' : undefined}
                   className={`ds-row${current ? ' current' : ''}${current && s.selected ? ' selected' : ''}${i % 2 ? ' alt' : ''}`}
                 >
                   <th

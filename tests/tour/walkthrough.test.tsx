@@ -10,7 +10,7 @@ import type { TourStep, TourTarget } from '../../src/tour/types'
 import { TaskApp } from '../../src/ui/tasks/TaskApp'
 import { TaskProvider } from '../../src/ui/tasks/TaskProvider'
 
-const BUILT_IN_WITH_TOUR = ['t02', 't07', 't10']
+const BUILT_IN_WITH_TOUR = Array.from({ length: 19 }, (_, i) => `t${String(i + 1).padStart(2, '0')}`)
 
 function targetsOf(step: TourStep): TourTarget[] {
   const out: TourTarget[] = []
@@ -24,7 +24,7 @@ function targetsOf(step: TourStep): TourTarget[] {
 }
 
 describe('built-in walkthroughs', () => {
-  it('exist for the three tasks and for no other built-in task', () => {
+  it('exist for every built-in task, and for no lesson that does not carry its own', () => {
     const withTour = taskSet.tasks.filter((t) => tourFor(t) !== null).map((t) => t.id)
     expect(withTour).toEqual(BUILT_IN_WITH_TOUR)
   })
@@ -103,14 +103,13 @@ describe('Show me in the task sidebar', () => {
     }
   }
 
-  it('has a Show me button only for a task with a walkthrough', async () => {
-    const { sb, pick, user } = await mount()
-    expect(sb.queryByRole('button', { name: 'Show me' })).toBeNull() // task 1
-    await pick(2)
-    expect(await sb.findByRole('button', { name: 'Show me' })).toBeInTheDocument()
-    await pick(3)
+  it('has a Show me button for a built-in task and none for a lesson without one', async () => {
+    const { sb, pick } = await mount()
+    expect(sb.getByRole('button', { name: 'Show me' })).toBeInTheDocument() // task 1
+    const lesson = taskSet.tasks.findIndex((t) => tourFor(t) === null)
+    expect(lesson, 'the sample lesson has no walkthrough').toBeGreaterThan(-1)
+    await pick(lesson + 1)
     await waitFor(() => expect(sb.queryByRole('button', { name: 'Show me' })).toBeNull())
-    void user
   })
 
   it('opens the walkthrough, which does not change the pupil\'s work or use a hint, and Esc closes it', async () => {
