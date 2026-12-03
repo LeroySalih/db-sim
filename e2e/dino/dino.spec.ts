@@ -29,7 +29,7 @@ test('signed out is unchanged, then sign in, keep work per user, sign out', asyn
 
   // Sign in (the fake DINO redirects straight back with a code).
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
-  await expect(account(page).getByText('Signed in as Pupil One · 10A')).toBeVisible()
+  await expect(account(page).getByText('Signed in as Pupil One', { exact: true })).toBeVisible()
   await expect(page).toHaveURL('http://localhost:5174/app') // the code is gone from the address bar
   await expect(sidebar(page).getByText(/^Task 1 of /)).toBeVisible() // the user's own workspace, not the anonymous one
 
@@ -68,7 +68,7 @@ test('signed out is unchanged, then sign in, keep work per user, sign out', asyn
 
   // A reload keeps the sign-in (refresh token) and the work.
   await page.reload()
-  await expect(account(page).getByText('Signed in as Pupil One · 10A')).toBeVisible()
+  await expect(account(page).getByText('Signed in as Pupil One', { exact: true })).toBeVisible()
   await expect(sidebar(page).getByText(/^Hint 1 of /)).toBeVisible()
 
   // Sign out: the anonymous workspace is back, untouched (task 3, no hint), and the user's work is not shown.
@@ -81,7 +81,7 @@ test('signed out is unchanged, then sign in, keep work per user, sign out', asyn
 
   // Signing in again brings the user's work back.
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
-  await expect(account(page).getByText('Signed in as Pupil One · 10A')).toBeVisible()
+  await expect(account(page).getByText('Signed in as Pupil One', { exact: true })).toBeVisible()
   await expect(sidebar(page).getByText(/^Hint 1 of /)).toBeVisible()
 })
 
@@ -89,11 +89,27 @@ test('a teacher sees their classes with pupil counts', async ({ page }) => {
   await as({ sub: 'teacher-1', roles: ['teacher'], groups: ['10A', '11B'], pupils: ['p1', 'p2', 'p3'], name: 'Teacher Two' })
   await page.goto('/app')
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
-  await expect(account(page).getByText('Signed in as Teacher Two · 10A, 11B')).toBeVisible()
+  await expect(account(page).getByText('Signed in as Teacher Two', { exact: true })).toBeVisible()
   await account(page).getByRole('button', { name: 'My classes' }).click()
   const panel = page.getByRole('region', { name: 'Your classes' })
   await expect(panel).toContainText('10A · ICT · Year 10 — 3 pupils')
   await expect(panel).toContainText('11B · ICT · Year 10 — 3 pupils')
+})
+
+test('a teacher with dozens of classes and a long name keeps a one-line title bar showing the name', async ({ page }) => {
+  const groups = Array.from({ length: 40 }, (_, i) => `25-${10 + i}-DT`)
+  const name = 'Leroy Salih-Montgomery-Featherstonehaugh the Third of Many Names'
+  await as({ sub: 'teacher-2', roles: ['teacher', 'admin'], groups, pupils: [], name })
+  await page.goto('/app')
+  await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
+  const who = account(page).getByText(`Signed in as ${name}`, { exact: true })
+  await expect(who).toBeAttached()
+  await expect(account(page)).not.toContainText('25-10-DT')
+  const bar = await page.locator('.title-bar').boundingBox()
+  expect(bar!.height).toBeLessThan(40)
+  await expect(account(page).getByRole('button', { name: 'My classes' })).toBeVisible()
+  await expect(account(page).getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('title-bar.png'), clip: { x: 0, y: 0, width: 1280, height: 60 } })
 })
 
 test('a refused sign-in leaves the site working with a plain message', async ({ page }) => {
@@ -109,7 +125,7 @@ test('the landing page signs in and opens the simulator, or goes in without sign
   await expect(main.getByRole('link', { name: 'Enter without signing in' })).toBeVisible()
   await main.getByRole('button', { name: 'Sign in with DINO' }).click()
   await expect(page).toHaveURL('http://localhost:5174/app')
-  await expect(account(page).getByText('Signed in as Pupil One · 10A')).toBeVisible()
+  await expect(account(page).getByText('Signed in as Pupil One', { exact: true })).toBeVisible()
   await expect(sidebar(page).getByText(/^Task 1 of /)).toBeVisible()
 
   // Back on the landing page, a signed-in pupil just carries on.

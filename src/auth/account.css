@@ -1,6 +1,8 @@
-.account { position: relative; display: flex; align-items: center; gap: 8px; margin-left: auto; font-size: 12px; font-weight: 400; }
+.account { position: relative; display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; font-size: 12px; font-weight: 400; }
+/* One line, however long the name: it is cut with an ellipsis and the full text is in the tooltip. */
+.account-who { min-width: 0; max-width: 40ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .account-note { opacity: 0.9; max-width: 46ch; }
-.account-btn { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 3px; padding: 1px 8px; cursor: pointer; }
+.account-btn { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 3px; padding: 1px 8px; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
 .account-btn:hover, .account-btn:focus-visible { background: rgba(255, 255, 255, 0.2); }
 .account-panel { position: absolute; top: 100%; right: 0; z-index: 50; min-width: 280px; max-height: 60vh; overflow: auto; background: #fff; color: #222; border: 1px solid #888; padding: 8px 12px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); text-align: left; }
 .account-panel h2 { font-size: 13px; margin: 0 0 6px; }

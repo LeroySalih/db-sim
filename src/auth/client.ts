@@ -1,7 +1,7 @@
 // DinoAuth: the whole sign-in flow with every outside thing injected (fetch, storage, locks, clock,
 // navigation), so tests can drive it against a fake DINO. No secrets exist here (public client).
 // Never log a token, a code, the state or the verifier.
-import { buildAuthorizeUrl, CALLBACK_PATH, parseCallback, redirectUriFor } from './authorize'
+import { buildAuthorizeUrl, CALLBACK_PATH, parseCallback, redirectUriFor, SCOPE } from './authorize'
 import { verifyAccessToken } from './jwt'
 import { GENERIC_FAILURE, SESSION_ENDED, TOKEN_REJECTED, UNREACHABLE } from './messages'
 import { challengeFor, randomToken } from './pkce'
@@ -9,6 +9,8 @@ import { AuthError, type DinoConfig, type DinoGroup, type VerifiedToken } from '
 
 export const REFRESH_KEY = 'database-practice.dino.refresh'
 export const PENDING_KEY = 'database-practice.dino.pending'
+/** Set (per tab) once we have sent the user back to DINO to pick up scopes an older sign-in lacked. */
+export const UPGRADE_KEY = 'database-practice.dino.scope-upgrade'
 
 /** Where a finished sign-in lands when nothing (or nothing safe) was recorded: the simulator. */
 export const DEFAULT_RETURN_PATH = '/app'
@@ -143,10 +145,18 @@ export class DinoAuth {
       return
     }
     if (this.readRefresh()) {
+      let v: VerifiedToken
       try {
-        await this.refresh()
+        v = await this.refresh()
       } catch (e) {
         this.fail(e)
+        return
+      }
+      // A refresh keeps the scopes of the first sign-in. One made before we asked for `profile` never
+      // gets the name, so sign in again once (DINO's own apps skip the consent page, so this is a bounce).
+      if (this.missingScopes(v) && !this.upgradeTried()) {
+        this.markUpgradeTried()
+        await this.signIn()
       }
       return
     }
@@ -167,6 +177,25 @@ export class DinoAuth {
       await this.accept(res)
     } catch (e) {
       this.fail(e)
+    }
+  }
+
+  private missingScopes(v: VerifiedToken): boolean {
+    const granted = v.scope.split(' ')
+    return SCOPE.split(' ').some((x) => !granted.includes(x))
+  }
+  private upgradeTried(): boolean {
+    try {
+      return this.d.session.getItem(UPGRADE_KEY) !== null
+    } catch {
+      return true // cannot remember the try, so never risk a loop
+    }
+  }
+  private markUpgradeTried() {
+    try {
+      this.d.session.setItem(UPGRADE_KEY, '1')
+    } catch {
+      /* upgradeTried() already says true when storage fails */
     }
   }
 

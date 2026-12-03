@@ -50,7 +50,7 @@ function WaysIn() {
             {SIGN_OUT_LABEL}
           </button>
         </div>
-        <p className="landing-note">{signedInLabel(s.name, [])}</p>
+        <p className="landing-note">{signedInLabel(s.name)}</p>
       </>
     )
   }

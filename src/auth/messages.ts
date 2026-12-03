@@ -3,9 +3,13 @@ export const SIGN_IN_LABEL = 'Sign in with DINO'
 export const SIGN_OUT_LABEL = 'Sign out'
 export const SIGNING_IN = 'Signing you in…'
 export const SIGNED_IN = 'Signed in'
-/** "Signed in as Leroy Salih · 10A, 10B"; without a name "Signed in · 10A"; with neither just "Signed in". */
-export const signedInLabel = (name: string | null, classes: string[]) =>
-  `${name ? `${SIGNED_IN} as ${name}` : SIGNED_IN}${classes.length ? ` · ${classes.join(', ')}` : ''}`
+/** "Signed in as Leroy Salih", or just "Signed in" without a name. Classes are never listed here: a teacher can have dozens. */
+export const signedInLabel = (name: string | null) => (name ? `${SIGNED_IN} as ${name}` : SIGNED_IN)
+/** The tooltip on the signed-in label: the full name, then classes and roles. */
+export const signedInTooltip = (name: string | null, classes: string[], roles: string[]) =>
+  [signedInLabel(name), classes.length ? `Classes: ${classes.join(', ')}` : '', roles.length ? `Roles: ${roles.join(', ')}` : '']
+    .filter(Boolean)
+    .join('\n')
 export const CLASSES_BUTTON = 'My classes'
 export const CLASSES_HEADING = 'Your classes'
 export const CLASSES_LOADING = 'Loading your classes…'

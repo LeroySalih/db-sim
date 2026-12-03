@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DinoAuth, mapGroups, PENDING_KEY, REFRESH_KEY, safeReturnPath, type AuthDeps, type KeyValue } from '../../src/auth/client'
+import { DinoAuth, mapGroups, PENDING_KEY, REFRESH_KEY, UPGRADE_KEY, safeReturnPath, type AuthDeps, type KeyValue } from '../../src/auth/client'
 import { readDinoConfig } from '../../src/auth/config'
 import { challengeFor } from '../../src/auth/pkce'
 import { CONFIG, makeFakeDino, signJwt, type FakeDino } from './fakeDino'
@@ -12,11 +12,11 @@ const mem = (): KeyValue & { data: Map<string, string> } => {
 
 interface Rig { auth: DinoAuth; dino: FakeDino; local: ReturnType<typeof mem>; session: ReturnType<typeof mem>; nav: string[]; urls: string[]; clock: { t: number }; deps: AuthDeps }
 
-async function rig(opts: { path?: string; search?: string; claims?: Record<string, unknown>; local?: ReturnType<typeof mem>; dino?: FakeDino; clock?: { t: number } } = {}): Promise<Rig> {
+async function rig(opts: { path?: string; search?: string; claims?: Record<string, unknown>; local?: ReturnType<typeof mem>; session?: ReturnType<typeof mem>; dino?: FakeDino; clock?: { t: number } } = {}): Promise<Rig> {
   const clock = opts.clock ?? { t: NOW }
   const dino = opts.dino ?? (await makeFakeDino(() => clock.t, opts.claims))
   const local = opts.local ?? mem()
-  const session = mem()
+  const session = opts.session ?? mem()
   const nav: string[] = []
   const urls: string[] = []
   let lock: Promise<unknown> = Promise.resolve()
@@ -257,6 +257,30 @@ describe('display name (userinfo)', () => {
     await s2.auth.init()
     await vi.waitFor(() => expect(dino.calls.some((c) => c.url.endsWith('/oauth/userinfo'))).toBe(true))
     expect(s2.auth.getSnapshot()).toMatchObject({ status: 'signedIn', name: null })
+  })
+  it('a sign-in from before we asked for profile signs in again once, so the name can be shown', async () => {
+    const { second } = await signedIn({ scope: 'groups' }) // the old grant: refreshes keep its scopes
+    expect(second.dino.calls.some((c) => c.url.endsWith('/oauth/userinfo'))).toBe(false)
+    const session = mem()
+    const again = await rig({ dino: second.dino, local: second.local, clock: second.clock, session, path: '/app' })
+    await again.auth.init()
+    expect(again.nav).toHaveLength(1)
+    const u = new URL(again.nav[0])
+    expect(u.pathname).toBe('/oauth/authorize')
+    expect(u.searchParams.get('scope')).toBe('profile groups')
+    expect(JSON.parse(session.data.get(PENDING_KEY)!).returnTo).toBe('/app')
+    expect(session.data.has(UPGRADE_KEY)).toBe(true)
+    // If DINO still grants the old scopes, the same tab does not try again (no loop).
+    const third = await rig({ dino: second.dino, local: second.local, clock: second.clock, session })
+    await third.auth.init()
+    expect(third.nav).toHaveLength(0)
+    expect(third.auth.getSnapshot().status).toBe('signedIn')
+  })
+  it('a sign-in that already has profile is never sent back to DINO', async () => {
+    const { second } = await signedIn()
+    const again = await rig({ dino: second.dino, local: second.local, clock: second.clock })
+    await again.auth.init()
+    expect(again.nav).toHaveLength(0)
   })
   it('an empty name stays empty; sign-out forgets the name', async () => {
     const { second } = await signedIn()
