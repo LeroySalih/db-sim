@@ -37,6 +37,8 @@ export interface DinoSession {
   /** UMS only: the account's groups (more than one: a picker is shown). */
   groupChoices: GroupChoice[]
   currentGroup: string | null
+  /** UMS only: names of the person's own classes as a pupil. */
+  pupilClassNames: string[]
   /** UMS only: switch to (or pick) a group. */
   chooseGroup: (groupId: string) => void
 }
@@ -73,6 +75,7 @@ const toSession = (s: AuthSnapshot, auth: AuthBackend | null): DinoSession => ({
   caps: s.caps ?? [],
   groupChoices: s.groupChoices ?? [],
   currentGroup: s.currentGroup ?? null,
+  pupilClassNames: s.pupilClassNames ?? [],
   chooseGroup: (groupId: string) => void auth?.chooseGroup?.(groupId),
 })
 

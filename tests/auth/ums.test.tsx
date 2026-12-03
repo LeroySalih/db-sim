@@ -65,7 +65,7 @@ describe('UmsAuth (browser side)', () => {
     await auth.init()
     expect(auth.getSnapshot()).toMatchObject({ status: 'choosingGroup', groupChoices: groups, user: null })
     await auth.chooseGroup('g2')
-    expect(JSON.parse(String(calls.at(-1)!.init!.body))).toEqual({ group_id: 'g2' })
+    expect(JSON.parse(String(calls.find((c) => c.url === '/bff/group')!.init!.body))).toEqual({ group_id: 'g2' })
     expect(auth.getSnapshot()).toMatchObject({ status: 'signedIn', currentGroup: 'g2' })
   })
 
@@ -97,6 +97,28 @@ describe('UmsAuth (browser side)', () => {
     expect(calls.at(-1)).toMatchObject({ url: '/bff/logout', init: { method: 'POST' } })
     expect(auth.getSnapshot().status).toBe('signedOut')
     expect(navigate).toHaveBeenCalledWith('https://auth.test/logout?x=1')
+  })
+})
+
+describe('the signed-in tooltip (UMS)', () => {
+  it("lists a pupil's class names from UMS, never class ids", async () => {
+    const { auth } = make({
+      '/bff/session': { ...pupil, caps: [{ r: 'pupil', school: 's', classes: ['6b8327bd-e2fe-4182-b0d7-51041ae97553'] }] },
+      '/bff/classes': { classes: [], pupilClasses: [{ id: '6b8327bd-e2fe-4182-b0d7-51041ae97553', name: '10A ICT' }] },
+    })
+    await auth.init()
+    await vi.waitFor(() => expect(auth.getSnapshot().groupsStatus).toBe('ready'))
+    render(<DinoProvider auth={auth}><AccountControl /></DinoProvider>)
+    const title = screen.getByText('Signed in as Sara Ahmed').getAttribute('title')!
+    expect(title).toContain('Classes: 10A ICT')
+    expect(title).not.toMatch(/6b8327bd/)
+  })
+  it('before the names arrive (or if UMS fails), no classes line rather than ids', async () => {
+    const { auth } = make({ '/bff/session': { ...pupil, caps: [{ r: 'pupil', school: 's', classes: ['6b8327bd'] }] }, '/bff/classes': new Response('{}', { status: 502 }) })
+    await auth.init()
+    await vi.waitFor(() => expect(auth.getSnapshot().groupsStatus).toBe('unavailable'))
+    render(<DinoProvider auth={auth}><AccountControl /></DinoProvider>)
+    expect(screen.getByText('Signed in as Sara Ahmed').getAttribute('title')).not.toMatch(/6b8327bd|Classes/)
   })
 })
 

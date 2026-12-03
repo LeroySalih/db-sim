@@ -412,7 +412,10 @@ export function createBff(deps: BffDeps) {
     return json(200, viewOf(s))
   }
 
-  /** A teacher's classes in this group (class names only; no people). Needs the teacher capacity. */
+  /**
+   * The person's classes in this group, from UMS (class names only; no people): the classes they
+   * teach (teacher capacity) and the classes they are in (pupil capacity), kept apart.
+   */
   async function classes(req: Request): Promise<Response> {
     const s = find(req)
     if (!s?.ctx) return json(401, { error: 'signed_out' })
@@ -422,7 +425,9 @@ export function createBff(deps: BffDeps) {
       return json(e instanceof Down ? 503 : 401, { error: e instanceof Down ? 'unreachable' : 'signed_out' })
     }
     const ctx = s.ctx!
-    if (!capacityOf(ctx.claims.caps, 'teacher')) return json(403, { error: 'not_a_teacher' })
+    const teaches = capacityOf(ctx.claims.caps, 'teacher') !== null
+    const learns = capacityOf(ctx.claims.caps, 'pupil') !== null
+    if (!teaches && !learns) return json(403, { error: 'no_classes' })
     let res: { status: number; json: Record<string, unknown> }
     try {
       res = await ums('/v1/me/classes', ctx.token)
@@ -431,14 +436,15 @@ export function createBff(deps: BffDeps) {
     }
     if (res.status !== 200 || !Array.isArray(res.json.classes)) return json(502, { error: 'unavailable' })
     const str = (x: unknown) => (typeof x === 'string' && x ? x : null)
-    const out = res.json.classes.flatMap((c) => {
-      if (typeof c !== 'object' || c === null) return []
-      const o = c as Record<string, unknown>
-      if (o.role !== 'teacher' || !str(o.id)) return []
-      const year = typeof o.year_group === 'number' ? String(o.year_group) : str(o.year_group)
-      return [{ id: o.id as string, name: str(o.name) ?? str(o.code) ?? (o.id as string), code: str(o.code), subject: str(o.subject), yearGroup: year }]
-    })
-    return json(200, { classes: out })
+    const pick = (role: 'teacher' | 'pupil') =>
+      (res.json.classes as unknown[]).flatMap((c) => {
+        if (typeof c !== 'object' || c === null) return []
+        const o = c as Record<string, unknown>
+        if (o.role !== role || !str(o.id)) return []
+        const year = typeof o.year_group === 'number' ? String(o.year_group) : str(o.year_group)
+        return [{ id: o.id as string, name: str(o.name) ?? str(o.code) ?? 'Class', code: str(o.code), subject: str(o.subject), yearGroup: year }]
+      })
+    return json(200, { classes: teaches ? pick('teacher') : [], pupilClasses: learns ? pick('pupil') : [] })
   }
 
   /** Ends the Keycloak session, then this one. */
