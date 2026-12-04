@@ -103,11 +103,11 @@ export class UmsAuth implements AuthBackend {
         currentGroup: o.grp,
         groupChoices: choicesOf(o.groups),
         name: str(o.name) ? o.name : null,
-        ...(previous?.sub === o.sub ? {} : { groups: [], groupsStatus: 'idle' as const }),
+        ...(previous?.sub === o.sub ? {} : { groups: [], groupsStatus: 'idle' as const, pupilClassNames: [] }),
       })
       const ms = Math.max(5_000, (o.exp - RENEW_AHEAD_S) * 1000 - this.d.now())
       this.timer = this.setTimer(() => void this.refresh(), ms)
-      if (isTeacher && this.snap.groupsStatus === 'idle') void this.loadGroups()
+      if ((isTeacher || hasCapacity(caps, 'pupil')) && this.snap.groupsStatus === 'idle') void this.loadGroups()
       return
     }
     this.set({ ...OFF, status: 'signedOut', message: umsMessage(str(o.message) ? o.message : null) })
@@ -160,23 +160,26 @@ export class UmsAuth implements AuthBackend {
     this.apply(await res.json().catch(() => null))
   }
 
-  /** A teacher's classes in this group, from UMS through the server. */
+  /** The person's classes in this group, from UMS through the server: taught (teacher) and own (pupil). */
   async loadGroups(): Promise<void> {
     this.set({ groupsStatus: 'loading' })
     try {
       const res = await this.d.fetch('/bff/classes', { credentials: 'same-origin', headers: { accept: 'application/json' } })
       if (res.status === 403) return this.set({ groups: [], groupsStatus: 'ready' })
       if (!res.ok) return this.set({ groups: [], groupsStatus: 'unavailable' })
-      const body = (await res.json()) as { classes?: unknown }
-      const groups: DinoGroup[] = Array.isArray(body.classes)
-        ? body.classes.flatMap((c): DinoGroup[] => {
-            if (typeof c !== 'object' || c === null) return []
-            const o = c as Record<string, unknown>
-            if (!str(o.id)) return []
-            return [{ id: o.id, name: str(o.name) ? o.name : o.id, subject: str(o.subject) ? o.subject : null, yearGroup: str(o.yearGroup) ? o.yearGroup : null, pupils: [] }]
-          })
-        : []
-      this.set({ groups, groupsStatus: 'ready' })
+      const body = (await res.json()) as { classes?: unknown; pupilClasses?: unknown }
+      const list = (x: unknown): DinoGroup[] =>
+        Array.isArray(x)
+          ? x.flatMap((c): DinoGroup[] => {
+              if (typeof c !== 'object' || c === null) return []
+              const o = c as Record<string, unknown>
+              if (!str(o.id) || !str(o.name)) return []
+              return [{ id: o.id, name: o.name, subject: str(o.subject) ? o.subject : null, yearGroup: str(o.yearGroup) ? o.yearGroup : null, pupils: [] }]
+            })
+          : []
+      const groups = list(body.classes)
+      const pupilClassNames = list(body.pupilClasses).map((g) => g.name)
+      this.set({ groups, groupsStatus: 'ready', pupilClassNames })
     } catch {
       this.set({ groups: [], groupsStatus: 'unavailable' })
     }

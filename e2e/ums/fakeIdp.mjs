@@ -119,6 +119,11 @@ createServer(async (req, res) => {
   if (!me) return send(res, 401, { error: 'bad_token' })
   if (url.pathname === '/v1/me/person') return send(res, 200, { id: me.personId, given_name: me.given, family_name: me.family, group_name: me.groupName })
   if (url.pathname === '/v1/me/classes')
-    return send(res, 200, { classes: me.caps.some((c) => c.r === 'teacher') ? [{ id: 'cls-7A', code: '7A', name: '7A Computing', subject: 'Computing', year_group: 7, role: 'teacher' }] : [] })
+    return send(res, 200, {
+      classes: [
+        ...(me.caps.some((c) => c.r === 'teacher') ? [{ id: 'cls-7A', code: '7A', name: '7A Computing', subject: 'Computing', year_group: 7, role: 'teacher' }] : []),
+        ...(me.caps.some((c) => c.r === 'pupil') ? [{ id: 'cls-10A', code: '10A', name: '10A ICT', subject: 'ICT', year_group: 10, role: 'pupil' }] : []),
+      ],
+    })
   send(res, 404, { error: 'not_found' })
 }).listen(PORT, () => console.log(`fake Keycloak + UMS on ${ORIGIN}`))

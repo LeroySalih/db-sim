@@ -89,6 +89,8 @@ export interface AuthSnapshot {
   groupChoices: GroupChoice[]
   /** UMS only: the group the context token is for. */
   currentGroup: string | null
+  /** UMS only: names of the classes the person is in as a pupil (from UMS; ids are never shown). */
+  pupilClassNames: string[]
 }
 
 /** A UMS group the signed-in account has a person in. */
@@ -98,7 +100,7 @@ export interface GroupChoice {
   schools: string[]
 }
 
-export const OFF: AuthSnapshot = { status: 'off', user: null, message: null, groups: [], groupsStatus: 'idle', name: null, caps: [], groupChoices: [], currentGroup: null }
+export const OFF: AuthSnapshot = { status: 'off', user: null, message: null, groups: [], groupsStatus: 'idle', name: null, caps: [], groupChoices: [], currentGroup: null, pupilClassNames: [] }
 
 export type AuthProvider = 'dino' | 'ums'
 

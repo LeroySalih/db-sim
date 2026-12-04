@@ -28,6 +28,9 @@ test('a pupil signs in, works under their person id, reloads, and signs out', as
   await account(page).getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(account(page).getByText('Signed in as Sara Ahmed', { exact: true })).toBeVisible()
   await expect(page).toHaveURL('http://localhost:5175/app') // back where sign-in started, no code in the address
+  // The tooltip names the pupil's classes (from UMS), never their ids.
+  await expect(account(page).getByText('Signed in as Sara Ahmed', { exact: true })).toHaveAttribute('title', /Classes: 10A ICT/)
+  expect(await account(page).getByText('Signed in as Sara Ahmed', { exact: true }).getAttribute('title')).not.toContain('cls-10A')
 
   await sidebar(page).getByRole('button', { name: 'Hint', exact: true }).click()
   await expect(sidebar(page).getByText(/^Hint 1 of /)).toBeVisible()

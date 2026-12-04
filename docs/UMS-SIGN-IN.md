@@ -35,7 +35,7 @@ Secure, SameSite=Lax, path `/bff`) and asks `/bff/session` what the verified con
 7. **Roles**: from `caps`, one capacity at a time and never merged (`src/auth/caps.ts`):
    `capacityForClass` (teacher of the class, else school_admin of its school), `capacityForPupil` (then
    guardian of that pupil), `pupilClassIds` (the pupil capacity's classes only, stamped on attempt
-   events). Teachers' **My classes** comes from UMS `/v1/me/classes` (class names only).
+   events). Class names come from UMS `/v1/me/classes` (class names only): teachers' **My classes**, and the classes listed in the "Signed in as" tooltip (a pupil's own classes). Class ids are never shown.
 8. **Names**: the token has none. The server reads the person's own name from UMS `/v1/me/person` to show
    "Signed in as …". It is kept in memory only, never stored, exported or logged.
 9. **Sign-out** (`POST /bff/logout`): the server ends the Keycloak session at its `end_session_endpoint`

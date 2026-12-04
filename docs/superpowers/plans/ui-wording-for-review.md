@@ -803,6 +803,7 @@ Same places and tone as DINO sign-in; the wording never names Keycloak or UMS. N
 - Picker after sign-in, when the account is in several groups: heading "Which school or group?", then "Your account is in more than one. Choose the one to work in now. You can switch later." Each choice is the group name with its schools ("Al Noor · Al Noor Girls"); the current one ends "(current)". A "Sign out" button under the list.
 - Title bar panel from "Switch group": heading "Your groups" and the same list.
 - Classes panel, none: "You have no classes in this group yet."
+- Tooltip on "Signed in as …": class names from UMS ("Classes: 10A ICT, 9B"), never class ids; no classes line until the names have loaded.
 - Refused: "You can't sign in to this site with that account. If you think that is wrong, ask your teacher."
 - No UMS account: "Your sign-in worked, but your account isn't set up for this site yet. Ask your teacher."
 - No group: "Your sign-in worked, but your account isn't in a school or class yet. Ask your teacher."

@@ -49,7 +49,8 @@ export function AccountControl() {
   }
   // Only the name is shown. Classes (a pupil's from the token, a teacher's from /oauth/groups) and
   // roles go in the tooltip; teachers also have the "My classes" panel.
-  const classes = s.isTeacher ? s.groups.map((g) => g.name) : s.groupIds
+  // UMS: class names from UMS only (ids are never shown); DINO: as before.
+  const classes = s.isTeacher ? s.groups.map((g) => g.name) : s.provider === 'ums' ? s.pupilClassNames : s.groupIds
   return (
     <div className="account" aria-label="Account" role="group">
       <span className="account-who" title={signedInTooltip(s.name, classes, s.roles)}>

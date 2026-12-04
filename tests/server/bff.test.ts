@@ -221,16 +221,16 @@ describe('sign-in server: renewing the context token', () => {
 })
 
 describe('sign-in server: classes and capacities', () => {
-  it('teachers get their classes (teacher role only); others get 403', async () => {
-    await signIn()
-    expect((await req('/bff/classes')).status).toBe(403) // a pupil
+  it('teachers get the classes they teach; pupils the classes they are in; each from its own capacity', async () => {
+    await signIn() // a pupil
+    expect(await (await req('/bff/classes')).json()).toEqual({ classes: [], pupilClasses: [{ id: 'cls-9B', name: '9B', code: '9B', subject: null, yearGroup: '9' }] })
     idp.state.persons = [{ personId: 'person-9', groupId: 'grp-1', groupName: 'Westfield', caps: [{ r: 'teacher', school: 'sch-1', classes: ['cls-10A'] }], given: 'Noor', family: 'K' }]
     await signIn()
     const r = await req('/bff/classes')
-    expect(await r.json()).toEqual({ classes: [{ id: 'cls-10A', name: '10A ICT', code: '10A', subject: 'ICT', yearGroup: '10' }] })
+    expect(await r.json()).toEqual({ classes: [{ id: 'cls-10A', name: '10A ICT', code: '10A', subject: 'ICT', yearGroup: '10' }], pupilClasses: [] })
   })
 
-  it('a school_admin capacity is not a teacher capacity', async () => {
+  it('a school_admin capacity is neither a teacher nor a pupil capacity', async () => {
     idp.state.persons = [{ personId: 'p', groupId: 'grp-1', groupName: 'W', caps: [{ r: 'school_admin', school: 'sch-1' }], given: 'A', family: 'B' }]
     await signIn()
     expect((await req('/bff/classes')).status).toBe(403)
