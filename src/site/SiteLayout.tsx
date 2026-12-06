@@ -4,20 +4,23 @@
 import '@fontsource-variable/inter'
 import '@fontsource-variable/fraunces'
 import { useEffect, type ReactNode } from 'react'
+import { useDinoSession } from '../auth/react'
 import { SiteLink } from './SiteLink'
 import { PATHS } from './route'
 import {
-  BACK_TO_HOME_SITE, HOME_SITE_LABEL, HOME_SITE_URL, NAV_ABOUT, NAV_HOME, NAV_LESSONS, OPEN_SIMULATOR, SITE_NAME, SITE_TAGLINE,
+  BACK_TO_HOME_SITE, HOME_SITE_LABEL, HOME_SITE_URL, NAV_ABOUT, NAV_HOME, NAV_LESSONS, NAV_PROGRESS, OPEN_SIMULATOR, SITE_NAME, SITE_TAGLINE,
 } from './messages'
 import './site.css'
 
-export type SitePage = 'home' | 'about' | 'lessons'
+export type SitePage = 'home' | 'about' | 'lessons' | 'progress'
 
 const NAV: { page: SitePage; href: string; label: string }[] = [
   { page: 'home', href: PATHS.home, label: NAV_HOME },
   { page: 'lessons', href: PATHS.lessons, label: NAV_LESSONS },
   { page: 'about', href: PATHS.about, label: NAV_ABOUT },
 ]
+/** Shown after Lessons while someone is signed in. */
+const PROGRESS_NAV = { page: 'progress' as const, href: PATHS.progress, label: NAV_PROGRESS }
 
 /** The database mark: a small table grid, drawn in the accent colour. */
 export function SiteMark() {
@@ -30,6 +33,8 @@ export function SiteMark() {
 }
 
 export function SiteLayout({ current, title, children }: { current: SitePage; title?: string; children: ReactNode }) {
+  const signedIn = useDinoSession().status === 'signedIn'
+  const nav = signedIn ? [NAV[0], NAV[1], PROGRESS_NAV, NAV[2]] : NAV
   useEffect(() => {
     document.title = title ? `${title} · ${SITE_NAME}` : SITE_NAME
   }, [title])
@@ -48,7 +53,7 @@ export function SiteLayout({ current, title, children }: { current: SitePage; ti
             </span>
           </SiteLink>
           <nav className="site-nav" aria-label="Site">
-            {NAV.map((n) => (
+            {nav.map((n) => (
               <SiteLink key={n.page} href={n.href} aria-current={n.page === current ? 'page' : undefined}>
                 {n.label}
               </SiteLink>

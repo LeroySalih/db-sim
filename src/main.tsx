@@ -14,6 +14,7 @@ import { newWorkspace } from './workspace/workspace'
 import { AboutPage } from './site/AboutPage'
 import { LandingPage } from './site/LandingPage'
 import { LessonsPage } from './site/LessonsPage'
+import { ProgressPage } from './site/ProgressPage'
 import { requestedTaskId } from './site/lessons'
 import { routeFor, usePathname } from './site/route'
 import { TaskAddress } from './ui/tasks/TaskAddress'
@@ -36,7 +37,9 @@ function Root() {
       return <AboutPage />
     case 'lessons':
       return <LessonsPage />
-    // The DINO callback shows "Signing you in…" until sign-in moves the page on (usually to /app).
+    case 'progress':
+      return <ProgressPage />
+    // The DINO callback shows "Signing you in…" until sign-in moves the page on (usually to /progress).
     case 'callback':
     case 'app':
       return <Tasks />
