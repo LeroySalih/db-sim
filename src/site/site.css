@@ -378,6 +378,13 @@
   text-decoration: none;
 }
 
+.site-footer-updated {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--site-footer-text);
+  opacity: 0.75;
+}
+
 /* ---- phones and small tablets ---- */
 
 @media (max-width: 860px) {
