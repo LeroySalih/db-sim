@@ -1,0 +1,40 @@
+{
+  "name": "db-sim",
+  "repo": "LeroySalih/db-sim",
+  "description": "Database Practice (db-sim.mr-salih.org): live, follows prod. Pull, build, checks on :8085, back to the previous images on failure.",
+  "approvers": ["LeroySalih"],
+  "prod": {
+    "server": "dino",
+    "dir": "/opt/db-sim",
+    "command": "bash scripts/deploy.sh",
+    "timeoutMinutes": 20,
+    "hostname": "db-sim.mr-salih.org",
+    "service": "http://db-sim-web:8080",
+    "env": {
+      "AUTH_PROVIDER": "ums",
+      "PUBLIC_ORIGIN": "https://db-sim.mr-salih.org"
+    },
+    "secrets": ["DB_SIM_OIDC_SECRET"],
+    "withoutSecrets": { "AUTH_PROVIDER": "dino", "VITE_DINO_ORIGIN": "https://dino.mr-salih.org" }
+  },
+  "preview": {
+    "server": "coding",
+    "dir": "/srv/preview/db-sim",
+    "command": "bash scripts/preview.sh",
+    "timeoutMinutes": 15,
+    "hostname": "db-sim-preview.mr-salih.org",
+    "service": "http://db-sim-preview-web:8080",
+    "env": {
+      "AUTH_PROVIDER": "ums",
+      "PUBLIC_ORIGIN": "https://db-sim-preview.mr-salih.org"
+    },
+    "secrets": ["DB_SIM_OIDC_SECRET"],
+    "withoutSecrets": { "AUTH_PROVIDER": "dino", "VITE_DINO_ORIGIN": "" }
+  },
+  "keycloak": {
+    "client": "db-sim",
+    "redirectUris": ["https://db-sim-preview.mr-salih.org/bff/callback"],
+    "postLogoutRedirectUris": ["https://db-sim-preview.mr-salih.org/*"],
+    "webOrigins": ["https://db-sim-preview.mr-salih.org"]
+  }
+}

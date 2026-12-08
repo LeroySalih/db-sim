@@ -1,0 +1,28 @@
+# The release test's own stack (scripts/release-test.sh), laid over ../../compose.yml: its own
+# project, container names, image tags, port and network, so it can run beside the live or preview
+# stack on the same server. Sign-in runs in UMS mode with a made-up secret and this stack's own
+# origin; nothing here can sign anyone in.
+name: db-sim-release-test
+services:
+  web:
+    build:
+      args:
+        AUTH_PROVIDER: ums
+    image: db-sim:release-test
+    container_name: db-sim-release-test-web
+    ports: !override
+      - "127.0.0.1:${RELEASE_TEST_PORT:-18085}:8080"
+    environment:
+      BFF_UPSTREAM: db-sim-release-test-bff:8090
+
+  bff:
+    image: db-sim-bff:release-test
+    container_name: db-sim-release-test-bff
+    environment:
+      AUTH_PROVIDER: ums
+      PUBLIC_ORIGIN: http://127.0.0.1:${RELEASE_TEST_PORT:-18085}
+      DB_SIM_OIDC_SECRET: release-test-not-a-secret
+
+networks:
+  dino-app: !override
+    name: db-sim-release-test
