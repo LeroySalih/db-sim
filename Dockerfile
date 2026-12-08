@@ -28,7 +28,10 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
 CMD ["node", "--experimental-strip-types", "--disable-warning=ExperimentalWarning", "server/main.ts"]
 
 FROM nginx:1.27-alpine AS web
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# A template, filled in at start: /bff/ goes to ${BFF_UPSTREAM} (the live sign-in server by default;
+# the preview and the release test set their own, so they never reach the live one).
+COPY nginx.conf /etc/nginx/templates/default.conf.template
+ENV BFF_UPSTREAM=db-sim-bff:8090
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
