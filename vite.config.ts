@@ -37,6 +37,8 @@ export function stripExamples(opts: { readUnit?: (path: string) => string } = {}
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [stripExamples(), react()],
+  // The build date in the site footer (src/site/buildDate.ts).
+  define: { __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)) },
   // AUTH_PROVIDER=ums in development: run the sign-in server (server/main.ts) on :8090 next to `vite`.
   server: { proxy: { '/bff': process.env.BFF_ORIGIN ?? 'http://localhost:8090' } },
 })

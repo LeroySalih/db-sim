@@ -5,6 +5,7 @@ import '@fontsource-variable/inter'
 import '@fontsource-variable/fraunces'
 import { useEffect, type ReactNode } from 'react'
 import { SiteLink } from './SiteLink'
+import { BUILD_DATE, updatedLabel } from './buildDate'
 import { PATHS } from './route'
 import {
   BACK_TO_HOME_SITE, HOME_SITE_LABEL, HOME_SITE_URL, NAV_ABOUT, NAV_HOME, NAV_LESSONS, OPEN_SIMULATOR, SITE_NAME, SITE_TAGLINE,
@@ -98,6 +99,7 @@ export function SiteLayout({ current, title, children }: { current: SitePage; ti
             <a className="site-footer-home" href={HOME_SITE_URL}>
               ← {BACK_TO_HOME_SITE}
             </a>
+            {updatedLabel(BUILD_DATE) && <p className="site-footer-updated">{updatedLabel(BUILD_DATE)}</p>}
           </div>
         </div>
       </footer>
