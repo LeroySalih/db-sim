@@ -27,6 +27,9 @@ jobs:
   release:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # A normal run takes about 10 minutes; a stuck install or test fails after this instead of
+    # holding the release queue for GitHub's default 6 hours.
+    timeout-minutes: 40
     environment: production
     permissions:
       contents: write
@@ -55,6 +58,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install
+        timeout-minutes: 10
         run: |
           npm ci
           npx playwright install --with-deps chromium
