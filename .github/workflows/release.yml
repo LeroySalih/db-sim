@@ -27,6 +27,9 @@ jobs:
   release:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # A normal run takes about 10 minutes; a stuck install or test fails after this instead of
+    # holding the release queue for GitHub's default 6 hours.
+    timeout-minutes: 40
     environment: production
     permissions:
       contents: write
@@ -55,9 +58,21 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install
+        timeout-minutes: 10
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          echo "PW_VERSION=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_ENV"
+      # The Playwright browser is kept between runs (per Playwright version); only its system
+      # libraries are installed each time.
+      - uses: actions/cache@v4
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PW_VERSION }}
+      - name: Install the test browser
+        timeout-minutes: 10
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx playwright install-deps chromium; else npx playwright install --with-deps chromium; fi
       - name: Test
         run: bash scripts/release-test.sh
       - name: Move main and prod
