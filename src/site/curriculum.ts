@@ -1,8 +1,8 @@
-// The proposed lesson structure (draft for the teacher's review): five units in the order the
-// course builds them, each lesson in two parts, a walkthrough and a do-it-on-your-own task. Drawn
+// The course outline shown to pupils on the lessons page: five units in the order the course
+// builds them, each lesson in two parts, a walkthrough and a do-it-on-your-own task. Drawn
 // from the 4IT1 specification (6.2.x) and the Paper 2 past papers; see docs/4it1-database-review.md.
-// Nothing here changes the lessons pupils open today: `existing` only points at the current task
-// that covers the same skill.
+// `spec`, `status` and `needs` are notes for the teacher and are not shown on the page; `existing`
+// points at a current task that practises the same skill, linked as "Practise it now".
 
 export type PlanStatus = 'existing' | 'new' | 'needs-feature'
 
@@ -26,12 +26,6 @@ export interface PlannedUnit {
   title: string
   summary: string
   lessons: PlannedLesson[]
-}
-
-export const STATUS_LABEL: Record<PlanStatus, string> = {
-  existing: 'Rework a current task',
-  new: 'New lesson',
-  'needs-feature': 'Needs a simulator feature',
 }
 
 export const CURRICULUM: PlannedUnit[] = [
