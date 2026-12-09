@@ -27,7 +27,7 @@ Please mark anything to change: wording, hints, what a check accepts, or feedbac
 - Task 17: A book entry form with a combo box
 - Task 18: Books grouped by genre
 - Task 19: Expensive books with VAT
-- Published lessons: task 20 Choose a primary key
+- Published lessons: task 20 Choose a primary key; task 21 Records, fields and tables: walkthrough; task 22 Records, fields and tables: on your own; task 23 Field size and format: walkthrough; task 24 Field size and format: on your own; task 25 Primary and foreign keys: walkthrough; task 26 Primary and foreign keys: on your own; task 27 Referential integrity: walkthrough; task 28 Referential integrity: on your own; task 29 Choose fields and their order: walkthrough; task 30 Choose fields and their order: on your own; task 31 Sort query results: walkthrough; task 32 Sort query results: on your own; task 33 Yes/No criteria: walkthrough; task 34 Yes/No criteria: on your own; task 35 Dates in criteria: walkthrough; task 36 Dates in criteria: on your own; task 37 Queries across linked tables: walkthrough; task 38 Queries across linked tables: on your own; task 39 Search within results: walkthrough; task 40 Search within results: on your own; task 41 Title, header and automatic date: walkthrough; task 42 Title, header and automatic date: on your own; task 43 Titles, headers and footers: walkthrough; task 44 Titles, headers and footers: on your own; task 45 No truncation, one page: walkthrough; task 46 No truncation, one page: on your own
 - Datasets
 - Deviations from the spec outline
 
@@ -823,6 +823,956 @@ Why not **Surname**? Two members can have the same surname, so a surname cannot 
 
 - `books-key`: at the start fail; with the model answer pass ("tblBooks has the right primary key.").
 - `members-key`: at the start fail; with the model answer pass ("tblMembers has the right primary key.").
+- Result: ready to publish (no problems).
+
+### Task 21: Records, fields and tables: walkthrough
+
+- Id: `lesson:records-fields-and-tables-walkthrough` (file `content/units/tables/lessons/records-fields-and-tables-walkthrough.json`)
+- Unit: Tables
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+A database keeps its data in **tables**. Each table holds one kind of thing: **tblMembers** holds the library's members.
+
+A **record** is one row: everything about one member. A **field** is one column: one piece of data, such as **Surname**, kept for every member.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Open **tblMembers** (double-click it in the Navigation Pane).
+- On the blank row at the bottom, add a new record: first name **Ayesha**, surname **Khan**, year **10**, email **ayesha.khan@stmarks.example**.
+- Press Tab after the email to save the record, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Double-click tblMembers in the Navigation Pane to open it in Datasheet view.
+2. The blank row at the bottom (marked with a star) is where a new record goes. Leave MemberID: it fills itself in.
+3. Type each value and press Tab to move to the next field. Tab after the email saves the whole record.
+
+#### Success criteria
+
+- tblMembers has a record for Ayesha Khan in Year 10 with her email address.
+  - `new-member/1`: Record: **tblMembers** has a record with FirstName = "Ayesha", Surname = "Khan", Year = 10, Email = "ayesha.khan@stmarks.example" (text ignores case and surrounding spaces).
+- I can point to a table, a record and a field. (the pupil ticks this; not marked)
+
+#### Validation (model answer)
+
+- `new-member`: at the start fail; with the model answer pass ("tblMembers has the record with FirstName Ayesha, Surname Khan, Year 10, Email ayesha.khan@stmarks.example.").
+- Result: ready to publish (no problems).
+
+### Task 22: Records, fields and tables: on your own
+
+- Id: `lesson:records-fields-and-tables-on-your-own` (file `content/units/tables/lessons/records-fields-and-tables-on-your-own.json`)
+- Unit: Tables
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+Two records in the library database need correcting. Find the right record, then the right field, and change only that value.
+
+- In **tblBooks**, the book **Orbit Nine** has gone up in price. Change its **Price** to **9.49**.
+- In **tblMembers**, **Sophie Whitaker** has no email address. Type **sophie.whitaker@stmarks.example** in her **Email** field.
+- Click away from the row you changed (so the record is saved), then press **Check**.
+
+###### Exam question
+
+What is the difference between a record and a field?
+
+#### Hints (shown one at a time)
+
+1. Double-click a table in the Navigation Pane to open it. Find the row (record) first.
+2. Then find the column (field) in that row, click in it and type the new value.
+3. A record is saved when you move to another row. Do both changes, then press Check.
+
+#### Success criteria
+
+- Orbit Nine costs £9.49.
+  - `orbit-price/1`: Record: **tblBooks** has a record with BookID = 5, Title = "Orbit Nine", Price = 9.49 (text ignores case and surrounding spaces).
+- Sophie Whitaker has her email address.
+  - `sophie-email/1`: Record: **tblMembers** has a record with MemberID = 3, Email = "sophie.whitaker@stmarks.example" (text ignores case and surrounding spaces).
+- I can answer: What is the difference between a record and a field? (the pupil ticks this; not marked)
+
+#### Validation (model answer)
+
+- `orbit-price`: at the start fail; with the model answer pass ("tblBooks has the record with BookID 5, Title Orbit Nine, Price 9.49.").
+- `sophie-email`: at the start fail; with the model answer pass ("tblMembers has the record with MemberID 3, Email sophie.whitaker@stmarks.example.").
+- Result: ready to publish (no problems).
+
+### Task 23: Field size and format: walkthrough
+
+- Id: `lesson:field-size-and-format-walkthrough` (file `content/units/tables/lessons/field-size-and-format-walkthrough.json`)
+- Unit: Tables
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+The **Field Size** of a Short Text field is the most characters it can hold. A sensible size stops mistakes such as a genre typed twice over.
+
+The **Format** of a field changes how it is shown, not what is stored: **Short Date** shows a date as dd/mm/yyyy.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Open **tblBooks** in Design view.
+- Set the **Field Size** of **Genre** to **15**.
+- Set the **Format** of **Published** to **Short Date**.
+- Save the table, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Right-click tblBooks in the Navigation Pane and choose Design View.
+2. Click a field name in the top half; its properties (Field Size, Format, …) show in the lower half.
+3. Field Size is a number of characters. Format for a Date/Time field is chosen from a list. Save before you press Check.
+
+#### Success criteria
+
+- Genre holds at most 15 characters.
+  - `genre-size/1`: Field: **tblBooks.Genre** has Field Size 15.
+- Published is shown as a Short Date.
+  - `published-format/1`: Field: **tblBooks.Published** has Format Short Date.
+
+#### Validation (model answer)
+
+- `genre-size`: at the start fail; with the model answer pass ("Genre in tblBooks is set up correctly.").
+- `published-format`: at the start fail; with the model answer pass ("Published in tblBooks is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 24: Field size and format: on your own
+
+- Id: `lesson:field-size-and-format-on-your-own` (file `content/units/tables/lessons/field-size-and-format-on-your-own.json`)
+- Unit: Tables
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+Make the fields of the library database a sensible size, and show the loan dates the same way everywhere.
+
+- In **tblMembers**, set the **Field Size** of **FirstName** to **20** and of **Surname** to **25**.
+- In **tblLoans**, set the **Format** of **LoanDate** to **Short Date**.
+- Save both tables, then press **Check**.
+
+###### Exam question
+
+Suggest a field size for a customer contact number.
+
+#### Hints (shown one at a time)
+
+1. Open each table in Design view (right-click it in the Navigation Pane).
+2. Click the field, then change Field Size or Format in the lower half.
+3. Save each table before you press Check.
+
+#### Success criteria
+
+- FirstName holds at most 20 characters.
+  - `first-size/1`: Field: **tblMembers.FirstName** has Field Size 20.
+- Surname holds at most 25 characters.
+  - `surname-size/1`: Field: **tblMembers.Surname** has Field Size 25.
+- LoanDate is shown as a Short Date.
+  - `loan-format/1`: Field: **tblLoans.LoanDate** has Format Short Date.
+- I can answer: Suggest a field size for a customer contact number. (the pupil ticks this; not marked)
+
+#### Validation (model answer)
+
+- `first-size`: at the start fail; with the model answer pass ("FirstName in tblMembers is set up correctly.").
+- `surname-size`: at the start fail; with the model answer pass ("Surname in tblMembers is set up correctly.").
+- `loan-format`: at the start fail; with the model answer pass ("LoanDate in tblLoans is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 25: Primary and foreign keys: walkthrough
+
+- Id: `lesson:primary-and-foreign-keys-walkthrough` (file `content/units/relationships/lessons/primary-and-foreign-keys-walkthrough.json`)
+- Unit: Relationships
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+**BookID** is the **primary key** of **tblBooks**: it picks out one book. It also appears in **tblLoans**, where it says which book was borrowed. There it is a **foreign key**: a field that holds the primary key of another table.
+
+One book can be borrowed many times, so the same BookID can appear in many loans. Setting the foreign key's **Indexed** property to **Yes (Duplicates OK)** makes searching on it quick and still allows that.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Open **tblLoans** in Design view.
+- Click the **BookID** field and set **Indexed** to **Yes (Duplicates OK)**.
+- Save the table, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Right-click tblLoans in the Navigation Pane and choose Design View.
+2. Click BookID in the top half. Indexed is in the lower half, under the General tab.
+3. Choose Yes (Duplicates OK): No Duplicates would stop a book being borrowed twice. Save before you press Check.
+
+#### Success criteria
+
+- The foreign key BookID in tblLoans is indexed, with duplicates allowed.
+  - `bookid-index/1`: Field: **tblLoans.BookID** has Indexed YesDuplicates.
+
+#### Validation (model answer)
+
+- `bookid-index`: at the start fail; with the model answer pass ("BookID in tblLoans is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 26: Primary and foreign keys: on your own
+
+- Id: `lesson:primary-and-foreign-keys-on-your-own` (file `content/units/relationships/lessons/primary-and-foreign-keys-on-your-own.json`)
+- Unit: Relationships
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+**tblLoans** has a second foreign key, which links each loan to the member who borrowed the book.
+
+- Find the foreign key in **tblLoans** that holds the primary key of **tblMembers**.
+- Set its **Indexed** property so that searching on it is quick and one member can still have many loans.
+- Save the table, then press **Check**.
+
+###### Exam question
+
+Identify one foreign key in the library database, and the table whose primary key it holds.
+
+#### Hints (shown one at a time)
+
+1. The primary key of tblMembers is MemberID. Which field of tblLoans has the same name?
+2. Open tblLoans in Design view and click that field. Indexed is in the lower half.
+3. One member borrows many books, so duplicates must be allowed. Save before you press Check.
+
+#### Success criteria
+
+- The foreign key MemberID in tblLoans is indexed, with duplicates allowed.
+  - `memberid-index/1`: Field: **tblLoans.MemberID** has Indexed YesDuplicates.
+- I can answer: Identify one foreign key in the library database, and the table whose primary key it holds. (the pupil ticks this; not marked)
+
+#### Validation (model answer)
+
+- `memberid-index`: at the start fail; with the model answer pass ("MemberID in tblLoans is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 27: Referential integrity: walkthrough
+
+- Id: `lesson:referential-integrity-walkthrough` (file `content/units/relationships/lessons/referential-integrity-walkthrough.json`)
+- Unit: Relationships
+- Starting database: `{"scenario":"library","relationships":false}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+**Referential integrity** means every foreign key must match a record that exists: a loan cannot be for a member who is not in **tblMembers**. Once it is enforced, the database refuses such a loan, and refuses to delete a member who still has loans.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Open the **Relationships** window (Database Tools tab) and show **tblMembers** and **tblLoans**.
+- Drag **MemberID** from tblMembers onto **MemberID** in tblLoans.
+- Tick **Enforce Referential Integrity**, click **Create**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Database Tools, then Relationships. Use Show Table to add the two tables.
+2. Drag from the primary key (in tblMembers) to the foreign key (in tblLoans). The Edit Relationships box opens.
+3. Tick Enforce Referential Integrity before you click Create. The line shows 1 at tblMembers and ∞ at tblLoans.
+
+#### Success criteria
+
+- tblMembers is linked to tblLoans on MemberID, with referential integrity enforced.
+  - `members-loans/1`: Relationship: one-to-many from **tblMembers.MemberID** (one side) to **tblLoans.MemberID** (many side), Enforce Referential Integrity ticked.
+
+#### Validation (model answer)
+
+- `members-loans`: at the start fail; with the model answer pass ("The relationship between tblMembers.MemberID and tblLoans.MemberID is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 28: Referential integrity: on your own
+
+- Id: `lesson:referential-integrity-on-your-own` (file `content/units/relationships/lessons/referential-integrity-on-your-own.json`)
+- Unit: Relationships
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+Referential integrity is enforced on both links of the library database. A new pupil joins the library and borrows a book on the same day.
+
+- Decide which table must be filled in first: the member, or the loan?
+- Add the member to **tblMembers**: **Kai Turner**, Year **8**, email **kai.turner@stmarks.example**. Note the MemberID he is given.
+- Add the loan to **tblLoans**: book **12**, Kai's MemberID, loan date **09/12/2025**, due date **23/12/2025**, not returned.
+- Press **Check**.
+
+###### Exam question
+
+Explain one reason why referential integrity should be enforced. Which table is filled in last?
+
+#### Hints (shown one at a time)
+
+1. A loan must point to a member who already exists, so the member comes first.
+2. Open tblMembers and add Kai on the blank row. MemberID fills itself in: it will be 41.
+3. Then open tblLoans and add the loan with BookID 12 and MemberID 41. Type the dates as dd/mm/yyyy.
+
+#### Success criteria
+
+- Kai Turner is a member.
+  - `kai/1`: Record: **tblMembers** has a record with MemberID = 41, FirstName = "Kai", Surname = "Turner", Year = 8 (text ignores case and surrounding spaces).
+- Kai has borrowed book 12 on 09/12/2025.
+  - `kai-loan/1`: Record: **tblLoans** has a record with BookID = 12, MemberID = 41, LoanDate = "2025-12-09", DueDate = "2025-12-23" (text ignores case and surrounding spaces).
+- I can answer: Explain one reason why referential integrity should be enforced. Which table is filled in last? (the pupil ticks this; not marked)
+
+#### Validation (model answer)
+
+- `kai`: at the start fail; with the model answer pass ("tblMembers has the record with MemberID 41, FirstName Kai, Surname Turner, Year 8.").
+- `kai-loan`: at the start fail; with the model answer pass ("tblLoans has the record with BookID 12, MemberID 41, LoanDate 2025-12-09, DueDate 2025-12-23.").
+- Result: ready to publish (no problems).
+
+### Task 29: Choose fields and their order: walkthrough
+
+- Id: `lesson:choose-fields-and-their-order-walkthrough` (file `content/units/queries/lessons/choose-fields-and-their-order-walkthrough.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+A query shows only the fields you put in its design grid, in the order of the columns. A task that names the fields in an order expects them in that order.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Create a query on **tblBooks**.
+- Show **Author**, **Title** and **Price**, in that order.
+- Save the query as **qryAuthorTitles**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Create, then Query Design. Add tblBooks from the Show Table box.
+2. Type (or choose) one field in each Field box of the grid, left to right.
+3. Author goes in the first column, Title in the second, Price in the third.
+
+#### Success criteria
+
+- qryAuthorTitles shows Author, Title and Price, in that order, for every book.
+  - `query/1`: Query result: the saved query **qryAuthorTitles** is run on the visible data and on the hidden data and compared with the reference SQL below; row order is ignored; column order must match.
+  - `query/2`: Query design: the saved query **qryAuthorTitles** shows Author, Title, Price.
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qryAuthorTitles gives the right answer. qryAuthorTitles is set up correctly.").
+- Result: ready to publish (no problems).
+- Warning: Criterion "query", check 1: the reference query returns every record of tblBooks, so a query that selects everything would pass. Add criteria, or set "allowAllRows": true if that is intended.
+
+### Task 30: Choose fields and their order: on your own
+
+- Id: `lesson:choose-fields-and-their-order-on-your-own` (file `content/units/queries/lessons/choose-fields-and-their-order-on-your-own.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+The librarian wants a list of members to print.
+
+- Create a query on **tblMembers**.
+- Show **Surname**, **FirstName**, **Year** and **Email**, in that order.
+- Save the query as **qryMemberList**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Create, then Query Design, and add tblMembers.
+2. One field per column, in the order the task gives.
+3. Surname comes first, before FirstName.
+
+#### Success criteria
+
+- qryMemberList shows Surname, FirstName, Year and Email, in that order, for every member.
+  - `query/1`: Query result: the saved query **qryMemberList** is run on the visible data and on the hidden data and compared with the reference SQL below; row order is ignored; column order must match.
+  - `query/2`: Query design: the saved query **qryMemberList** shows Surname, FirstName, Year, Email.
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qryMemberList gives the right answer. qryMemberList is set up correctly.").
+- Result: ready to publish (no problems).
+- Warning: Criterion "query", check 1: the reference query returns every record of tblMembers, so a query that selects everything would pass. Add criteria, or set "allowAllRows": true if that is intended.
+
+### Task 31: Sort query results: walkthrough
+
+- Id: `lesson:sort-query-results-walkthrough` (file `content/units/queries/lessons/sort-query-results-walkthrough.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+The **Sort** row of the grid puts the results in order: **Ascending** is A to Z or smallest first; **Descending** is Z to A or largest first.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Create a query on **tblBooks** that shows **Title** and **Price**.
+- Sort it so the dearest book comes first.
+- Save the query as **qryDearestFirst**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Create, then Query Design, and add tblBooks. Put Title and Price in the grid.
+2. The Sort row is under the Field row. Choose it under the field you sort on.
+3. Dearest first means Price, Descending.
+
+#### Success criteria
+
+- qryDearestFirst shows every book's Title and Price, dearest first.
+  - `query/1`: Query result: the saved query **qryDearestFirst** is run on the visible data and on the hidden data and compared with the reference SQL below; row order must follow the sort on Price; column order is ignored (columns are matched by their values).
+  - `query/2`: Query design: the saved query **qryDearestFirst** shows Title, Price; sorted by Price descending.
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qryDearestFirst gives the right answer. qryDearestFirst is set up correctly.").
+- Result: ready to publish (no problems).
+- Warning: Criterion "query", check 1: the reference query returns every record of tblBooks, so a query that selects everything would pass. Add criteria, or set "allowAllRows": true if that is intended.
+
+### Task 32: Sort query results: on your own
+
+- Id: `lesson:sort-query-results-on-your-own` (file `content/units/queries/lessons/sort-query-results-on-your-own.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+When a query is sorted on two fields, the field in the left-hand column is sorted first; the second sort only decides the order inside each group of equal values.
+
+- Create a query on **tblMembers** that shows **Year**, **Surname** and **FirstName**, in that order.
+- Sort it by **Year** (youngest year first), and inside each year by **Surname** from A to Z.
+- Save the query as **qryMembersByYear**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Put Year in the first column and Surname in the second: the left sort is done first.
+2. Choose Ascending in the Sort row under Year and under Surname.
+3. Leave FirstName unsorted.
+
+#### Success criteria
+
+- qryMembersByYear lists every member by Year, then by Surname A to Z.
+  - `query/1`: Query result: the saved query **qryMembersByYear** is run on the visible data and on the hidden data and compared with the reference SQL below; row order must follow the sort on Year, Surname; column order is ignored (columns are matched by their values).
+  - `query/2`: Query design: the saved query **qryMembersByYear** shows Year, Surname, FirstName; sorted by Year ascending, then Surname ascending.
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qryMembersByYear gives the right answer. qryMembersByYear is set up correctly.").
+- Result: ready to publish (no problems).
+- Warning: Criterion "query", check 1: the reference query returns every record of tblMembers, so a query that selects everything would pass. Add criteria, or set "allowAllRows": true if that is intended.
+
+### Task 33: Yes/No criteria: walkthrough
+
+- Id: `lesson:yes-no-criteria-walkthrough` (file `content/units/queries/lessons/yes-no-criteria-walkthrough.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+A **Yes/No** field holds only Yes or No (a ticked or empty box). To find the ticked records, type **Yes** in its Criteria row; for the others, type **No**. No quotation marks: Yes and No are not text.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Create a query on **tblBooks** that shows the **Title** and **Genre** of every book that is in stock.
+- Do not show the **InStock** field itself.
+- Save the query as **qryInStock**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Put Title, Genre and InStock in the grid.
+2. Type Yes in the Criteria row under InStock.
+3. Untick the Show box under InStock.
+
+#### Success criteria
+
+- qryInStock shows the Title and Genre of the books in stock, and nothing else.
+  - `query/1`: Query result: the saved query **qryInStock** is run on the visible data and on the hidden data and compared with the reference SQL below; row order is ignored; column order is ignored (columns are matched by their values).
+  - `query/2`: Query design: the saved query **qryInStock** shows Title, Genre.
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qryInStock gives the right answer. qryInStock is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 34: Yes/No criteria: on your own
+
+- Id: `lesson:yes-no-criteria-on-your-own` (file `content/units/queries/lessons/yes-no-criteria-on-your-own.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+The librarian wants to chase the books that have not come back.
+
+- Create a query on **tblLoans** that shows the **LoanID**, **BookID**, **MemberID** and **DueDate** of every loan that has not been returned.
+- Do not show the **Returned** field.
+- Save the query as **qryNotReturned**, then press **Check**.
+
+###### Exam question
+
+State the data type of a field that can only hold Yes or No.
+
+#### Hints (shown one at a time)
+
+1. Returned is a Yes/No field.
+2. Not returned means Returned is No.
+3. Type No in the Criteria row under Returned and untick its Show box.
+
+#### Success criteria
+
+- qryNotReturned shows the loans that have not been returned.
+  - `query/1`: Query result: the saved query **qryNotReturned** is run on the visible data and on the hidden data and compared with the reference SQL below; row order is ignored; column order is ignored (columns are matched by their values).
+  - `query/2`: Query design: the saved query **qryNotReturned** shows LoanID, BookID, MemberID, DueDate.
+- I can answer: State the data type of a field that can only hold Yes or No. (the pupil ticks this; not marked)
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qryNotReturned gives the right answer. qryNotReturned is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 35: Dates in criteria: walkthrough
+
+- Id: `lesson:dates-in-criteria-walkthrough` (file `content/units/queries/lessons/dates-in-criteria-walkthrough.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+In a criterion, a date goes between # signs, written dd/mm/yyyy: **#01/10/2025#**.
+
+**Between #01/10/2025# And #31/10/2025#** finds every date in October 2025, including the first and the last day.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Create a query on **tblLoans** that shows the **LoanID** and **LoanDate** of every loan made in October 2025.
+- Save the query as **qryOctoberLoans**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Put LoanID and LoanDate in the grid.
+2. Dates go between # signs: #01/10/2025#.
+3. Type Between #01/10/2025# And #31/10/2025# in the Criteria row under LoanDate.
+
+#### Success criteria
+
+- qryOctoberLoans shows the loans made in October 2025.
+  - `query/1`: Query result: the saved query **qryOctoberLoans** is run on the visible data and on the hidden data and compared with the reference SQL below; row order is ignored; column order is ignored (columns are matched by their values).
+  - `query/2`: Query design: the saved query **qryOctoberLoans** shows LoanID, LoanDate.
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qryOctoberLoans gives the right answer. qryOctoberLoans is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 36: Dates in criteria: on your own
+
+- Id: `lesson:dates-in-criteria-on-your-own` (file `content/units/queries/lessons/dates-in-criteria-on-your-own.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+A whole year is a range of dates too: from the 1st of January to the 31st of December.
+
+- Create a query on **tblBooks** that shows the **Title** and **Published** date of every book published in 2019.
+- Save the query as **qryBooks2019**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Put Title and Published in the grid.
+2. Use Between … And with two dates.
+3. Type Between #01/01/2019# And #31/12/2019# under Published.
+
+#### Success criteria
+
+- qryBooks2019 shows the books published in 2019.
+  - `query/1`: Query result: the saved query **qryBooks2019** is run on the visible data and on the hidden data and compared with the reference SQL below; row order is ignored; column order is ignored (columns are matched by their values).
+  - `query/2`: Query design: the saved query **qryBooks2019** shows Title, Published.
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qryBooks2019 gives the right answer. qryBooks2019 is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 37: Queries across linked tables: walkthrough
+
+- Id: `lesson:queries-across-linked-tables-walkthrough` (file `content/units/queries/lessons/queries-across-linked-tables-walkthrough.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+A query can use two linked tables. Add both: the line between them joins each loan to its book, so a criterion on **tblBooks** chooses loans too.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Create a query on **tblBooks** and **tblLoans**.
+- Show the **Title** and **LoanDate** of every loan of a **Sci-Fi** book. Do not show Genre.
+- Save the query as **qrySciFiLoans**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. In the Show Table box, add tblBooks, then tblLoans. A join line links them on BookID.
+2. Put Title, LoanDate and Genre in the grid: each comes from the table that has it.
+3. Type "Sci-Fi" under Genre and untick its Show box.
+
+#### Success criteria
+
+- qrySciFiLoans shows the Title and LoanDate of every loan of a Sci-Fi book.
+  - `query/1`: Query result: the saved query **qrySciFiLoans** is run on the visible data and on the hidden data and compared with the reference SQL below; row order is ignored; column order is ignored (columns are matched by their values).
+  - `query/2`: Query design: the saved query **qrySciFiLoans** shows Title, LoanDate.
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qrySciFiLoans gives the right answer. qrySciFiLoans is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 38: Queries across linked tables: on your own
+
+- Id: `lesson:queries-across-linked-tables-on-your-own` (file `content/units/queries/lessons/queries-across-linked-tables-on-your-own.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+Exam tasks often need all three tables: who has which book?
+
+- Create a query on **tblMembers**, **tblLoans** and **tblBooks**.
+- Show the **Surname** of each **Year 11** member who has a book that has **not been returned**, and the **Title** of that book.
+- Show only Surname and Title.
+- Save the query as **qryYear11OnLoan**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Add all three tables: tblLoans sits in the middle, linked to both.
+2. Put Surname, Title, Year and Returned in the grid.
+3. Type 11 under Year and No under Returned on the same Criteria row, and untick both Show boxes.
+
+#### Success criteria
+
+- qryYear11OnLoan shows the Year 11 members with a book not returned, and the book's title.
+  - `query/1`: Query result: the saved query **qryYear11OnLoan** is run on the visible data and on the hidden data and compared with the reference SQL below; row order is ignored; column order is ignored (columns are matched by their values).
+  - `query/2`: Query design: the saved query **qryYear11OnLoan** shows Surname, Title.
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qryYear11OnLoan gives the right answer. qryYear11OnLoan is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 39: Search within results: walkthrough
+
+- Id: `lesson:search-within-results-walkthrough` (file `content/units/queries/lessons/search-within-results-walkthrough.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true,"savedQueries":[{"name":"qryInStockBooks","sources":["tblBooks"],"joins":[],"columns":[{"field":"Title","table":"tblBooks","show":true,"criteria":[]},{"field":"Author","table":"tblBooks","show":true,"criteria":[]},{"field":"Genre","table":"tblBooks","show":true,"criteria":[]},{"field":"Price","table":"tblBooks","show":true,"criteria":[]},{"field":"InStock","table":"tblBooks","show":false,"criteria":["Yes"]}],"totals":false}]}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+**qryInStockBooks** is already saved: it lists the books in stock. A new query can be built on a saved query, to search inside its results.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Create a query on the saved query **qryInStockBooks**.
+- Show the **Title** and **Price** of the in-stock **Fantasy** books. Do not show Genre.
+- Save the query as **qryInStockFantasy**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. In the Show Table box, click the Queries tab and add qryInStockBooks.
+2. Put Title, Price and Genre in the grid.
+3. Type "Fantasy" under Genre and untick its Show box.
+
+#### Success criteria
+
+- qryInStockFantasy shows the Title and Price of the in-stock Fantasy books.
+  - `query/1`: Query result: the saved query **qryInStockFantasy** is run on the visible data and on the hidden data and compared with the reference SQL below; row order is ignored; column order is ignored (columns are matched by their values).
+  - `query/2`: Query design: the saved query **qryInStockFantasy** shows Title, Price.
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qryInStockFantasy gives the right answer. qryInStockFantasy is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 40: Search within results: on your own
+
+- Id: `lesson:search-within-results-on-your-own` (file `content/units/queries/lessons/search-within-results-on-your-own.json`)
+- Unit: Queries
+- Starting database: `{"scenario":"library","relationships":true,"savedQueries":[{"name":"qryYear13","sources":["tblMembers"],"joins":[],"columns":[{"field":"FirstName","table":"tblMembers","show":true,"criteria":[]},{"field":"Surname","table":"tblMembers","show":true,"criteria":[]},{"field":"Email","table":"tblMembers","show":true,"criteria":[]},{"field":"Year","table":"tblMembers","show":false,"criteria":["13"]}],"totals":false}]}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+**qryYear13** is already saved: it lists the Year 13 members.
+
+- Create a query on **qryYear13**.
+- Show the **FirstName**, **Surname** and **Email** of the Year 13 members whose surname begins with **L**.
+- Save the query as **qryYear13L**, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Add qryYear13 from the Queries tab of the Show Table box.
+2. Begins with L is a wildcard search: Like "L*".
+3. Type Like "L*" under Surname.
+
+#### Success criteria
+
+- qryYear13L shows the Year 13 members whose surname begins with L.
+  - `query/1`: Query result: the saved query **qryYear13L** is run on the visible data and on the hidden data and compared with the reference SQL below; row order is ignored; column order is ignored (columns are matched by their values).
+  - `query/2`: Query design: the saved query **qryYear13L** shows FirstName, Surname, Email.
+
+#### Validation (model answer)
+
+- `query`: at the start fail; with the model answer pass ("qryYear13L gives the right answer. qryYear13L is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 41: Title, header and automatic date: walkthrough
+
+- Id: `lesson:title-header-and-automatic-date-walkthrough` (file `content/units/forms/lessons/title-header-and-automatic-date-walkthrough.json`)
+- Unit: Forms
+- Starting database: `{"scenario":"library","relationships":true,"forms":[{"name":"frmBooks","source":"tblBooks","defaultView":"single","width":400,"header":{"height":48,"controls":[{"id":"ctl1","kind":"label","name":"Auto_Header0","caption":"frmBooks","rect":{"x":16,"y":8,"w":368,"h":32},"style":{"bold":true,"fontSize":16}}]},"detail":{"height":144,"controls":[{"id":"ctl2","kind":"label","name":"lblTitle","caption":"Title","rect":{"x":16,"y":8,"w":120,"h":24}},{"id":"ctl3","kind":"textbox","name":"txtTitle","source":"Title","rect":{"x":144,"y":8,"w":220,"h":24}},{"id":"ctl4","kind":"label","name":"lblAuthor","caption":"Author","rect":{"x":16,"y":40,"w":120,"h":24}},{"id":"ctl5","kind":"textbox","name":"txtAuthor","source":"Author","rect":{"x":144,"y":40,"w":220,"h":24}},{"id":"ctl6","kind":"label","name":"lblGenre","caption":"Genre","rect":{"x":16,"y":72,"w":120,"h":24}},{"id":"ctl7","kind":"textbox","name":"txtGenre","source":"Genre","rect":{"x":144,"y":72,"w":220,"h":24}},{"id":"ctl8","kind":"label","name":"lblPrice","caption":"Price","rect":{"x":16,"y":104,"w":120,"h":24}},{"id":"ctl9","kind":"textbox","name":"txtPrice","source":"Price","rect":{"x":144,"y":104,"w":220,"h":24}}]},"footer":{"height":0,"controls":[]}}]}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+The **Form Header** is the band at the top of a form. It is where the form's title goes, and anything else that is the same for every record.
+
+A text box whose **Control Source** is **=Date()** shows today's date, and changes by itself every day. **=Now()** shows the time as well.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Open **frmBooks** in Design view.
+- Change the title in the Form Header to **Library books**.
+- Add a text box to the Form Header whose Control Source is **=Date()**.
+- Save the form, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Right-click frmBooks in the Navigation Pane and choose Design View.
+2. Click the title label, then change its Caption in the Property Sheet.
+3. Click the Form Header bar, then Text Box on the ribbon. Type =Date() in its Control Source. Save before you press Check.
+
+#### Success criteria
+
+- The Form Header of frmBooks has the title Library books.
+  - `title/1`: Form: the saved form **frmBooks**: a label in the Form Header contains "Library books".
+- The Form Header shows a date that updates by itself.
+  - `date/1`: Form: the saved form **frmBooks**: a text box in the Form Header has the Control Source `=Date()` or `=Now()`.
+
+#### Validation (model answer)
+
+- `title`: at the start fail; with the model answer pass ("The form frmBooks is set up correctly.").
+- `date`: at the start fail; with the model answer pass ("The form frmBooks is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 42: Title, header and automatic date: on your own
+
+- Id: `lesson:title-header-and-automatic-date-on-your-own` (file `content/units/forms/lessons/title-header-and-automatic-date-on-your-own.json`)
+- Unit: Forms
+- Starting database: `{"scenario":"library","relationships":true,"forms":[{"name":"frmMembers","source":"tblMembers","defaultView":"single","width":400,"header":{"height":48,"controls":[{"id":"ctl1","kind":"label","name":"Auto_Header0","caption":"frmMembers","rect":{"x":16,"y":8,"w":368,"h":32},"style":{"bold":true,"fontSize":16}}]},"detail":{"height":144,"controls":[{"id":"ctl2","kind":"label","name":"lblFirstName","caption":"FirstName","rect":{"x":16,"y":8,"w":120,"h":24}},{"id":"ctl3","kind":"textbox","name":"txtFirstName","source":"FirstName","rect":{"x":144,"y":8,"w":220,"h":24}},{"id":"ctl4","kind":"label","name":"lblSurname","caption":"Surname","rect":{"x":16,"y":40,"w":120,"h":24}},{"id":"ctl5","kind":"textbox","name":"txtSurname","source":"Surname","rect":{"x":144,"y":40,"w":220,"h":24}},{"id":"ctl6","kind":"label","name":"lblYear","caption":"Year","rect":{"x":16,"y":72,"w":120,"h":24}},{"id":"ctl7","kind":"textbox","name":"txtYear","source":"Year","rect":{"x":144,"y":72,"w":220,"h":24}},{"id":"ctl8","kind":"label","name":"lblEmail","caption":"Email","rect":{"x":16,"y":104,"w":120,"h":24}},{"id":"ctl9","kind":"textbox","name":"txtEmail","source":"Email","rect":{"x":144,"y":104,"w":220,"h":24}}]},"footer":{"height":0,"controls":[]}}]}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+**frmMembers** still has its name as its title.
+
+- Give **frmMembers** the title **Library members** in its Form Header.
+- Add a date to the Form Header that updates by itself every day.
+- Save the form, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Open frmMembers in Design view.
+2. The title is a label: change its Caption.
+3. A text box with the Control Source =Date() or =Now() shows a date that updates by itself.
+
+#### Success criteria
+
+- The Form Header of frmMembers has the title Library members.
+  - `title/1`: Form: the saved form **frmMembers**: a label in the Form Header contains "Library members".
+- The Form Header shows a date that updates by itself.
+  - `date/1`: Form: the saved form **frmMembers**: a text box in the Form Header has the Control Source `=Date()` or `=Now()`.
+
+#### Validation (model answer)
+
+- `title`: at the start fail; with the model answer pass ("The form frmMembers is set up correctly.").
+- `date`: at the start fail; with the model answer pass ("The form frmMembers is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 43: Titles, headers and footers: walkthrough
+
+- Id: `lesson:titles-headers-and-footers-walkthrough` (file `content/units/reports/lessons/titles-headers-and-footers-walkthrough.json`)
+- Unit: Reports
+- Starting database: `{"scenario":"library","relationships":true,"reports":[{"name":"rptBooks","source":"tblBooks","groups":[],"sort":[],"page":{"orientation":"portrait"},"reportHeader":{"height":56,"controls":[{"id":"ctl1","kind":"label","name":"lblReportTitle","rect":{"x":0,"y":8,"w":530,"h":32},"caption":"rptBooks","style":{"bold":true,"fontSize":18}},{"id":"ctl2","kind":"textbox","name":"txtReportDate","rect":{"x":538,"y":8,"w":160,"h":20},"source":"=Date()","style":{"align":"right"}}]},"pageHeader":{"height":32,"controls":[{"id":"ctl3","kind":"label","name":"lblTitle","rect":{"x":0,"y":4,"w":180,"h":20},"caption":"Title","style":{"bold":true}},{"id":"ctl4","kind":"label","name":"lblAuthor","rect":{"x":188,"y":4,"w":160,"h":20},"caption":"Author","style":{"bold":true}},{"id":"ctl5","kind":"label","name":"lblPrice","rect":{"x":356,"y":4,"w":80,"h":20},"caption":"Price","style":{"bold":true}},{"id":"ctl6","kind":"line","name":"lnPageHeader","rect":{"x":0,"y":28,"w":436,"h":0}}]},"groupHeaders":[],"detail":{"height":20,"controls":[{"id":"ctl7","kind":"textbox","name":"txtTitle","rect":{"x":0,"y":0,"w":180,"h":20},"source":"Title"},{"id":"ctl8","kind":"textbox","name":"txtAuthor","rect":{"x":188,"y":0,"w":160,"h":20},"source":"Author"},{"id":"ctl9","kind":"textbox","name":"txtPrice","rect":{"x":356,"y":0,"w":80,"h":20},"source":"Price"}]},"groupFooters":[],"pageFooter":{"height":32,"controls":[{"id":"ctl10","kind":"textbox","name":"txtNow","rect":{"x":0,"y":6,"w":200,"h":20},"source":"=Now()"},{"id":"ctl11","kind":"textbox","name":"txtPage","rect":{"x":498,"y":6,"w":200,"h":20},"source":"=\"Page \" & [Page] & \" of \" & [Pages]","style":{"align":"right"}}]},"reportFooter":{"height":0,"controls":[]}}]}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+The **Report Header** prints once, at the top: the title goes there. The **Page Footer** prints at the bottom of every page. The Report Wizard puts the date and page numbers in a report; an exam task may ask you to remove them and put something else in the footer.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Open **rptBooks** in Design view.
+- Change the title to **Library book list**.
+- Delete the date (in the Report Header and in the Page Footer) and the page numbers.
+- Add a label to the Page Footer that says **Prepared by the library team**.
+- Save the report, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Right-click rptBooks in the Navigation Pane and choose Design View.
+2. Click a control to select it: change a label in Caption, or remove a control with Delete.
+3. Click the Page Footer bar, then Label on the ribbon, and type the words in its Caption. Save before you press Check.
+
+#### Success criteria
+
+- The title of rptBooks is Library book list.
+  - `title/1`: Report: the saved report **rptBooks**: a Report Header label contains "Library book list".
+- The report prints no date and no page numbers.
+  - `no-date-pages/1`: Report: the saved report **rptBooks**: no date (Date() or Now()) anywhere in the report; no page numbers ([Page] or [Pages]) in the Page Header or Footer.
+- The Page Footer says Prepared by the library team.
+  - `footer/1`: Report: the saved report **rptBooks**: the Page Footer shows "Prepared by the library team".
+
+#### Validation (model answer)
+
+- `title`: at the start fail; with the model answer pass ("The report rptBooks is set up correctly.").
+- `no-date-pages`: at the start fail; with the model answer pass ("The report rptBooks is set up correctly.").
+- `footer`: at the start fail; with the model answer pass ("The report rptBooks is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 44: Titles, headers and footers: on your own
+
+- Id: `lesson:titles-headers-and-footers-on-your-own` (file `content/units/reports/lessons/titles-headers-and-footers-on-your-own.json`)
+- Unit: Reports
+- Starting database: `{"scenario":"library","relationships":true,"reports":[{"name":"rptMembers","source":"tblMembers","groups":[],"sort":[],"page":{"orientation":"portrait"},"reportHeader":{"height":56,"controls":[{"id":"ctl1","kind":"label","name":"lblReportTitle","rect":{"x":0,"y":8,"w":530,"h":32},"caption":"rptMembers","style":{"bold":true,"fontSize":18}},{"id":"ctl2","kind":"textbox","name":"txtReportDate","rect":{"x":538,"y":8,"w":160,"h":20},"source":"=Date()","style":{"align":"right"}}]},"pageHeader":{"height":32,"controls":[{"id":"ctl3","kind":"label","name":"lblFirstName","rect":{"x":0,"y":4,"w":140,"h":20},"caption":"FirstName","style":{"bold":true}},{"id":"ctl4","kind":"label","name":"lblSurname","rect":{"x":148,"y":4,"w":140,"h":20},"caption":"Surname","style":{"bold":true}},{"id":"ctl5","kind":"label","name":"lblYear","rect":{"x":296,"y":4,"w":70,"h":20},"caption":"Year","style":{"bold":true}},{"id":"ctl6","kind":"line","name":"lnPageHeader","rect":{"x":0,"y":28,"w":366,"h":0}}]},"groupHeaders":[],"detail":{"height":20,"controls":[{"id":"ctl7","kind":"textbox","name":"txtFirstName","rect":{"x":0,"y":0,"w":140,"h":20},"source":"FirstName"},{"id":"ctl8","kind":"textbox","name":"txtSurname","rect":{"x":148,"y":0,"w":140,"h":20},"source":"Surname"},{"id":"ctl9","kind":"textbox","name":"txtYear","rect":{"x":296,"y":0,"w":70,"h":20},"source":"Year"}]},"groupFooters":[],"pageFooter":{"height":32,"controls":[{"id":"ctl10","kind":"textbox","name":"txtNow","rect":{"x":0,"y":6,"w":200,"h":20},"source":"=Now()"},{"id":"ctl11","kind":"textbox","name":"txtPage","rect":{"x":498,"y":6,"w":200,"h":20},"source":"=\"Page \" & [Page] & \" of \" & [Pages]","style":{"align":"right"}}]},"reportFooter":{"height":0,"controls":[]}}]}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+**rptMembers** was made with the Report Wizard.
+
+- Give **rptMembers** the title **Library members**.
+- Remove the date and the page numbers from the report.
+- Put the words **St Mark's School Library** in the Page Footer.
+- Save the report, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Open rptMembers in Design view.
+2. The date is in two places: the Report Header and the Page Footer.
+3. Add a label in the Page Footer for the words, and save before you press Check.
+
+#### Success criteria
+
+- The title of rptMembers is Library members.
+  - `title/1`: Report: the saved report **rptMembers**: a Report Header label contains "Library members".
+- The report prints no date and no page numbers.
+  - `no-date-pages/1`: Report: the saved report **rptMembers**: no date (Date() or Now()) anywhere in the report; no page numbers ([Page] or [Pages]) in the Page Header or Footer.
+- The Page Footer says St Mark's School Library.
+  - `footer/1`: Report: the saved report **rptMembers**: the Page Footer shows "St Mark's School Library".
+
+#### Validation (model answer)
+
+- `title`: at the start fail; with the model answer pass ("The report rptMembers is set up correctly.").
+- `no-date-pages`: at the start fail; with the model answer pass ("The report rptMembers is set up correctly.").
+- `footer`: at the start fail; with the model answer pass ("The report rptMembers is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 45: No truncation, one page: walkthrough
+
+- Id: `lesson:no-truncation-one-page-walkthrough` (file `content/units/reports/lessons/no-truncation-one-page-walkthrough.json`)
+- Unit: Reports
+- Starting database: `{"scenario":"library","relationships":true,"reports":[{"name":"rptAllBooks","source":"tblBooks","groups":[],"sort":[],"page":{"orientation":"portrait"},"reportHeader":{"height":56,"controls":[{"id":"ctl1","kind":"label","name":"lblReportTitle","rect":{"x":0,"y":8,"w":859,"h":32},"caption":"rptAllBooks","style":{"bold":true,"fontSize":18}},{"id":"ctl2","kind":"textbox","name":"txtReportDate","rect":{"x":867,"y":8,"w":160,"h":20},"source":"=Date()","style":{"align":"right"}}]},"pageHeader":{"height":32,"controls":[{"id":"ctl3","kind":"label","name":"lblTitle","rect":{"x":0,"y":4,"w":180,"h":20},"caption":"Title","style":{"bold":true}},{"id":"ctl4","kind":"label","name":"lblAuthor","rect":{"x":188,"y":4,"w":160,"h":20},"caption":"Author","style":{"bold":true}},{"id":"ctl5","kind":"label","name":"lblGenre","rect":{"x":356,"y":4,"w":140,"h":20},"caption":"Genre","style":{"bold":true}},{"id":"ctl6","kind":"label","name":"lblPrice","rect":{"x":504,"y":4,"w":80,"h":20},"caption":"Price","style":{"bold":true}},{"id":"ctl7","kind":"label","name":"lblPublished","rect":{"x":592,"y":4,"w":90,"h":20},"caption":"Published","style":{"bold":true}},{"id":"ctl8","kind":"label","name":"lblInStock","rect":{"x":690,"y":4,"w":40,"h":20},"caption":"InStock","style":{"bold":true}},{"id":"ctl9","kind":"line","name":"lnPageHeader","rect":{"x":0,"y":28,"w":730,"h":0}}]},"groupHeaders":[],"detail":{"height":20,"controls":[{"id":"ctl10","kind":"textbox","name":"txtTitle","rect":{"x":0,"y":0,"w":180,"h":20},"source":"Title"},{"id":"ctl11","kind":"textbox","name":"txtAuthor","rect":{"x":188,"y":0,"w":160,"h":20},"source":"Author"},{"id":"ctl12","kind":"textbox","name":"txtGenre","rect":{"x":356,"y":0,"w":140,"h":20},"source":"Genre"},{"id":"ctl13","kind":"textbox","name":"txtPrice","rect":{"x":504,"y":0,"w":80,"h":20},"source":"Price"},{"id":"ctl14","kind":"textbox","name":"txtPublished","rect":{"x":592,"y":0,"w":90,"h":20},"source":"Published"},{"id":"ctl15","kind":"textbox","name":"txtInStock","rect":{"x":690,"y":0,"w":40,"h":20},"source":"InStock"}]},"groupFooters":[],"pageFooter":{"height":32,"controls":[{"id":"ctl16","kind":"textbox","name":"txtNow","rect":{"x":0,"y":6,"w":200,"h":20},"source":"=Now()"},{"id":"ctl17","kind":"textbox","name":"txtPage","rect":{"x":827,"y":6,"w":200,"h":20},"source":"=\"Page \" & [Page] & \" of \" & [Pages]","style":{"align":"right"}}]},"reportFooter":{"height":0,"controls":[]}}]}`
+
+#### Lesson text
+
+###### Part 1: Walkthrough
+
+A report must fit the page: nothing may run past the right-hand edge, or it is cut off or spills onto extra pages. **rptAllBooks** shows every field of tblBooks, and it is too wide for a portrait page.
+
+Turning the page to **Landscape** gives it more width. Print Preview shows whether it now fits.
+
+Press **Show me** to be shown every step on a practice copy. When it ends, your work is back as it was: then do it yourself and press **Check**.
+
+- Open **rptAllBooks** in Design view.
+- On the **Page Setup** tab, choose **Landscape**.
+- Save the report, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Right-click rptAllBooks in the Navigation Pane and choose Design View. A warning shows it is wider than the page.
+2. The Page Setup tab of the ribbon has Portrait and Landscape.
+3. Choose Landscape, then save before you press Check.
+
+#### Success criteria
+
+- rptAllBooks fits the width of the page.
+  - `fits/1`: Report: the saved report **rptAllBooks**: no control past the right margin of the page.
+
+#### Validation (model answer)
+
+- `fits`: at the start fail; with the model answer pass ("The report rptAllBooks is set up correctly.").
+- Result: ready to publish (no problems).
+
+### Task 46: No truncation, one page: on your own
+
+- Id: `lesson:no-truncation-one-page-on-your-own` (file `content/units/reports/lessons/no-truncation-one-page-on-your-own.json`)
+- Unit: Reports
+- Starting database: `{"scenario":"library","relationships":true,"reports":[{"name":"rptBookTitles","source":"tblBooks","groups":[],"sort":[],"page":{"orientation":"portrait"},"reportHeader":{"height":56,"controls":[{"id":"ctl1","kind":"label","name":"lblReportTitle","rect":{"x":0,"y":8,"w":530,"h":32},"caption":"rptBookTitles","style":{"bold":true,"fontSize":18}},{"id":"ctl2","kind":"textbox","name":"txtReportDate","rect":{"x":538,"y":8,"w":160,"h":20},"source":"=Date()","style":{"align":"right"}}]},"pageHeader":{"height":32,"controls":[{"id":"ctl3","kind":"label","name":"lblTitle","rect":{"x":0,"y":4,"w":180,"h":20},"caption":"Title","style":{"bold":true}},{"id":"ctl4","kind":"label","name":"lblPrice","rect":{"x":188,"y":4,"w":80,"h":20},"caption":"Price","style":{"bold":true}},{"id":"ctl5","kind":"line","name":"lnPageHeader","rect":{"x":0,"y":28,"w":268,"h":0}}]},"groupHeaders":[],"detail":{"height":20,"controls":[{"id":"ctl6","kind":"textbox","name":"txtTitle","rect":{"x":0,"y":0,"w":900,"h":20},"source":"Title"},{"id":"ctl7","kind":"textbox","name":"txtPrice","rect":{"x":188,"y":0,"w":80,"h":20},"source":"Price"}]},"groupFooters":[],"pageFooter":{"height":32,"controls":[{"id":"ctl8","kind":"textbox","name":"txtNow","rect":{"x":0,"y":6,"w":200,"h":20},"source":"=Now()"},{"id":"ctl9","kind":"textbox","name":"txtPage","rect":{"x":498,"y":6,"w":200,"h":20},"source":"=\"Page \" & [Page] & \" of \" & [Pages]","style":{"align":"right"}}]},"reportFooter":{"height":0,"controls":[]}}]}`
+
+#### Lesson text
+
+###### Part 2: On your own
+
+In **rptBookTitles** the box for the book's Title has been made far too wide: it runs past the edge of the page.
+
+- Fix **rptBookTitles** so that every control fits the page, but keep it portrait.
+- Check in Print Preview that no title is cut off.
+- Save the report, then press **Check**.
+
+#### Hints (shown one at a time)
+
+1. Open rptBookTitles in Design view and click the Title box in the Detail band.
+2. Make it narrower: drag its right edge, or change its Width in the Property Sheet.
+3. The widest book title needs about 250 pixels. Save before you press Check.
+
+#### Success criteria
+
+- rptBookTitles fits the width of a portrait page.
+  - `fits/1`: Report: the saved report **rptBookTitles**: portrait; no control past the right margin of the page.
+
+#### Validation (model answer)
+
+- `fits`: at the start fail; with the model answer pass ("The report rptBookTitles is set up correctly.").
 - Result: ready to publish (no problems).
 
 ## Datasets

@@ -73,3 +73,33 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* The course outline: five units, each lesson in two parts. */
+.lp-code {
+  width: auto !important;
+  min-width: 48px;
+  padding: 0 10px;
+  font-size: 16px !important;
+}
+
+.lp-parts {
+  flex: 1;
+  margin: 14px 0 0;
+  font-size: 15px;
+}
+
+.lp-parts dt {
+  font-weight: 600;
+  margin-top: 10px;
+}
+
+.lp-parts dd {
+  margin: 2px 0 0;
+}
+
+.lp-current {
+  margin-top: 16px !important;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}

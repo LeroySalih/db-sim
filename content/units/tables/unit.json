@@ -1,0 +1,8 @@
+{
+  "id": "tables",
+  "title": "Tables",
+  "summary": "Building and filling a table: fields, data types, keys, entering records and every kind of validation check.",
+  "order": 2,
+  "status": "published",
+  "revision": 2
+}

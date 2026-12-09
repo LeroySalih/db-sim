@@ -69,6 +69,8 @@ const unsure = (message: string): QueryOutcome => ({ status: 'unsure', message }
 const lower = (s: string) => s.toLowerCase()
 const same = (a: string, b: string) => lower(a) === lower(b)
 const contains = (text: string | undefined, part: string) => text !== undefined && lower(text).includes(lower(part.trim()))
+/** An expression compared loosely: case, spaces and a leading = ignored. */
+const squash = (s: string) => lower(s).replace(/\s+/g, '').replace(/^=/, '')
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const dirName = (d: 'asc' | 'desc') => (d === 'asc' ? 'Ascending' : 'Descending')
 const couldNotCheck = (why: string) => unsure(`Couldn't check this report: ${why}`)
@@ -151,6 +153,16 @@ function formRules(c: FormCheck): Rule<FormDef>[] {
       if (found) return null
       const where = cap.section ? `The ${SECTION_NAMES[cap.section]} of ${f.name}` : `The form ${f.name}`
       return fail(`${where} has no label saying "${cap.text}".`)
+    })
+  }
+  for (const ex of c.expressions ?? []) {
+    rules.push((f) => {
+      const sections = ex.section ? [ex.section] : SECTIONS
+      const want = ex.anyOf.map(squash)
+      const found = sections.some((s) => (f[s]?.controls ?? []).some((x) => x.kind === 'textbox' && x.source !== undefined && want.includes(squash(x.source))))
+      if (found) return null
+      const where = ex.section ? `the ${SECTION_NAMES[ex.section]} of ${f.name}` : `the form ${f.name}`
+      return fail(`There is no text box in ${where} whose Control Source is ${ex.anyOf.join(' or ')}.`)
     })
   }
   if (c.defaultView) {
@@ -357,6 +369,31 @@ function reportRules(c: ReportCheck): Rule<ReportDef>[] {
     const o = c.orientation
     const word = o === 'portrait' ? 'Portrait' : 'Landscape'
     rules.push((def) => (def.page.orientation === o ? null : fail(`The report ${def.name} should be ${lower(word)}. Choose ${word} on the Page Setup tab.`)))
+  }
+  if (c.pageFooter) {
+    const pf = c.pageFooter
+    const pageBands = (def: ReportDef) => [def.pageHeader, def.pageFooter].filter(shown).flatMap((b) => b.controls)
+    for (const text of pf.texts ?? []) {
+      rules.push((def) =>
+        shown(def.pageFooter) && def.pageFooter.controls.some((x) => x.kind !== 'line' && (contains(x.caption, text) || contains(x.source, text)))
+          ? null
+          : fail(`The Page Footer of ${def.name} has nothing saying "${text}".`),
+      )
+    }
+    if (pf.noDate) {
+      rules.push((def) =>
+        allReportControls(def).some((x) => x.source !== undefined && /\b(date|now)\s*\(/i.test(x.source))
+          ? fail(`${def.name} still prints the date. Click that text box in Design View and delete it.`)
+          : null,
+      )
+    }
+    if (pf.noPageNumbers) {
+      rules.push((def) =>
+        pageBands(def).some((x) => x.source !== undefined && /\[pages?\]/i.test(x.source))
+          ? fail(`${def.name} still prints page numbers in its Page Header or Footer. Click that text box in Design View and delete it.`)
+          : null,
+      )
+    }
   }
   if (c.fitsPage) {
     rules.push((def) =>

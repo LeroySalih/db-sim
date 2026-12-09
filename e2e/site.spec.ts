@@ -61,7 +61,9 @@ test('the lessons page outlines every lesson and each opens in the simulator', a
   await expect(main.getByRole('heading', { level: 2, name: 'Guided practice' })).toBeVisible()
   const starts = main.getByRole('link', { name: /^Start lesson \d+: / })
   await expect(starts).toHaveCount(TOTAL_TASKS)
-  await expect(main.getByRole('listitem').filter({ hasText: 'Validate book prices' })).toContainText('Validation rule and text')
+  await expect(main.getByRole('listitem').filter({ has: page.getByRole('heading', { name: /^Lesson \d+: Validate book prices$/ }) })).toContainText(
+    'Validation rule and text',
+  )
 
   // Lesson 7 opens task 7 (no reload), and the address keeps following the open task.
   await main.getByRole('link', { name: /^Start lesson 7: / }).click()
@@ -82,4 +84,25 @@ test('the lessons page outlines every lesson and each opens in the simulator', a
   await expect(page.getByRole('complementary', { name: 'Task sidebar' }).getByText(`Task 12 of ${TOTAL_TASKS}`)).toBeVisible()
   await page.goto('/app?task=no-such-task')
   await expect(page.getByRole('complementary', { name: 'Task sidebar' }).getByText(`Task 12 of ${TOTAL_TASKS}`)).toBeVisible()
+})
+
+test('the lessons page shows the course outline for pupils: five units, each lesson in two parts', async ({ page }) => {
+  await page.goto('/lessons')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { level: 2, name: 'What you will learn', exact: true })).toBeVisible()
+  for (const [i, unit] of ['Tables', 'Relationships', 'Queries', 'Forms', 'Reports'].entries()) {
+    await expect(main.getByRole('heading', { level: 2, name: `${i + 1}. ${unit}` })).toBeVisible()
+  }
+  const card = main.getByRole('listitem').filter({ has: page.getByRole('heading', { name: /Lesson 1\.4: Set a primary key/ }) })
+  await expect(card).toContainText('Part 1: Walkthrough')
+  await expect(card).toContainText('Part 2: On your own')
+  await expect(card.getByRole('link', { name: 'Set the primary key' })).toHaveAttribute('href', /\/app\?task=t02$/)
+  // Written for pupils: no review wording, lesson status badges, spec points or simulator notes.
+  for (const text of [/propos/i, /New lesson/, /Rework a current task/, /Needs a simulator feature/, /Simulator needs/, /\bSpec\b/, /6\.2\.\d/]) {
+    await expect(main.getByText(text)).toHaveCount(0)
+  }
+  await expect(main.getByRole('heading', { level: 2, name: 'Lessons you can open today' })).toBeVisible()
+  // The intro describes learning databases, not the exam course.
+  await expect(main.getByText(/iGCSE/i)).toHaveCount(0)
+  await expect(main.locator('.lp-intro')).toContainText('Learn how a database works by building one')
 })

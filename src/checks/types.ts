@@ -37,6 +37,8 @@ export interface FormCheck { kind: 'form'; form?: string; source: string;
   controlKinds?: Record<string, FormControlKind>;
   /** A label with this text (case-insensitive contains), in the section if given. */
   captions?: { text: string; section?: 'header' | 'detail' | 'footer' }[];
+  /** A text box whose Control Source is one of `anyOf` (an expression such as `=Date()`; case and spaces ignored), in the section if given. */
+  expressions?: { anyOf: string[]; section?: 'header' | 'detail' | 'footer' }[];
   defaultView?: 'single' | 'continuous';
   /** `field`: the control bound to that field, or else a label whose caption contains that text. */
   style?: { field: string; bold?: boolean; minFontSize?: number; align?: 'left' | 'center' | 'right' }[];
@@ -61,6 +63,11 @@ export interface ReportCheck { kind: 'report'; report?: string; source: string;
   /** A text box in the band whose Control Source is fn([field]); Count without a field matches any Count. */
   aggregates?: { band: TotalBand; fn: AggregateFn; field?: string }[];
   orientation?: 'portrait' | 'landscape';
+  /**
+   * The Page Footer: `texts`, a label or text box there containing each text (case ignored); `noDate`,
+   * no control anywhere in the report shows Date() or Now(); `noPageNumbers`, none shows [Page] or [Pages].
+   */
+  pageFooter?: { texts?: string[]; noDate?: true; noPageNumbers?: true };
   /** No control reaches past the right margin (the engine's "wider than the page" rule). */
   fitsPage?: true;
   /**

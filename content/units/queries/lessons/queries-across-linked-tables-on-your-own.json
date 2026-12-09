@@ -1,0 +1,1281 @@
+{
+  "id": "queries-across-linked-tables-on-your-own",
+  "unitId": "queries",
+  "title": "Queries across linked tables: on your own",
+  "order": 10,
+  "status": "published",
+  "revision": 6,
+  "bodyHtml": "<h3>Part 2: On your own</h3><p>Exam tasks often need all three tables: who has which book?</p><ol><li>Create a query on <strong>tblMembers</strong>, <strong>tblLoans</strong> and <strong>tblBooks</strong>.</li><li>Show the <strong>Surname</strong> of each <strong>Year 11</strong> member who has a book that has <strong>not been returned</strong>, and the <strong>Title</strong> of that book.</li><li>Show only Surname and Title.</li><li>Save the query as <strong>qryYear11OnLoan</strong>, then press <strong>Check</strong>.</li></ol>",
+  "hints": [
+    "Add all three tables: tblLoans sits in the middle, linked to both.",
+    "Put Surname, Title, Year and Returned in the grid.",
+    "Type 11 under Year and No under Returned on the same Criteria row, and untick both Show boxes."
+  ],
+  "exercise": {
+    "start": {
+      "scenario": "library",
+      "relationships": true
+    },
+    "successCriteria": [
+      {
+        "id": "query",
+        "text": "qryYear11OnLoan shows the Year 11 members with a book not returned, and the book's title.",
+        "checks": [
+          {
+            "id": "c1",
+            "kind": "query",
+            "query": "qryYear11OnLoan",
+            "referenceSql": "SELECT m.Surname, b.Title FROM tblMembers m JOIN tblLoans l ON l.MemberID = m.MemberID JOIN tblBooks b ON b.BookID = l.BookID WHERE m.Year = 11 AND l.Returned = 0",
+            "orderMatters": false,
+            "columnOrderMatters": false
+          },
+          {
+            "id": "c2",
+            "kind": "queryStructure",
+            "query": "qryYear11OnLoan",
+            "showsFields": [
+              "Surname",
+              "Title"
+            ]
+          }
+        ]
+      }
+    ],
+    "example": {
+      "model": {
+        "tables": [
+          {
+            "name": "tblBooks",
+            "fields": [
+              {
+                "name": "BookID",
+                "type": "AutoNumber"
+              },
+              {
+                "name": "Title",
+                "type": "ShortText",
+                "fieldSize": 100
+              },
+              {
+                "name": "Author",
+                "type": "ShortText",
+                "fieldSize": 60
+              },
+              {
+                "name": "Genre",
+                "type": "ShortText",
+                "fieldSize": 20
+              },
+              {
+                "name": "Price",
+                "type": "Currency"
+              },
+              {
+                "name": "Published",
+                "type": "DateTime"
+              },
+              {
+                "name": "InStock",
+                "type": "YesNo"
+              }
+            ],
+            "primaryKey": [
+              "BookID"
+            ]
+          },
+          {
+            "name": "tblMembers",
+            "fields": [
+              {
+                "name": "MemberID",
+                "type": "AutoNumber"
+              },
+              {
+                "name": "FirstName",
+                "type": "ShortText",
+                "fieldSize": 30
+              },
+              {
+                "name": "Surname",
+                "type": "ShortText",
+                "fieldSize": 30
+              },
+              {
+                "name": "Year",
+                "type": "Number",
+                "fieldSize": "Integer"
+              },
+              {
+                "name": "Email",
+                "type": "ShortText",
+                "fieldSize": 80
+              }
+            ],
+            "primaryKey": [
+              "MemberID"
+            ]
+          },
+          {
+            "name": "tblLoans",
+            "fields": [
+              {
+                "name": "LoanID",
+                "type": "AutoNumber"
+              },
+              {
+                "name": "BookID",
+                "type": "Number",
+                "fieldSize": "LongInteger"
+              },
+              {
+                "name": "MemberID",
+                "type": "Number",
+                "fieldSize": "LongInteger"
+              },
+              {
+                "name": "LoanDate",
+                "type": "DateTime"
+              },
+              {
+                "name": "DueDate",
+                "type": "DateTime"
+              },
+              {
+                "name": "Returned",
+                "type": "YesNo"
+              }
+            ],
+            "primaryKey": [
+              "LoanID"
+            ]
+          }
+        ],
+        "relationships": [
+          {
+            "id": "books-loans",
+            "oneTable": "tblBooks",
+            "oneField": "BookID",
+            "manyTable": "tblLoans",
+            "manyField": "BookID",
+            "enforceIntegrity": true,
+            "cascadeUpdate": false,
+            "cascadeDelete": false
+          },
+          {
+            "id": "members-loans",
+            "oneTable": "tblMembers",
+            "oneField": "MemberID",
+            "manyTable": "tblLoans",
+            "manyField": "MemberID",
+            "enforceIntegrity": true,
+            "cascadeUpdate": false,
+            "cascadeDelete": false
+          }
+        ],
+        "queries": [
+          {
+            "name": "qryYear11OnLoan",
+            "sources": [
+              "tblMembers",
+              "tblLoans",
+              "tblBooks"
+            ],
+            "joins": [
+              {
+                "leftTable": "tblBooks",
+                "leftField": "BookID",
+                "rightTable": "tblLoans",
+                "rightField": "BookID"
+              },
+              {
+                "leftTable": "tblMembers",
+                "leftField": "MemberID",
+                "rightTable": "tblLoans",
+                "rightField": "MemberID"
+              }
+            ],
+            "columns": [
+              {
+                "field": "Surname",
+                "table": "tblMembers",
+                "show": true,
+                "criteria": []
+              },
+              {
+                "field": "Title",
+                "table": "tblBooks",
+                "show": true,
+                "criteria": []
+              },
+              {
+                "field": "Year",
+                "table": "tblMembers",
+                "show": false,
+                "criteria": [
+                  "11"
+                ]
+              },
+              {
+                "field": "Returned",
+                "table": "tblLoans",
+                "show": false,
+                "criteria": [
+                  "No"
+                ]
+              }
+            ],
+            "totals": false
+          }
+        ]
+      },
+      "data": {
+        "tblBooks": [
+          {
+            "BookID": 1,
+            "Title": "The Ember Crown",
+            "Author": "Wren Calloway",
+            "Genre": "Fantasy",
+            "Price": 12.99,
+            "Published": "2016-05-19",
+            "InStock": true
+          },
+          {
+            "BookID": 2,
+            "Title": "Dragons of Dunmere",
+            "Author": "Alder Finch",
+            "Genre": "Fantasy",
+            "Price": 9.99,
+            "Published": "1999-12-31",
+            "InStock": true
+          },
+          {
+            "BookID": 3,
+            "Title": "The Glass Forest",
+            "Author": "Wren Calloway",
+            "Genre": "Fantasy",
+            "Price": 7.5,
+            "Published": "2021-09-02",
+            "InStock": false
+          },
+          {
+            "BookID": 4,
+            "Title": "Spellbound Streets",
+            "Author": "Marlow Pike",
+            "Genre": "Fantasy",
+            "Price": 10,
+            "Published": "2000-01-01",
+            "InStock": true
+          },
+          {
+            "BookID": 5,
+            "Title": "Orbit Nine",
+            "Author": "Tess Okonkwo",
+            "Genre": "Sci-Fi",
+            "Price": 8.99,
+            "Published": "2019-03-14",
+            "InStock": true
+          },
+          {
+            "BookID": 6,
+            "Title": "The Last Signal",
+            "Author": "Idris Marchetti",
+            "Genre": "Sci-Fi",
+            "Price": 14.5,
+            "Published": "2018-01-01",
+            "InStock": true
+          },
+          {
+            "BookID": 7,
+            "Title": "Moonbase Mayhem",
+            "Author": "Tess Okonkwo",
+            "Genre": "Sci-Fi",
+            "Price": 5.99,
+            "Published": "2011-10-27",
+            "InStock": false
+          },
+          {
+            "BookID": 8,
+            "Title": "Beyond the Ring",
+            "Author": "Idris Marchetti",
+            "Genre": "Sci-Fi",
+            "Price": 18.99,
+            "Published": "2024-02-08",
+            "InStock": true
+          },
+          {
+            "BookID": 9,
+            "Title": "The Silent Harbour",
+            "Author": "Ellis Granger",
+            "Genre": "Mystery",
+            "Price": 7.99,
+            "Published": "2015-03-12",
+            "InStock": true
+          },
+          {
+            "BookID": 10,
+            "Title": "Case of the Missing Bell",
+            "Author": "Nora Whitlow",
+            "Genre": "Mystery",
+            "Price": 9.99,
+            "Published": "2003-11-06",
+            "InStock": true
+          },
+          {
+            "BookID": 11,
+            "Title": "Fog on Marsh Lane",
+            "Author": "Ellis Granger",
+            "Genre": "Mystery",
+            "Price": 11.25,
+            "Published": "2020-08-20",
+            "InStock": true
+          },
+          {
+            "BookID": 12,
+            "Title": "The Quiet Detective",
+            "Author": "Nora Whitlow",
+            "Genre": "Mystery",
+            "Price": 6.49,
+            "Published": "1996-04-02",
+            "InStock": false
+          },
+          {
+            "BookID": 13,
+            "Title": "Pit Lane to Podium",
+            "Author": "Harriet Voss",
+            "Genre": "Biography",
+            "Price": 13.99,
+            "Published": "2022-06-16",
+            "InStock": true
+          },
+          {
+            "BookID": 14,
+            "Title": "A Nurse in Wartime",
+            "Author": "Dora Beckett",
+            "Genre": "Biography",
+            "Price": 9.99,
+            "Published": "1999-06-30",
+            "InStock": true
+          },
+          {
+            "BookID": 15,
+            "Title": "Rugby and Me",
+            "Author": "Callum Rigby",
+            "Genre": "Biography",
+            "Price": 16.5,
+            "Published": "2017-10-05",
+            "InStock": true
+          },
+          {
+            "BookID": 16,
+            "Title": "The Inventor of Tea Time",
+            "Author": "Dora Beckett",
+            "Genre": "Biography",
+            "Price": 4.99,
+            "Published": "1991-01-21",
+            "InStock": true
+          },
+          {
+            "BookID": 17,
+            "Title": "The Tudor Court",
+            "Author": "Alistair Penhaligon",
+            "Genre": "History",
+            "Price": 19.99,
+            "Published": "2012-04-12",
+            "InStock": true
+          },
+          {
+            "BookID": 18,
+            "Title": "Railways of Britain",
+            "Author": "Gwen Hartley",
+            "Genre": "History",
+            "Price": 10,
+            "Published": "2005-09-15",
+            "InStock": true
+          },
+          {
+            "BookID": 19,
+            "Title": "Life in the Trenches",
+            "Author": "Alistair Penhaligon",
+            "Genre": "History",
+            "Price": 8.75,
+            "Published": "2014-11-11",
+            "InStock": false
+          },
+          {
+            "BookID": 20,
+            "Title": "Romans in Yorkshire",
+            "Author": "Gwen Hartley",
+            "Genre": "History",
+            "Price": 6.99,
+            "Published": "1993-07-08",
+            "InStock": true
+          },
+          {
+            "BookID": 21,
+            "Title": "A Year of Baking",
+            "Author": "Tom Hargreaves",
+            "Genre": "Cooking",
+            "Price": 14.99,
+            "Published": "2021-10-20",
+            "InStock": false
+          },
+          {
+            "BookID": 22,
+            "Title": "Curry Without Tears",
+            "Author": "Anita Desai-Moore",
+            "Genre": "Cooking",
+            "Price": 12.5,
+            "Published": "2018-09-27",
+            "InStock": true
+          },
+          {
+            "BookID": 23,
+            "Title": "Soups for Cold Days",
+            "Author": "Tom Hargreaves",
+            "Genre": "Cooking",
+            "Price": 3.99,
+            "Published": "2007-12-01",
+            "InStock": true
+          },
+          {
+            "BookID": 24,
+            "Title": "Cakes in Minutes",
+            "Author": "Anita Desai-Moore",
+            "Genre": "Cooking",
+            "Price": 9.99,
+            "Published": "2010-02-18",
+            "InStock": true
+          },
+          {
+            "BookID": 25,
+            "Title": "Fossils and Bones",
+            "Author": "Amir Khalil",
+            "Genre": "Science",
+            "Price": 13.75,
+            "Published": "2017-09-02",
+            "InStock": true
+          },
+          {
+            "BookID": 26,
+            "Title": "How Magnets Work",
+            "Author": "Priscilla Neal",
+            "Genre": "Science",
+            "Price": 7.25,
+            "Published": "2001-05-23",
+            "InStock": true
+          },
+          {
+            "BookID": 27,
+            "Title": "The Human Body Atlas",
+            "Author": "Amir Khalil",
+            "Genre": "Science",
+            "Price": 24.99,
+            "Published": "2023-03-30",
+            "InStock": true
+          },
+          {
+            "BookID": 28,
+            "Title": "Chemistry in the Kitchen",
+            "Author": "Priscilla Neal",
+            "Genre": "Science",
+            "Price": 10,
+            "Published": "2018-04-19",
+            "InStock": false
+          },
+          {
+            "BookID": 29,
+            "Title": "Songs of the Moor",
+            "Author": "Rosalind Teague",
+            "Genre": "Poetry",
+            "Price": 6.5,
+            "Published": "1998-10-13",
+            "InStock": true
+          },
+          {
+            "BookID": 30,
+            "Title": "Rhymes for Rainy Days",
+            "Author": "Eli Brannigan",
+            "Genre": "Poetry",
+            "Price": 2.99,
+            "Published": "2009-03-03",
+            "InStock": true
+          },
+          {
+            "BookID": 31,
+            "Title": "Selected Sonnets Today",
+            "Author": "Rosalind Teague",
+            "Genre": "Poetry",
+            "Price": 8.5,
+            "Published": "2019-11-28",
+            "InStock": true
+          },
+          {
+            "BookID": 32,
+            "Title": "Words on the Wind",
+            "Author": "Eli Brannigan",
+            "Genre": "Poetry",
+            "Price": 11.99,
+            "Published": "2025-01-15",
+            "InStock": true
+          },
+          {
+            "BookID": 33,
+            "Title": "Lost in the Karakoram",
+            "Author": "Jago Trevenna",
+            "Genre": "Adventure",
+            "Price": 10,
+            "Published": "2006-08-24",
+            "InStock": true
+          },
+          {
+            "BookID": 34,
+            "Title": "Raft Across the Fjord",
+            "Author": "Samira Haddad",
+            "Genre": "Adventure",
+            "Price": 9.25,
+            "Published": "2013-06-06",
+            "InStock": true
+          },
+          {
+            "BookID": 35,
+            "Title": "Treasure of Skerry Rock",
+            "Author": "Jago Trevenna",
+            "Genre": "Adventure",
+            "Price": 15.5,
+            "Published": "2020-05-14",
+            "InStock": false
+          },
+          {
+            "BookID": 36,
+            "Title": "Jungle Crossing",
+            "Author": "Samira Haddad",
+            "Genre": "Adventure",
+            "Price": 7.99,
+            "Published": "1990-02-02",
+            "InStock": true
+          },
+          {
+            "BookID": 37,
+            "Title": "Letters from Lavender Farm",
+            "Author": "Philippa Ormerod",
+            "Genre": "Romance",
+            "Price": 8.99,
+            "Published": "2016-02-14",
+            "InStock": true
+          },
+          {
+            "BookID": 38,
+            "Title": "The Wedding Season",
+            "Author": "Hugo Satterthwaite",
+            "Genre": "Romance",
+            "Price": 9.99,
+            "Published": "2004-06-12",
+            "InStock": true
+          },
+          {
+            "BookID": 39,
+            "Title": "A Summer in Whitby",
+            "Author": "Philippa Ormerod",
+            "Genre": "Romance",
+            "Price": 12,
+            "Published": "2022-08-09",
+            "InStock": true
+          },
+          {
+            "BookID": 40,
+            "Title": "Second Chances at Seven Oaks",
+            "Author": "Hugo Satterthwaite",
+            "Genre": "Romance",
+            "Price": 5.5,
+            "Published": "2000-01-01",
+            "InStock": false
+          }
+        ],
+        "tblMembers": [
+          {
+            "MemberID": 1,
+            "FirstName": "Amelia",
+            "Surname": "Hartley",
+            "Year": 7,
+            "Email": "amelia.hartley@stmarks.example"
+          },
+          {
+            "MemberID": 2,
+            "FirstName": "Jacob",
+            "Surname": "McDonald",
+            "Year": 7,
+            "Email": "jacob.mcdonald@stmarks.example"
+          },
+          {
+            "MemberID": 3,
+            "FirstName": "Sophie",
+            "Surname": "Whitaker",
+            "Year": 7,
+            "Email": null
+          },
+          {
+            "MemberID": 4,
+            "FirstName": "Oliver",
+            "Surname": "Pritchard",
+            "Year": 7,
+            "Email": "oliver.pritchard@stmarks.example"
+          },
+          {
+            "MemberID": 5,
+            "FirstName": "Isla",
+            "Surname": "Cartwright",
+            "Year": 7,
+            "Email": "isla.cartwright@stmarks.example"
+          },
+          {
+            "MemberID": 6,
+            "FirstName": "Noah",
+            "Surname": "Bhatti",
+            "Year": 8,
+            "Email": "noah.bhatti@stmarks.example"
+          },
+          {
+            "MemberID": 7,
+            "FirstName": "Poppy",
+            "Surname": "o'Brien",
+            "Year": 8,
+            "Email": "poppy.obrien@stmarks.example"
+          },
+          {
+            "MemberID": 8,
+            "FirstName": "Leo",
+            "Surname": "Fitzgerald",
+            "Year": 8,
+            "Email": ""
+          },
+          {
+            "MemberID": 9,
+            "FirstName": "Mia",
+            "Surname": "Armstrong",
+            "Year": 8,
+            "Email": "mia.armstrong@stmarks.example"
+          },
+          {
+            "MemberID": 10,
+            "FirstName": "Archie",
+            "Surname": "Lowther",
+            "Year": 8,
+            "Email": "archie.lowther@stmarks.example"
+          },
+          {
+            "MemberID": 11,
+            "FirstName": "Ruby",
+            "Surname": "MacLeod",
+            "Year": 9,
+            "Email": "ruby.macleod@stmarks.example"
+          },
+          {
+            "MemberID": 12,
+            "FirstName": "Freddie",
+            "Surname": "Okafor",
+            "Year": 9,
+            "Email": "freddie.okafor@stmarks.example"
+          },
+          {
+            "MemberID": 13,
+            "FirstName": "Grace",
+            "Surname": "Pemberton",
+            "Year": 9,
+            "Email": null
+          },
+          {
+            "MemberID": 14,
+            "FirstName": "Theo",
+            "Surname": "de Souza",
+            "Year": 9,
+            "Email": "theo.desouza@stmarks.example"
+          },
+          {
+            "MemberID": 15,
+            "FirstName": "Lily",
+            "Surname": "Ashworth",
+            "Year": 9,
+            "Email": "lily.ashworth@stmarks.example"
+          },
+          {
+            "MemberID": 16,
+            "FirstName": "Max",
+            "Surname": "Kowalczyk",
+            "Year": 10,
+            "Email": "max.kowalczyk@stmarks.example"
+          },
+          {
+            "MemberID": 17,
+            "FirstName": "Evie",
+            "Surname": "Thornton",
+            "Year": 10,
+            "Email": "evie.thornton@stmarks.example"
+          },
+          {
+            "MemberID": 18,
+            "FirstName": "Harvey",
+            "Surname": "Nguyen",
+            "Year": 10,
+            "Email": "harvey.nguyen@stmarks.example"
+          },
+          {
+            "MemberID": 19,
+            "FirstName": "Daisy",
+            "Surname": "Sutcliffe",
+            "Year": 10,
+            "Email": ""
+          },
+          {
+            "MemberID": 20,
+            "FirstName": "Alfie",
+            "Surname": "Gallagher",
+            "Year": 10,
+            "Email": "alfie.gallagher@stmarks.example"
+          },
+          {
+            "MemberID": 21,
+            "FirstName": "Florence",
+            "Surname": "Ibrahim",
+            "Year": 10,
+            "Email": "florence.ibrahim@stmarks.example"
+          },
+          {
+            "MemberID": 22,
+            "FirstName": "Rory",
+            "Surname": "Blackwood",
+            "Year": 11,
+            "Email": "rory.blackwood@stmarks.example"
+          },
+          {
+            "MemberID": 23,
+            "FirstName": "Hannah",
+            "Surname": "Chaudhry",
+            "Year": 11,
+            "Email": "hannah.chaudhry@stmarks.example"
+          },
+          {
+            "MemberID": 24,
+            "FirstName": "Jude",
+            "Surname": "Mortimer",
+            "Year": 11,
+            "Email": null
+          },
+          {
+            "MemberID": 25,
+            "FirstName": "Matilda",
+            "Surname": "Eastwood",
+            "Year": 11,
+            "Email": "matilda.eastwood@stmarks.example"
+          },
+          {
+            "MemberID": 26,
+            "FirstName": "Ethan",
+            "Surname": "Rutherford",
+            "Year": 11,
+            "Email": "ethan.rutherford@stmarks.example"
+          },
+          {
+            "MemberID": 27,
+            "FirstName": "Ivy",
+            "Surname": "Lancaster",
+            "Year": 11,
+            "Email": "ivy.lancaster@stmarks.example"
+          },
+          {
+            "MemberID": 28,
+            "FirstName": "Samuel",
+            "Surname": "McKenzie",
+            "Year": 12,
+            "Email": "samuel.mckenzie@stmarks.example"
+          },
+          {
+            "MemberID": 29,
+            "FirstName": "Chloe",
+            "Surname": "Varga",
+            "Year": 12,
+            "Email": "chloe.varga@stmarks.example"
+          },
+          {
+            "MemberID": 30,
+            "FirstName": "Kian",
+            "Surname": "Doherty",
+            "Year": 12,
+            "Email": "kian.doherty@stmarks.example"
+          },
+          {
+            "MemberID": 31,
+            "FirstName": "Zoe",
+            "Surname": "Hollingworth",
+            "Year": 12,
+            "Email": "zoe.hollingworth@stmarks.example"
+          },
+          {
+            "MemberID": 32,
+            "FirstName": "Adam",
+            "Surname": "Perera",
+            "Year": 12,
+            "Email": "adam.perera@stmarks.example"
+          },
+          {
+            "MemberID": 33,
+            "FirstName": "Imogen",
+            "Surname": "Fairclough",
+            "Year": 12,
+            "Email": null
+          },
+          {
+            "MemberID": 34,
+            "FirstName": "Callum",
+            "Surname": "Stirling",
+            "Year": 13,
+            "Email": "callum.stirling@stmarks.example"
+          },
+          {
+            "MemberID": 35,
+            "FirstName": "Robyn",
+            "Surname": "Ogunleye",
+            "Year": 13,
+            "Email": "robyn.ogunleye@stmarks.example"
+          },
+          {
+            "MemberID": 36,
+            "FirstName": "Dylan",
+            "Surname": "Pickering",
+            "Year": 13,
+            "Email": "dylan.pickering@stmarks.example"
+          },
+          {
+            "MemberID": 37,
+            "FirstName": "Eleanor",
+            "Surname": "Quinn",
+            "Year": 13,
+            "Email": "eleanor.quinn@stmarks.example"
+          },
+          {
+            "MemberID": 38,
+            "FirstName": "Tobias",
+            "Surname": "Lindgren",
+            "Year": 13,
+            "Email": "tobias.lindgren@stmarks.example"
+          },
+          {
+            "MemberID": 39,
+            "FirstName": "Nia",
+            "Surname": "Wynter",
+            "Year": 13,
+            "Email": "nia.wynter@stmarks.example"
+          },
+          {
+            "MemberID": 40,
+            "FirstName": "Joel",
+            "Surname": "Abbasi",
+            "Year": 8,
+            "Email": "joel.abbasi@stmarks.example"
+          }
+        ],
+        "tblLoans": [
+          {
+            "LoanID": 1,
+            "BookID": 8,
+            "MemberID": 12,
+            "LoanDate": "2025-09-02",
+            "DueDate": "2025-09-16",
+            "Returned": true
+          },
+          {
+            "LoanID": 2,
+            "BookID": 15,
+            "MemberID": 23,
+            "LoanDate": "2025-09-04",
+            "DueDate": "2025-09-18",
+            "Returned": true
+          },
+          {
+            "LoanID": 3,
+            "BookID": 22,
+            "MemberID": 34,
+            "LoanDate": "2025-09-07",
+            "DueDate": "2025-09-21",
+            "Returned": true
+          },
+          {
+            "LoanID": 4,
+            "BookID": 29,
+            "MemberID": 5,
+            "LoanDate": "2025-09-10",
+            "DueDate": "2025-09-24",
+            "Returned": true
+          },
+          {
+            "LoanID": 5,
+            "BookID": 36,
+            "MemberID": 16,
+            "LoanDate": "2025-09-13 14:30:00",
+            "DueDate": "2025-09-27",
+            "Returned": true
+          },
+          {
+            "LoanID": 6,
+            "BookID": 3,
+            "MemberID": 27,
+            "LoanDate": "2025-09-16",
+            "DueDate": "2025-09-30",
+            "Returned": true
+          },
+          {
+            "LoanID": 7,
+            "BookID": 10,
+            "MemberID": 38,
+            "LoanDate": "2025-09-19",
+            "DueDate": "2025-10-03",
+            "Returned": true
+          },
+          {
+            "LoanID": 8,
+            "BookID": 17,
+            "MemberID": 9,
+            "LoanDate": "2025-09-22",
+            "DueDate": "2025-10-06",
+            "Returned": true
+          },
+          {
+            "LoanID": 9,
+            "BookID": 24,
+            "MemberID": 20,
+            "LoanDate": "2025-09-24",
+            "DueDate": "2025-10-08",
+            "Returned": true
+          },
+          {
+            "LoanID": 10,
+            "BookID": 31,
+            "MemberID": 31,
+            "LoanDate": "2025-09-27",
+            "DueDate": "2025-10-11",
+            "Returned": true
+          },
+          {
+            "LoanID": 11,
+            "BookID": 38,
+            "MemberID": 2,
+            "LoanDate": "2025-09-30",
+            "DueDate": "2025-10-14",
+            "Returned": true
+          },
+          {
+            "LoanID": 12,
+            "BookID": 5,
+            "MemberID": 13,
+            "LoanDate": "2025-10-03",
+            "DueDate": "2025-10-17",
+            "Returned": true
+          },
+          {
+            "LoanID": 13,
+            "BookID": 12,
+            "MemberID": 24,
+            "LoanDate": "2025-10-06",
+            "DueDate": "2025-10-06",
+            "Returned": true
+          },
+          {
+            "LoanID": 14,
+            "BookID": 19,
+            "MemberID": 35,
+            "LoanDate": "2025-10-09",
+            "DueDate": "2025-10-23",
+            "Returned": true
+          },
+          {
+            "LoanID": 15,
+            "BookID": 26,
+            "MemberID": 6,
+            "LoanDate": "2025-10-12",
+            "DueDate": "2025-10-26",
+            "Returned": true
+          },
+          {
+            "LoanID": 16,
+            "BookID": 33,
+            "MemberID": 17,
+            "LoanDate": "2025-10-14",
+            "DueDate": "2025-10-28",
+            "Returned": true
+          },
+          {
+            "LoanID": 17,
+            "BookID": 40,
+            "MemberID": 28,
+            "LoanDate": "2025-10-17",
+            "DueDate": "2025-10-31",
+            "Returned": true
+          },
+          {
+            "LoanID": 18,
+            "BookID": 7,
+            "MemberID": 39,
+            "LoanDate": "2025-10-20",
+            "DueDate": "2025-11-03",
+            "Returned": true
+          },
+          {
+            "LoanID": 19,
+            "BookID": 14,
+            "MemberID": 10,
+            "LoanDate": "2025-10-23",
+            "DueDate": "2025-11-06",
+            "Returned": true
+          },
+          {
+            "LoanID": 20,
+            "BookID": 21,
+            "MemberID": 21,
+            "LoanDate": "2025-10-26",
+            "DueDate": "2025-11-09",
+            "Returned": true
+          },
+          {
+            "LoanID": 21,
+            "BookID": 28,
+            "MemberID": 32,
+            "LoanDate": "2025-10-29",
+            "DueDate": "2025-11-12",
+            "Returned": true
+          },
+          {
+            "LoanID": 22,
+            "BookID": 35,
+            "MemberID": 3,
+            "LoanDate": "2025-11-01 09:05:00",
+            "DueDate": "2025-11-15",
+            "Returned": true
+          },
+          {
+            "LoanID": 23,
+            "BookID": 2,
+            "MemberID": 14,
+            "LoanDate": "2025-11-03",
+            "DueDate": "2025-11-17",
+            "Returned": true
+          },
+          {
+            "LoanID": 24,
+            "BookID": 9,
+            "MemberID": 25,
+            "LoanDate": "2025-11-06",
+            "DueDate": "2025-11-20",
+            "Returned": true
+          },
+          {
+            "LoanID": 25,
+            "BookID": 16,
+            "MemberID": 36,
+            "LoanDate": "2025-11-09",
+            "DueDate": "2025-11-23",
+            "Returned": true
+          },
+          {
+            "LoanID": 26,
+            "BookID": 23,
+            "MemberID": 7,
+            "LoanDate": "2025-11-12",
+            "DueDate": "2025-11-26",
+            "Returned": true
+          },
+          {
+            "LoanID": 27,
+            "BookID": 30,
+            "MemberID": 18,
+            "LoanDate": "2025-11-15",
+            "DueDate": "2025-11-29",
+            "Returned": true
+          },
+          {
+            "LoanID": 28,
+            "BookID": 37,
+            "MemberID": 29,
+            "LoanDate": "2025-11-18",
+            "DueDate": "2025-12-02",
+            "Returned": true
+          },
+          {
+            "LoanID": 29,
+            "BookID": 4,
+            "MemberID": 40,
+            "LoanDate": "2025-11-21",
+            "DueDate": "2025-12-05",
+            "Returned": true
+          },
+          {
+            "LoanID": 30,
+            "BookID": 11,
+            "MemberID": 11,
+            "LoanDate": "2025-11-23",
+            "DueDate": "2025-12-07",
+            "Returned": true
+          },
+          {
+            "LoanID": 31,
+            "BookID": 18,
+            "MemberID": 22,
+            "LoanDate": "2025-11-26",
+            "DueDate": "2025-12-10",
+            "Returned": true
+          },
+          {
+            "LoanID": 32,
+            "BookID": 25,
+            "MemberID": 33,
+            "LoanDate": "2025-11-29",
+            "DueDate": "2025-12-13",
+            "Returned": true
+          },
+          {
+            "LoanID": 33,
+            "BookID": 32,
+            "MemberID": 4,
+            "LoanDate": "2025-12-02",
+            "DueDate": "2025-12-16",
+            "Returned": true
+          },
+          {
+            "LoanID": 34,
+            "BookID": 39,
+            "MemberID": 15,
+            "LoanDate": "2025-12-05",
+            "DueDate": "2025-12-19",
+            "Returned": true
+          },
+          {
+            "LoanID": 35,
+            "BookID": 6,
+            "MemberID": 26,
+            "LoanDate": "2025-12-08",
+            "DueDate": "2025-12-22",
+            "Returned": true
+          },
+          {
+            "LoanID": 36,
+            "BookID": 13,
+            "MemberID": 37,
+            "LoanDate": "2025-12-11",
+            "DueDate": "2025-12-25",
+            "Returned": false
+          },
+          {
+            "LoanID": 37,
+            "BookID": 20,
+            "MemberID": 8,
+            "LoanDate": "2025-12-13 16:45:30",
+            "DueDate": "2025-12-27",
+            "Returned": false
+          },
+          {
+            "LoanID": 38,
+            "BookID": 27,
+            "MemberID": 19,
+            "LoanDate": "2025-12-16",
+            "DueDate": "2025-12-30",
+            "Returned": false
+          },
+          {
+            "LoanID": 39,
+            "BookID": 34,
+            "MemberID": 30,
+            "LoanDate": "2025-12-19",
+            "DueDate": "2026-01-02",
+            "Returned": false
+          },
+          {
+            "LoanID": 40,
+            "BookID": 1,
+            "MemberID": 1,
+            "LoanDate": "2025-12-22",
+            "DueDate": "2026-01-05",
+            "Returned": false
+          },
+          {
+            "LoanID": 41,
+            "BookID": 8,
+            "MemberID": 12,
+            "LoanDate": "2025-12-25",
+            "DueDate": "2026-01-08",
+            "Returned": false
+          },
+          {
+            "LoanID": 42,
+            "BookID": 15,
+            "MemberID": 23,
+            "LoanDate": "2025-12-28",
+            "DueDate": "2026-01-11",
+            "Returned": true
+          },
+          {
+            "LoanID": 43,
+            "BookID": 22,
+            "MemberID": 34,
+            "LoanDate": "2025-12-31",
+            "DueDate": "2026-01-14",
+            "Returned": false
+          },
+          {
+            "LoanID": 44,
+            "BookID": 29,
+            "MemberID": 5,
+            "LoanDate": "2026-01-02",
+            "DueDate": "2026-01-16",
+            "Returned": false
+          },
+          {
+            "LoanID": 45,
+            "BookID": 36,
+            "MemberID": 16,
+            "LoanDate": "2026-01-05",
+            "DueDate": "2026-01-19",
+            "Returned": false
+          },
+          {
+            "LoanID": 46,
+            "BookID": 3,
+            "MemberID": 27,
+            "LoanDate": "2026-01-08",
+            "DueDate": "2026-01-22",
+            "Returned": false
+          },
+          {
+            "LoanID": 47,
+            "BookID": 10,
+            "MemberID": 38,
+            "LoanDate": "2026-01-11",
+            "DueDate": "2026-01-25",
+            "Returned": false
+          },
+          {
+            "LoanID": 48,
+            "BookID": 17,
+            "MemberID": 9,
+            "LoanDate": "2026-01-14",
+            "DueDate": "2026-01-28",
+            "Returned": false
+          },
+          {
+            "LoanID": 49,
+            "BookID": 24,
+            "MemberID": 20,
+            "LoanDate": "2026-01-17",
+            "DueDate": "2026-01-31",
+            "Returned": false
+          },
+          {
+            "LoanID": 50,
+            "BookID": 31,
+            "MemberID": 31,
+            "LoanDate": "2026-01-20",
+            "DueDate": "2026-02-03",
+            "Returned": false
+          }
+        ]
+      }
+    }
+  }
+}

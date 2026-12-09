@@ -1,14 +1,16 @@
-// Plain path routing for the whole site, with no router library: the landing page, About, Lessons
-// and the simulator itself each have their own address. Links change the address with the History
+// Plain path routing for the whole site, with no router library: the landing page, About, Lessons,
+// Progress (where sign-in lands) and the simulator itself each have their own address. Links change the address with the History
 // API and announce it with a `popstate` event, which is also what the browser's Back and Forward
 // buttons (and the sign-in callback, src/auth/client.ts) send.
 import { useSyncExternalStore } from 'react'
 
-export type Route = 'home' | 'about' | 'lessons' | 'app' | 'callback'
+export type Route = 'home' | 'about' | 'lessons' | 'progress' | 'app' | 'callback'
 
 /** The simulator's address. `?task=<id>` opens that task (see the lessons page). */
 export const APP_PATH = '/app'
-export const PATHS = { home: '/', about: '/about', lessons: '/lessons', app: APP_PATH } as const
+/** Where sign-in lands: the signed-in pupil's progress through the lessons. */
+export const PROGRESS_PATH = '/progress'
+export const PATHS = { home: '/', about: '/about', lessons: '/lessons', progress: PROGRESS_PATH, app: APP_PATH } as const
 
 /** The page for an address path. Unknown paths show the landing page. */
 export function routeFor(pathname: string): Route {
@@ -20,6 +22,8 @@ export function routeFor(pathname: string): Route {
       return 'about'
     case '/lessons':
       return 'lessons'
+    case '/progress':
+      return 'progress'
     case '/auth/callback':
       return 'callback'
     default:
