@@ -23,8 +23,30 @@ export const IDLE_MS = 24 * 60 * 60_000
 const DEFAULT_RETURN = '/app'
 export const MAX_SESSIONS = 50_000
 
+/**
+ * UMS refusals that have their own message for the person (dino-ums docs/integration/05-errors.md).
+ * Passed to the browser as they are; the browser words them (src/auth/messages.ts).
+ */
+export const UMS_REFUSALS = [
+  'unknown_client', 'signup_required', 'account_not_active', 'app_holds_no_personal_data', 'no_school',
+  'school_data_expired', 'school_agreement_required', 'app_not_enabled', 'app_access_pending', 'app_access_revoked',
+] as const
+export type UmsRefusal = (typeof UMS_REFUSALS)[number]
+
 /** Plain codes for the browser, which words them (src/auth/messages.ts). */
-export type MessageCode = 'denied' | 'failed' | 'state' | 'no_account' | 'no_group' | 'ended' | 'unreachable'
+export type MessageCode = 'denied' | 'failed' | 'state' | 'no_group' | 'ended' | 'unreachable' | UmsRefusal
+
+/** A UMS 403's `error` as a message code: its own code when it has a message, otherwise "denied". */
+export function refusalCode(error: unknown): MessageCode {
+  if (error === 'not_in_group') return 'ended'
+  return (UMS_REFUSALS as readonly unknown[]).includes(error) ? (error as UmsRefusal) : 'denied'
+}
+
+/** A sign-in notice from UMS (e.g. "Your teacher reset your password"). Held in memory only, never logged. */
+export interface Notice {
+  id: string
+  text: string
+}
 
 export interface GroupChoice {
   id: string
@@ -41,6 +63,13 @@ interface Session {
   ctx?: { token: string; claims: ContextClaims }
   /** Display name for ctx.sub: undefined = not fetched yet, null = UMS gave none. Memory only. */
   name?: string | null
+  /** Unseen sign-in notices from POST /v1/context, until the person closes them. Memory only. */
+  notices?: Notice[]
+  /**
+   * The person's pupil classes that the school's choice covers for db-sim (`licensed` true or null),
+   * and whether they are a pupil whose classes are all left out. Read with the classes; ids only.
+   */
+  covered?: { pupilClassIds: string[]; noneCovered: boolean }
   flash?: MessageCode
 }
 
@@ -48,7 +77,18 @@ export type SessionView =
   | { status: 'signedOut'; message?: MessageCode }
   | { status: 'unreachable'; message: 'unreachable' }
   | { status: 'choosingGroup'; groups: GroupChoice[] }
-  | { status: 'signedIn'; sub: string; grp: string; caps: ContextClaims['caps']; exp: number; name: string | null; groups: GroupChoice[] }
+  | {
+      status: 'signedIn'
+      sub: string
+      grp: string
+      caps: ContextClaims['caps']
+      exp: number
+      name: string | null
+      groups: GroupChoice[]
+      /** The school's data agreement state from the context token. */
+      data: ContextClaims['data']
+      notices: Notice[]
+    }
 
 export interface BffDeps {
   config: BffConfig
@@ -179,7 +219,9 @@ export function createBff(deps: BffDeps) {
   async function enterGroup(s: Session, groupId: string): Promise<void> {
     const access = await keycloakAccess(s)
     const { status, json } = await ums('/v1/context', access, { group_id: groupId })
-    if (status === 401 || status === 403) throw new Ended() // signed out, suspended or removed from the group
+    if (status === 401) throw new Ended()
+    // Suspended, removed from the group, app switched off, agreement ended...: each has its message.
+    if (status === 403 || status === 409) throw new Refused(refusalCode(json.error))
     if (status !== 200 || typeof json.context_token !== 'string') throw new Down()
     const token = json.context_token
     let claims: ContextClaims
@@ -190,8 +232,28 @@ export function createBff(deps: BffDeps) {
       throw new Refused('failed')
     }
     if (claims.grp !== groupId) throw new Refused('failed')
-    if (s.ctx?.claims.sub !== claims.sub) s.name = undefined
+    if (s.ctx?.claims.sub !== claims.sub) {
+      s.name = undefined
+      s.covered = undefined
+    }
     s.ctx = { token, claims }
+    const fresh = noticesOf(json.notices)
+    if (fresh.length) {
+      const have = new Set((s.notices ?? []).map((n) => n.id))
+      s.notices = [...(s.notices ?? []), ...fresh.filter((n) => !have.has(n.id))].slice(0, 20)
+    }
+  }
+
+  /** `notices` from POST /v1/context: id and text only (kind and dates are not needed). */
+  function noticesOf(x: unknown): Notice[] {
+    if (!Array.isArray(x)) return []
+    return x.flatMap((n): Notice[] => {
+      if (typeof n !== 'object' || n === null) return []
+      const o = n as Record<string, unknown>
+      return typeof o.id === 'string' && o.id && o.id.length <= 64 && typeof o.text === 'string' && o.text.trim()
+        ? [{ id: o.id, text: o.text.trim().slice(0, 500) }]
+        : []
+    })
   }
 
   /** Renews the context token when it is close to expiry. */
@@ -203,7 +265,8 @@ export function createBff(deps: BffDeps) {
 
   async function loadGroups(s: Session): Promise<GroupChoice[]> {
     const { status, json } = await ums('/v1/me/groups', await keycloakAccess(s))
-    if (status === 403) throw new Refused(json.error === 'no_account' || json.error === 'account_not_active' ? 'no_account' : 'denied')
+    if (status === 401) throw new Ended()
+    if (status === 403) throw new Refused(refusalCode(json.error))
     if (status !== 200 || !Array.isArray(json.groups)) throw new Down()
     return json.groups.flatMap((g): GroupChoice[] => {
       if (typeof g !== 'object' || g === null) return []
@@ -288,7 +351,7 @@ export function createBff(deps: BffDeps) {
     s.flash = undefined
     if (s.ctx) {
       const c = s.ctx.claims
-      return { status: 'signedIn', sub: c.sub, grp: c.grp, caps: c.caps, exp: c.exp, name: s.name ?? null, groups: s.choices ?? [] }
+      return { status: 'signedIn', sub: c.sub, grp: c.grp, caps: c.caps, exp: c.exp, name: s.name ?? null, groups: s.choices ?? [], data: c.data, notices: s.notices ?? [] }
     }
     if (s.kc && s.choices && s.choices.length > 1) return { status: 'choosingGroup', groups: s.choices }
     return flash ? { status: 'signedOut', message: flash } : { status: 'signedOut' }
@@ -361,7 +424,7 @@ export function createBff(deps: BffDeps) {
         kc: { refresh: tok.refresh_token, access: tok.access_token, accessExp: deps.now() + (typeof tok.expires_in === 'number' ? tok.expires_in : 60) * 1000, idToken: tok.id_token },
       })
       const groups = await loadGroups(signedIn)
-      if (groups.length === 0) throw new Refused('no_group')
+      if (groups.length === 0) throw new Refused('no_school')
       signedIn.choices = groups
       if (groups.length === 1) await enterGroup(signedIn, groups[0].id)
       return redirect(back, cookieFor(signedIn))
@@ -381,11 +444,46 @@ export function createBff(deps: BffDeps) {
       await freshContext(s)
     } catch (e) {
       if (e instanceof Down) return json(503, { status: 'unreachable', message: 'unreachable' } satisfies SessionView)
-      sessions.delete(s.id)
-      return json(200, { status: 'signedOut', message: 'ended' } satisfies SessionView, cookieFor(null))
+      return await endWith(s, e)
     }
     await loadName(s)
     return json(200, viewOf(s))
+  }
+
+  /**
+   * Renewal failed: the session ends. A UMS refusal (403) keeps its own message, and ends the
+   * Keycloak session too, so "Sign in" asks again instead of going straight back to the refusal.
+   */
+  async function endWith(s: Session, e: unknown): Promise<Response> {
+    const message: MessageCode = e instanceof Refused ? e.code : 'ended'
+    if (e instanceof Refused) await endKeycloak(s)
+    sessions.delete(s.id)
+    return json(200, { status: 'signedOut', message } satisfies SessionView, cookieFor(null))
+  }
+
+  /** The person closed the sign-in notices: forget them here and tell UMS they were seen. */
+  async function noticesSeen(req: Request): Promise<Response> {
+    if (!sameOrigin(req)) return json(403, { error: 'origin' })
+    const s = find(req)
+    if (!s?.kc || !s.ctx) return json(401, { error: 'signed_out' })
+    let body: unknown = null
+    try {
+      body = await req.json()
+    } catch {
+      /* checked below */
+    }
+    const raw = typeof body === 'object' && body !== null ? (body as { ids?: unknown }).ids : undefined
+    const held = new Set((s.notices ?? []).map((n) => n.id))
+    const ids = Array.isArray(raw) ? [...new Set(raw.filter((x): x is string => typeof x === 'string' && held.has(x)))] : []
+    if (!ids.length) return json(400, { error: 'bad_request' })
+    s.notices = (s.notices ?? []).filter((n) => !ids.includes(n.id))
+    try {
+      const { status } = await ums('/v1/me/notices/seen', await keycloakAccess(s), { ids })
+      return json(200, { marked: status === 200 })
+    } catch {
+      // Shown once here either way; UMS will list them again at the next sign-in.
+      return json(200, { marked: false })
+    }
   }
 
   async function chooseGroup(req: Request): Promise<Response> {
@@ -422,7 +520,9 @@ export function createBff(deps: BffDeps) {
     try {
       await freshContext(s)
     } catch (e) {
-      return json(e instanceof Down ? 503 : 401, { error: e instanceof Down ? 'unreachable' : 'signed_out' })
+      if (e instanceof Down) return json(503, { error: 'unreachable' })
+      await endWith(s, e)
+      return json(401, { error: 'signed_out' }, cookieFor(null))
     }
     const ctx = s.ctx!
     const teaches = capacityOf(ctx.claims.caps, 'teacher') !== null
@@ -436,15 +536,20 @@ export function createBff(deps: BffDeps) {
     }
     if (res.status !== 200 || !Array.isArray(res.json.classes)) return json(502, { error: 'unavailable' })
     const str = (x: unknown) => (typeof x === 'string' && x ? x : null)
+    const all = res.json.classes as unknown[]
+    // The school's choice for db-sim: licensed false = not covered (left out); true or null = covered.
+    const covered = (o: Record<string, unknown>) => o.licensed !== false
+    const ofRole = (role: 'teacher' | 'pupil') =>
+      all.filter((c): c is Record<string, unknown> => typeof c === 'object' && c !== null && (c as Record<string, unknown>).role === role && !!str((c as Record<string, unknown>).id))
+    const pupilAll = ofRole('pupil')
+    s.covered = { pupilClassIds: pupilAll.filter(covered).map((o) => o.id as string), noneCovered: learns && pupilAll.length > 0 && !pupilAll.some(covered) }
     const pick = (role: 'teacher' | 'pupil') =>
-      (res.json.classes as unknown[]).flatMap((c) => {
-        if (typeof c !== 'object' || c === null) return []
-        const o = c as Record<string, unknown>
-        if (o.role !== role || !str(o.id)) return []
+      ofRole(role).flatMap((o) => {
+        if (!covered(o)) return []
         const year = typeof o.year_group === 'number' ? String(o.year_group) : str(o.year_group)
         return [{ id: o.id as string, name: str(o.name) ?? str(o.code) ?? 'Class', code: str(o.code), subject: str(o.subject), yearGroup: year }]
       })
-    return json(200, { classes: teaches ? pick('teacher') : [], pupilClasses: learns ? pick('pupil') : [] })
+    return json(200, { classes: teaches ? pick('teacher') : [], pupilClasses: learns ? pick('pupil') : [], notCovered: s.covered.noneCovered })
   }
 
   /** Ends the Keycloak session, then this one. */
@@ -475,6 +580,7 @@ export function createBff(deps: BffDeps) {
       if (req.method === 'POST' && path === '/bff/group') return await chooseGroup(req)
       if (req.method === 'GET' && path === '/bff/classes') return await classes(req)
       if (req.method === 'POST' && path === '/bff/logout') return await logout(req)
+      if (req.method === 'POST' && path === '/bff/notices/seen') return await noticesSeen(req)
       return json(404, { error: 'not_found' })
     } catch {
       return json(500, { error: 'internal' })

@@ -39,8 +39,20 @@ export const SWITCH_GROUP_HEADING = 'Your groups'
 export const CURRENT_GROUP = 'current'
 export const UMS_CLASSES_NONE = 'You have no classes in this group yet.'
 export const UMS_DENIED = "You can't sign in to this site with that account. If you think that is wrong, ask your teacher."
-export const UMS_NO_ACCOUNT = "Your sign-in worked, but your account isn't set up for this site yet. Ask your teacher."
 export const UMS_NO_GROUP = "Your sign-in worked, but your account isn't in a school or class yet. Ask your teacher."
+/** UMS refusals (dino-ums docs/integration/05-errors.md), in the guide's words with this app's name. */
+export const UMS_REFUSAL_TEXT: Record<string, string> = {
+  unknown_client: "Sign-in isn't set up for Database Practice yet.",
+  signup_required: "Your account isn't finished. Ask your teacher.",
+  account_not_active: 'Your account is switched off. Ask your school.',
+  app_holds_no_personal_data: "Sign-in isn't set up for Database Practice yet.",
+  no_school: "Your account isn't in a school that uses mr-salih.org apps.",
+  school_data_expired: "Your school's account has closed.",
+  school_agreement_required: "Your school hasn't finished setting up yet. Ask your teacher.",
+  app_not_enabled: "Your school hasn't switched on Database Practice yet. Ask your school admin.",
+  app_access_pending: "Database Practice hasn't let your account in yet.",
+  app_access_revoked: 'Database Practice no longer lets your account in.',
+}
 export const UMS_ENDED = 'Your sign-in has ended. Please sign in again.'
 export const UMS_UNREACHABLE = "We couldn't reach the sign-in service, so you are working signed out for now. Your work is saved on this computer. Reload the page to try again."
 
@@ -53,8 +65,6 @@ export function umsMessage(code: string | null): string | null {
       return UMS_DENIED
     case 'state':
       return STATE_MISMATCH
-    case 'no_account':
-      return UMS_NO_ACCOUNT
     case 'no_group':
       return UMS_NO_GROUP
     case 'ended':
@@ -62,6 +72,6 @@ export function umsMessage(code: string | null): string | null {
     case 'unreachable':
       return UMS_UNREACHABLE
     default:
-      return GENERIC_FAILURE
+      return UMS_REFUSAL_TEXT[code] ?? GENERIC_FAILURE
   }
 }

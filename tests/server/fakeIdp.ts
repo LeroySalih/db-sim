@@ -51,6 +51,14 @@ export interface FakeIdp {
     umsDown: boolean
     keycloakDown: boolean
     contextStatus: number
+    /** UMS `error` code sent with a non-200 contextStatus. */
+    contextError: string
+    /** `notices` in the POST /v1/context answer. */
+    notices: unknown[]
+    /** Ids marked seen with POST /v1/me/notices/seen. */
+    noticesSeen: string[]
+    /** `licensed` per class id in GET /v1/me/classes (absent = null, the school hasn't chosen). */
+    licensed: Record<string, boolean>
     meGroupsStatus: number
     meGroupsError: string
     /** Overrides for the next context tokens. */
@@ -72,7 +80,7 @@ export async function makeFakeIdp(now: () => number): Promise<FakeIdp> {
     state: {
       persons: [{ personId: 'person-1', groupId: 'grp-1', groupName: 'Westfield School', caps: [{ r: 'pupil', school: 'sch-1', classes: ['cls-10A'] }], given: 'Sara', family: 'Ahmed' }],
       nonce: null, codeChallenge: null, refreshTokens: new Set(), keycloakSessionEnded: false, umsDown: false, keycloakDown: false,
-      contextStatus: 200, meGroupsStatus: 200, meGroupsError: '', contextClaims: {}, idTokenClaims: {}, rt: 0,
+      contextStatus: 200, contextError: 'not_in_group', notices: [], noticesSeen: [], licensed: {}, meGroupsStatus: 200, meGroupsError: '', contextClaims: {}, idTokenClaims: {}, rt: 0,
     },
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input))
@@ -133,12 +141,18 @@ export async function makeFakeIdp(now: () => number): Promise<FakeIdp> {
         }
         if (url.pathname === '/v1/context' && method === 'POST') {
           if (!bearer.startsWith('kc-access-')) return json(401, { error: 'bad_token' })
-          if (s.contextStatus !== 200) return json(s.contextStatus, { error: 'not_in_group' })
+          if (s.contextStatus !== 200) return json(s.contextStatus, { error: s.contextError })
           const gid = (JSON.parse(body) as { group_id?: string }).group_id
           const p = s.persons.find((x) => x.groupId === gid)
           if (!p) return json(403, { error: 'not_in_group' })
           const token = await contextToken(umsKeys, now(), { claims: { sub: p.personId, grp: p.groupId, caps: p.caps, ...s.contextClaims } })
-          return json(200, { context_token: token, token_type: 'Bearer', expires_in: 900 })
+          return json(200, { context_token: token, token_type: 'Bearer', expires_in: 900, notices: s.notices })
+        }
+        if (url.pathname === '/v1/me/notices/seen' && method === 'POST') {
+          if (!bearer.startsWith('kc-access-')) return json(401, { error: 'bad_token' })
+          const ids = (JSON.parse(body) as { ids: string[] }).ids
+          s.noticesSeen.push(...ids)
+          return json(200, { marked: ids.length })
         }
         // Context-token calls: check it is one of ours by its shape (the server verified it already).
         const p = s.persons.find(() => bearer.split('.').length === 3)
@@ -148,7 +162,12 @@ export async function makeFakeIdp(now: () => number): Promise<FakeIdp> {
         if (!me) return json(401, { error: 'bad_token' })
         if (url.pathname === '/v1/me/person') return json(200, { id: me.personId, given_name: me.given, family_name: me.family, group_name: me.groupName })
         if (url.pathname === '/v1/me/classes')
-          return json(200, { classes: [{ id: 'cls-10A', code: '10A', name: '10A ICT', subject: 'ICT', year_group: 10, role: 'teacher' }, { id: 'cls-9B', code: '9B', name: '9B', subject: null, year_group: 9, role: 'pupil' }] })
+          return json(200, {
+            classes: [
+              { id: 'cls-10A', code: '10A', name: '10A ICT', subject: 'ICT', year_group: 10, role: 'teacher' },
+              { id: 'cls-9B', code: '9B', name: '9B', subject: null, year_group: 9, role: 'pupil' },
+            ].map((c) => ({ ...c, licensed: c.id in s.licensed ? s.licensed[c.id] : null })),
+          })
         return json(404, { error: 'not_found' })
       }
       throw new TypeError(`unexpected host ${url.origin}`)

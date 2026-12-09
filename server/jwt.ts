@@ -93,7 +93,12 @@ export interface ContextClaims {
   exp: number
   /** Keycloak session id. */
   sid: string | null
+  /** The school's data agreement state. Missing or unknown (an older UMS) counts as active. */
+  data: DataState
 }
+
+export type DataState = 'active' | 'pilot' | 'none' | 'read_only'
+export const dataStateOf = (x: unknown): DataState => (x === 'pilot' || x === 'none' || x === 'read_only' ? x : 'active')
 
 /** A UMS context token: RS256, typ at+jwt, iss = the UMS origin, aud = db-sim, exp and nbf required. */
 export async function verifyContextToken(token: string, jwks: readonly Jwk[], o: { issuer: string; audience: string; now: number }): Promise<ContextClaims> {
@@ -101,7 +106,7 @@ export async function verifyContextToken(token: string, jwks: readonly Jwk[], o:
   if (typeof c.sub !== 'string' || !c.sub) throw new TokenError('no subject')
   if (typeof c.grp !== 'string' || !c.grp) throw new TokenError('no group')
   if (!Array.isArray(c.caps)) throw new TokenError('no capacities')
-  return { sub: c.sub, grp: c.grp, caps: parseCaps(c.caps), exp: c.exp as number, sid: typeof c.sid === 'string' ? c.sid : null }
+  return { sub: c.sub, grp: c.grp, caps: parseCaps(c.caps), exp: c.exp as number, sid: typeof c.sid === 'string' ? c.sid : null, data: dataStateOf(c.data) }
 }
 
 /** Keycloak's ID token from the code exchange: signature, iss, aud (our client id), exp and our nonce. */

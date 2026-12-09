@@ -16,7 +16,11 @@ describe('UMS context token verification', () => {
   it('accepts a good token: sub (person_id), grp and caps, each capacity kept apart', async () => {
     const caps = [{ r: 'teacher', school: 's1', classes: ['c1', 'c2'] }, { r: 'school_admin', school: 's1' }, { r: 'guardian', pupils: ['p9'] }, { r: 'group_admin' }]
     const v = await check(await contextToken(ums, NOW, { claims: { caps } }))
-    expect(v).toEqual({ sub: 'person-1', grp: 'grp-1', caps, exp: Math.floor(NOW / 1000) + 900, sid: 'kc-sid-1' })
+    expect(v).toEqual({ sub: 'person-1', grp: 'grp-1', caps, exp: Math.floor(NOW / 1000) + 900, sid: 'kc-sid-1', data: 'active' })
+  })
+  it('reads the data claim; missing or unknown counts as active', async () => {
+    for (const d of ['active', 'pilot', 'none', 'read_only']) expect((await check(await contextToken(ums, NOW, { claims: { data: d } }))).data).toBe(d)
+    expect((await check(await contextToken(ums, NOW, { claims: { data: 'something_new' } }))).data).toBe('active')
   })
   it('pins RS256 and typ at+jwt', async () => {
     await expect(check(await contextToken(ums, NOW, { header: { alg: 'none' } }))).rejects.toThrow(/algorithm/)

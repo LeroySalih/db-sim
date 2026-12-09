@@ -149,14 +149,14 @@ describe('sign-in server: login', () => {
 
   it('UMS has no account, or no group, for this login', async () => {
     idp.state.meGroupsStatus = 403
-    idp.state.meGroupsError = 'no_account'
+    idp.state.meGroupsError = 'signup_required'
     await signIn()
-    expect(await view()).toEqual({ status: 'signedOut', message: 'no_account' })
+    expect(await view()).toEqual({ status: 'signedOut', message: 'signup_required' })
     idp.state.meGroupsStatus = 200
     idp.state.keycloakSessionEnded = false
     idp.state.persons = []
     await signIn()
-    expect(await view()).toEqual({ status: 'signedOut', message: 'no_group' })
+    expect(await view()).toEqual({ status: 'signedOut', message: 'no_school' })
   })
 
   it('Keycloak unreachable at login: back to the page, signed out, "unreachable"', async () => {
@@ -223,11 +223,11 @@ describe('sign-in server: renewing the context token', () => {
 describe('sign-in server: classes and capacities', () => {
   it('teachers get the classes they teach; pupils the classes they are in; each from its own capacity', async () => {
     await signIn() // a pupil
-    expect(await (await req('/bff/classes')).json()).toEqual({ classes: [], pupilClasses: [{ id: 'cls-9B', name: '9B', code: '9B', subject: null, yearGroup: '9' }] })
+    expect(await (await req('/bff/classes')).json()).toEqual({ classes: [], pupilClasses: [{ id: 'cls-9B', name: '9B', code: '9B', subject: null, yearGroup: '9' }], notCovered: false })
     idp.state.persons = [{ personId: 'person-9', groupId: 'grp-1', groupName: 'Westfield', caps: [{ r: 'teacher', school: 'sch-1', classes: ['cls-10A'] }], given: 'Noor', family: 'K' }]
     await signIn()
     const r = await req('/bff/classes')
-    expect(await r.json()).toEqual({ classes: [{ id: 'cls-10A', name: '10A ICT', code: '10A', subject: 'ICT', yearGroup: '10' }], pupilClasses: [] })
+    expect(await r.json()).toEqual({ classes: [{ id: 'cls-10A', name: '10A ICT', code: '10A', subject: 'ICT', yearGroup: '10' }], pupilClasses: [], notCovered: false })
   })
 
   it('a school_admin capacity is neither a teacher nor a pupil capacity', async () => {
@@ -284,5 +284,88 @@ describe('sign-in server: settings and return paths', () => {
   it('only same-site paths are returned to', () => {
     expect(safeReturnPath('/lessons?x=1')).toBe('/lessons?x=1')
     for (const bad of ['https://evil.test', '//evil.test', '/\\evil', '/bff/logout', '/auth/callback', null, '']) expect(safeReturnPath(bad)).toBe('/app')
+  })
+})
+
+describe('sign-in server: UMS refusals (dino-ums docs/integration/05-errors.md)', () => {
+  const codes = ['unknown_client', 'signup_required', 'account_not_active', 'app_holds_no_personal_data', 'no_school', 'school_data_expired', 'school_agreement_required', 'app_not_enabled', 'app_access_pending', 'app_access_revoked']
+  it.each(codes)('POST /v1/context 403 %s at sign-in: signed out with that code, and the Keycloak session ended', async (code) => {
+    idp.state.contextStatus = 403
+    idp.state.contextError = code
+    await signIn()
+    expect(await view()).toEqual({ status: 'signedOut', message: code })
+    expect(idp.state.keycloakSessionEnded).toBe(true)
+  })
+  it.each(codes)('GET /v1/me/groups 403 %s: signed out with that code', async (code) => {
+    idp.state.meGroupsStatus = 403
+    idp.state.meGroupsError = code
+    await signIn()
+    expect(await view()).toEqual({ status: 'signedOut', message: code })
+  })
+  it('a code with no message of its own is "denied"', async () => {
+    idp.state.contextStatus = 403
+    idp.state.contextError = 'something_new'
+    await signIn()
+    expect(await view()).toEqual({ status: 'signedOut', message: 'denied' })
+  })
+  it('a 403 at renewal ends the session with the matching message, not just "ended"', async () => {
+    await signIn()
+    idp.state.contextStatus = 403
+    idp.state.contextError = 'app_not_enabled'
+    now += 900_000 - RENEW_AHEAD_MS + 1_000
+    expect(await view()).toEqual({ status: 'signedOut', message: 'app_not_enabled' })
+    expect(idp.state.keycloakSessionEnded).toBe(true)
+    expect(await view()).toEqual({ status: 'signedOut' })
+  })
+  it('Keycloak refusing the refresh at renewal is "ended"', async () => {
+    await signIn()
+    idp.state.keycloakSessionEnded = true
+    now += 900_000 - RENEW_AHEAD_MS + 1_000
+    expect(await view()).toEqual({ status: 'signedOut', message: 'ended' })
+  })
+})
+
+describe('sign-in server: data claim, notices and covered classes', () => {
+  it.each(['active', 'pilot', 'none', 'read_only'])('passes data %s to the page; missing counts as active', async (d) => {
+    idp.state.contextClaims = { data: d }
+    await signIn()
+    expect((await view()).data).toBe(d)
+  })
+  it('missing data claim: active', async () => {
+    await signIn()
+    expect((await view()).data).toBe('active')
+  })
+
+  it('shows notices from POST /v1/context until the person closes them, then marks them seen in UMS', async () => {
+    idp.state.notices = [{ id: 'n-1', kind: 'password_reset', created_at: '2026-12-05T09:00:00Z', text: 'Your teacher (Tom Q.) reset your password on 2026-12-05.' }]
+    await signIn()
+    expect((await view()).notices).toEqual([{ id: 'n-1', text: 'Your teacher (Tom Q.) reset your password on 2026-12-05.' }])
+    const r = await req('/bff/notices/seen', { method: 'POST', body: JSON.stringify({ ids: ['n-1', 'not-mine'] }), headers: { 'content-type': 'application/json' } })
+    expect(await r.json()).toEqual({ marked: true })
+    expect(idp.state.noticesSeen).toEqual(['n-1'])
+    const seen = idp.calls.find((c) => c.url === `${UMS}/v1/me/notices/seen`)!
+    expect(seen.auth).toMatch(/^Bearer kc-access-/)
+    expect((await view()).notices).toEqual([])
+  })
+  it('marking notices seen needs our origin and one of the held ids', async () => {
+    idp.state.notices = [{ id: 'n-1', text: 'x' }]
+    await signIn()
+    expect((await req('/bff/notices/seen', { method: 'POST', origin: 'https://evil.test', body: JSON.stringify({ ids: ['n-1'] }) })).status).toBe(403)
+    expect((await req('/bff/notices/seen', { method: 'POST', body: JSON.stringify({ ids: ['other'] }) })).status).toBe(400)
+  })
+  it('a renewal does not repeat a notice already held', async () => {
+    idp.state.notices = [{ id: 'n-1', text: 'x' }]
+    await signIn()
+    now += 900_000 - RENEW_AHEAD_MS + 1_000
+    expect((await view()).notices).toEqual([{ id: 'n-1', text: 'x' }])
+  })
+
+  it('leaves out classes with licensed false; true and null are covered', async () => {
+    idp.state.persons = [{ personId: 'p', groupId: 'grp-1', groupName: 'W', caps: [{ r: 'teacher', school: 'sch-1', classes: ['cls-10A'] }, { r: 'pupil', school: 'sch-1', classes: ['cls-9B'] }], given: 'A', family: 'B' }]
+    await signIn()
+    idp.state.licensed = { 'cls-10A': false, 'cls-9B': true }
+    expect(await (await req('/bff/classes')).json()).toMatchObject({ classes: [], pupilClasses: [{ id: 'cls-9B' }], notCovered: false })
+    idp.state.licensed = { 'cls-10A': true, 'cls-9B': false }
+    expect(await (await req('/bff/classes')).json()).toMatchObject({ classes: [{ id: 'cls-10A' }], pupilClasses: [], notCovered: true })
   })
 })
