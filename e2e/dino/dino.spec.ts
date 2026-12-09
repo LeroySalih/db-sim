@@ -8,6 +8,14 @@ const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Task si
 const account = (page: Page) => page.getByRole('group', { name: 'Account' })
 const as = (who: object) => fetch(`${FAKE}/__set`, { method: 'POST', body: JSON.stringify(who) })
 
+/** Sign-in lands on the progress page, which names the user; its "Open the simulator" goes back in. */
+async function backFromProgress(page: Page, name: string) {
+  await expect(page).toHaveURL('http://localhost:5174/progress') // the code is gone from the address bar
+  await expect(page.getByRole('main').getByText(`Signed in as ${name}`, { exact: true })).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: 'Open the simulator' }).click()
+  await expect(page).toHaveURL(/\/app$/)
+}
+
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', (e) => { throw e })
   await as({ sub: 'pupil-1', roles: ['pupil'], groups: ['10A'], pupils: [], name: 'Pupil One' })
@@ -29,8 +37,8 @@ test('signed out is unchanged, then sign in, keep work per user, sign out', asyn
 
   // Sign in (the fake DINO redirects straight back with a code).
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
+  await backFromProgress(page, 'Pupil One')
   await expect(account(page).getByText('Signed in as Pupil One', { exact: true })).toBeVisible()
-  await expect(page).toHaveURL('http://localhost:5174/app') // the code is gone from the address bar
   await expect(sidebar(page).getByText(/^Task 1 of /)).toBeVisible() // the user's own workspace, not the anonymous one
 
   // Work as the user: one hint.
@@ -81,6 +89,7 @@ test('signed out is unchanged, then sign in, keep work per user, sign out', asyn
 
   // Signing in again brings the user's work back.
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
+  await backFromProgress(page, 'Pupil One')
   await expect(account(page).getByText('Signed in as Pupil One', { exact: true })).toBeVisible()
   await expect(sidebar(page).getByText(/^Hint 1 of /)).toBeVisible()
 })
@@ -89,6 +98,7 @@ test('a teacher sees their classes with pupil counts', async ({ page }) => {
   await as({ sub: 'teacher-1', roles: ['teacher'], groups: ['10A', '11B'], pupils: ['p1', 'p2', 'p3'], name: 'Teacher Two' })
   await page.goto('/app')
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
+  await backFromProgress(page, 'Teacher Two')
   await expect(account(page).getByText('Signed in as Teacher Two', { exact: true })).toBeVisible()
   await account(page).getByRole('button', { name: 'My classes' }).click()
   const panel = page.getByRole('region', { name: 'Your classes' })
@@ -102,6 +112,7 @@ test('a teacher with dozens of classes and a long name keeps a one-line title ba
   await as({ sub: 'teacher-2', roles: ['teacher', 'admin'], groups, pupils: [], name })
   await page.goto('/app')
   await account(page).getByRole('button', { name: 'Sign in with DINO' }).click()
+  await backFromProgress(page, name)
   const who = account(page).getByText(`Signed in as ${name}`, { exact: true })
   await expect(who).toBeAttached()
   await expect(account(page)).not.toContainText('25-10-DT')
@@ -119,18 +130,23 @@ test('a refused sign-in leaves the site working with a plain message', async ({ 
   await expect(sidebar(page).getByText(/^Task 1 of /)).toBeVisible()
 })
 
-test('the landing page signs in and opens the simulator, or goes in without signing in', async ({ page }) => {
+test('the landing page signs in to the progress page, or goes in without signing in', async ({ page }) => {
   await page.goto('/')
   const main = page.getByRole('main')
   await expect(main.getByRole('link', { name: 'Enter without signing in' })).toBeVisible()
   await main.getByRole('button', { name: 'Sign in with DINO' }).click()
-  await expect(page).toHaveURL('http://localhost:5174/app')
+  await expect(page).toHaveURL('http://localhost:5174/progress')
+  await expect(main.getByText('You have completed 0 of')).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'My progress' })).toHaveAttribute('aria-current', 'page')
+  // A lesson title opens that lesson in the simulator, signed in.
+  await main.getByRole('link', { name: /^Lesson 5: / }).click()
   await expect(account(page).getByText('Signed in as Pupil One', { exact: true })).toBeVisible()
-  await expect(sidebar(page).getByText(/^Task 1 of /)).toBeVisible()
+  await expect(sidebar(page).getByText(/^Task 5 of /)).toBeVisible()
 
   // Back on the landing page, a signed-in pupil just carries on.
   await page.goto('/')
   await expect(main.getByText('Signed in as Pupil One')).toBeVisible()
+  await expect(main.getByRole('link', { name: 'See your progress' })).toHaveAttribute('href', '/progress')
   await expect(main.getByRole('button', { name: 'Sign out' })).toBeVisible()
   await main.getByRole('button', { name: 'Sign out' }).click()
   await main.getByRole('link', { name: 'Enter without signing in' }).click()

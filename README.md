@@ -50,7 +50,15 @@ checked against the learner's database structure and query results.
 
 - **Lessons page** (`/lessons`): every unit and lesson in order with a short outline; "Start lesson"
   opens the simulator on that lesson (`/app?task=<id>`). After such a link the address follows the
-  open task, so a reload or signing in stays on it; an unknown id opens the saved task.
+  open task, so a reload stays on it; an unknown id opens the saved task.
+
+- **Progress page** (`/progress`): where every sign-in lands (the landing page's button and the
+  simulator's title bar). It lists the same units and lessons as the lessons page, each marked
+  Completed (its checks passed once), Started (worked on, hinted or ticked) or Not started, with a
+  bar per unit; each lesson title opens that lesson in the simulator. It reads the same saved work
+  the simulator writes (`loadSavedProgress` in src/site/progress.ts), so it has no store of its own:
+  today that is the signed-in user's browser database; when signed-in work moves to the server,
+  only that function changes. With sign-in off (dev builds) it shows the signed-out workspace.
 
 ## Commands
 
