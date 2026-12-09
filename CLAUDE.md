@@ -1,7 +1,8 @@
 # Working on db-sim (Database Practice)
 
 An Access-style database simulator for iGCSE ICT revision: React + TypeScript + Vite in `src/`
-(everything runs in the browser with sql.js; pupils' work is kept in their own browser), lessons in
+(everything runs in the browser with sql.js; today pupils' work is kept in IndexedDB, which must
+change: see "Sign-in through UMS"), lessons in
 `content/`, a small sign-in server in `server/` for UMS sign-in, and the lesson authoring MCP server
 in `mcp/`. See `README.md`.
 
@@ -61,7 +62,7 @@ points to [`docs/integration/` in LeroySalih/dino-ums](https://github.com/LeroyS
 (checklist, sign-in flow, context token, API, errors, rules, testing). Read it before any sign-in
 work. It wins over `docs/UMS-SIGN-IN.md` and any older UMS notice or prompt; where the guide and
 UMS's code (`testbed/ums/src/` there) disagree, the code wins and Leroy should be told. Leroy's own
-decisions for db-sim (below) win over the guide.
+decisions for db-sim are below.
 
 **Fixed values:** UMS `https://ums.mr-salih.org` (also the context token's `iss`, keys at
 `/.well-known/jwks.json`); Keycloak `https://auth.mr-salih.org`, realm `mrsalih`; app code, Keycloak
@@ -98,13 +99,16 @@ cookie. Work is keyed on `sub` (the UMS person_id). Details: `docs/UMS-SIGN-IN.m
     `read_only`; admin commands that delete everything for a `person_id` and a `group_id`.
 11. Tests use a fake UMS (guide `07-testing.md`) with made-up ids (`5eed0000-...`), never live UMS.
 
-**Leroy's decisions for db-sim (Dec 6 2026), over the guide:** signed-in work is saved on the
-db-sim server, keyed on person_id and UMS class id (so rule 10's exports and deletion apply in
-full). Guest (signed-out) work stays in the browser with progress export, although the guide's
-rule says guests keep nothing in the browser. When signed-in work moves to the server, switch
-`loadSavedProgress()` in `src/site/progress.ts` to read from it.
+**Leroy's decisions for db-sim:** signed-in work is saved on the db-sim server, keyed on
+person_id and UMS class id (so rule 10's exports and deletion apply in full). Nothing is stored in
+the browser, signed in or not (Dec 9 2026, the guide is right): guests work in memory, open a file
+to start and download a file to save, with "Nothing is saved on this computer. Download your work
+before you close the page." and a warning before leaving with unsaved work. Only non-personal
+settings may stay. When signed-in work moves to the server, switch `loadSavedProgress()` in
+`src/site/progress.ts` to read from it, and delete the old IndexedDB stores (`database-practice`,
+`database-practice-u-<id>`) on first load.
 
-**Not done yet** (as of Dec 9 2026): the `data` claim, notices, refusal messages, `licensed`
-classes, pupil card button, server storage with exports and deletion, and retiring DINO sign-in
+**Not done yet** (as of Dec 9 2026): server storage and nothing in the browser, the `data` claim, notices, refusal messages, `licensed`
+classes, pupil card button, exports and deletion, and retiring DINO sign-in
 (only once UMS sign-in works live). Before live sign-in, Leroy checks in Keycloak and UMS that the
 `db-sim` client and app exist and that db-sim is switched on at the school.
