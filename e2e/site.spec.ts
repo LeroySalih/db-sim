@@ -1,6 +1,6 @@
 // The landing, About and Lessons pages, their links, and the simulator's own address (/app).
-// Sign-in is off on this dev server, so the landing page offers only the simulator; the DINO
-// version is in e2e/dino/dino.spec.ts.
+// Sign-in is off on this dev server, so the landing page offers only the simulator; the signed-in
+// version is in e2e/ums/ums.spec.ts.
 import { expect, test } from '@playwright/test'
 import { TOTAL_TASKS } from './taskCount.ts'
 
@@ -77,13 +77,14 @@ test('the lessons page outlines every lesson and each opens in the simulator', a
   expect(page.url()).toBe(url)
   await expect(page.getByRole('complementary', { name: 'Task sidebar' }).getByText(`Task 3 of ${TOTAL_TASKS}`)).toBeVisible()
 
-  // A typed link opens its task directly; an unknown id opens the saved task.
+  // A typed link opens its task directly; an unknown id opens the first task (nothing is kept in the
+  // browser between visits).
   await page.goto('/lessons')
   const href = await page.getByRole('main').getByRole('link', { name: /^Start lesson 12: / }).getAttribute('href')
   await page.goto(href!)
   await expect(page.getByRole('complementary', { name: 'Task sidebar' }).getByText(`Task 12 of ${TOTAL_TASKS}`)).toBeVisible()
   await page.goto('/app?task=no-such-task')
-  await expect(page.getByRole('complementary', { name: 'Task sidebar' }).getByText(`Task 12 of ${TOTAL_TASKS}`)).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Task sidebar' }).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
 })
 
 test('the lessons page shows the course outline for pupils: five units, each lesson in two parts', async ({ page }) => {

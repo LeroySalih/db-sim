@@ -5,8 +5,10 @@
 # "dino-app" network, so this stack joins that network and the tunnel reaches it as
 # http://db-sim-web:8080. No second cloudflared is needed.
 #
-# AUTH_PROVIDER (in .env): dino = sign in with DINO as before (the default); ums = sign in through
-# Keycloak + UMS, which needs the bff settings below and DB_SIM_OIDC_SECRET. See docs/UMS-SIGN-IN.md.
+# AUTH_PROVIDER (in .env): ums = sign in with school accounts through Keycloak + UMS, which needs
+# the bff settings below and DB_SIM_OIDC_SECRET; anything else = sign-in off (guests only).
+# Signed-in pupils' work is kept by the bff in the db-sim-data volume (SQLite, with daily copies in
+# /data/backups). Never remove that volume. See docs/UMS-SIGN-IN.md.
 services:
   web:
     build:
@@ -14,10 +16,7 @@ services:
       target: web
       args:
         # Read from a .env file next to this one (see .env.example). Build-time: use --build after a change.
-        AUTH_PROVIDER: ${AUTH_PROVIDER:-dino}
-        VITE_DINO_ORIGIN: ${VITE_DINO_ORIGIN:-}
-        VITE_DINO_CLIENT_ID: ${VITE_DINO_CLIENT_ID:-db-sim}
-        VITE_DINO_AUDIENCE: ${VITE_DINO_AUDIENCE:-db-sim}
+        AUTH_PROVIDER: ${AUTH_PROVIDER:-off}
     image: db-sim:latest
     container_name: db-sim-web
     restart: unless-stopped
@@ -28,6 +27,7 @@ services:
     # The image's own HEALTHCHECK polls /healthz.
 
   # Sign-in server for AUTH_PROVIDER=ums (does nothing but answer its health check otherwise).
+  # Keeps signed-in pupils' work in /data (the db-sim-data volume).
   # Holds the Keycloak refresh tokens in memory only: restarting it signs everyone out of db-sim
   # (their next "Sign in" goes straight through while their Keycloak session lasts).
   bff:
@@ -38,17 +38,22 @@ services:
     container_name: db-sim-bff
     restart: unless-stopped
     environment:
-      AUTH_PROVIDER: ${AUTH_PROVIDER:-dino}
+      AUTH_PROVIDER: ${AUTH_PROVIDER:-off}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://db-sim.mr-salih.org}
       OIDC_ISSUER: ${OIDC_ISSUER:-https://auth.mr-salih.org/realms/mrsalih}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-db-sim}
       DB_SIM_OIDC_SECRET: ${DB_SIM_OIDC_SECRET:-}   # secret: only in .env on the server, never committed
       UMS_ORIGIN: ${UMS_ORIGIN:-https://ums.mr-salih.org}
       UMS_AUDIENCE: ${UMS_AUDIENCE:-db-sim}
+    volumes:
+      - db-sim-data:/data
     networks: [dino-app]
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  db-sim-data: {}   # per compose project: live, preview and release test each have their own
 
 networks:
   dino-app:

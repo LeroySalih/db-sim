@@ -13,7 +13,6 @@
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test -c e2e/playwright.config.ts",
-    "e2e:dino": "playwright test -c e2e/dino/playwright.config.ts",
     "e2e:ums": "playwright test -c e2e/ums/playwright.config.ts",
     "docs:review": "UPDATE_DOCS=1 vitest run tests/docs",
     "mcp": "tsx mcp/server.ts",

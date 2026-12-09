@@ -1,10 +1,11 @@
 // The frame around the landing, About and Lessons pages: a header with the site name and navigation,
 // the page, and a footer that links back to www.mr-salih.org. Layout and type follow mr-salih.org
 // (serif display headings, pill buttons, wide sections); the colours are Database Practice's own.
+import { SchoolNotices } from '../auth/SchoolNotices'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/fraunces'
 import { useEffect, type ReactNode } from 'react'
-import { useDinoSession } from '../auth/react'
+import { useSignIn } from '../auth/react'
 import { SiteLink } from './SiteLink'
 import { BUILD_DATE, updatedLabel } from './buildDate'
 import { PATHS } from './route'
@@ -34,7 +35,7 @@ export function SiteMark() {
 }
 
 export function SiteLayout({ current, title, children }: { current: SitePage; title?: string; children: ReactNode }) {
-  const signedIn = useDinoSession().status === 'signedIn'
+  const signedIn = useSignIn().status === 'signedIn'
   const nav = signedIn ? [NAV[0], NAV[1], PROGRESS_NAV, NAV[2]] : NAV
   useEffect(() => {
     document.title = title ? `${title} · ${SITE_NAME}` : SITE_NAME
@@ -66,6 +67,7 @@ export function SiteLayout({ current, title, children }: { current: SitePage; ti
           </SiteLink>
         </div>
       </header>
+      <SchoolNotices />
       <main id="site-main" className="site-main">
         {children}
       </main>

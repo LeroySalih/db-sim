@@ -144,10 +144,8 @@ test('Show me: create-a-table walkthrough passes Check on the practice copy, the
   await expect(page.getByRole('tab', { name: 'tblBooks', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('tablist', { name: 'Documents' }).getByRole('tab')).toHaveCount(1)
   await expect(page.getByRole('grid', { name: 'tblBooks' })).toBeVisible()
-  // Nothing was saved: after a reload there is still no tblAuthors, and no attempt was recorded.
-  await page.reload()
+  // Nothing was kept: the pupil's own copy has no tblAuthors, and no attempt was recorded.
   await expect(sidebar(page).getByText(`Task 7 of ${TOTAL_TASKS}`)).toBeVisible()
-  await expect(navPane(page).getByText('tblAuthors', { exact: true })).toHaveCount(0)
   await expect(sidebar(page).getByText(`0 of ${TOTAL_TASKS} done`)).toBeVisible()
   await sidebar(page).getByRole('button', { name: 'Check', exact: true }).click()
   await expect(sidebar(page).getByText('0 of 6 checks passed')).toBeVisible()

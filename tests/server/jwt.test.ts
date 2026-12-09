@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { verifyContextToken, verifyIdToken } from '../../server/jwt'
-import { b64u, makeKeys, type Keys } from '../auth/fakeDino'
+import { b64u, makeKeys, type Keys } from './keys'
 import { contextToken, ISSUER, sign, UMS } from './fakeIdp'
 
 const NOW = Date.UTC(2026, 11, 3, 9, 0, 0)

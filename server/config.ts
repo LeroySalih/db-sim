@@ -29,7 +29,7 @@ const origin = (raw: string, name: string): string => {
 }
 
 export function readConfig(env: Record<string, string | undefined>): ReadConfig {
-  const provider = (env.AUTH_PROVIDER ?? 'dino').trim().toLowerCase()
+  const provider = (env.AUTH_PROVIDER ?? 'off').trim().toLowerCase()
   if (provider !== 'ums') return { on: false }
   const v = (k: string, d?: string) => {
     const x = env[k]?.trim()

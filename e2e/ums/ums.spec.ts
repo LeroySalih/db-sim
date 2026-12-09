@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 // UMS sign-in in a real browser, through the real sign-in server, against a fake Keycloak + UMS
-// (never the real ones): sign in, work saved under the UMS person_id (a migrated DINO user id), no
-// token in the page, reload keeps the sign-in, the group picker, a teacher's classes, sign out.
+// (never the real ones): sign in, work saved on the db-sim server under the UMS person_id (nothing
+// in the browser), no token in the page, reload keeps the sign-in and the work, the group picker, a
+// teacher's classes, sign out, and a guest whose work stays in the tab only.
 import { expect, test, type Page } from '@playwright/test'
 
 const FAKE = 'http://localhost:5299'
@@ -10,7 +11,7 @@ const account = (page: Page) => page.getByRole('group', { name: 'Account' })
 const as = (persons: object[]) => fetch(`${FAKE}/__set`, { method: 'POST', body: JSON.stringify({ persons }) })
 const fakeLog = async () => (await (await fetch(`${FAKE}/__log`)).json()) as string[]
 
-const sara = { personId: 'dino-user-7', groupId: 'grp-1', groupName: 'Westfield School', caps: [{ r: 'pupil', school: 'sch-1', classes: ['cls-10A'] }], given: 'Sara', family: 'Ahmed' }
+const sara = { personId: 'person-sara-7', groupId: 'grp-1', groupName: 'Westfield School', caps: [{ r: 'pupil', school: 'sch-1', classes: ['cls-10A'] }], given: 'Sara', family: 'Ahmed' }
 const noorTeacher = { personId: 'person-noor-w', groupId: 'grp-1', groupName: 'Westfield School', caps: [{ r: 'teacher', school: 'sch-1', classes: ['cls-7A'] }], given: 'Noor', family: 'Khan' }
 const noorParent = { personId: 'person-noor-a', groupId: 'grp-2', groupName: 'Al Noor Academy', caps: [{ r: 'guardian', pupils: ['p-1'] }], given: 'Noor', family: 'Khan' }
 
@@ -40,9 +41,10 @@ test('a pupil signs in, works under their person id, reloads, and signs out', as
   await expect(sidebar(page).getByText(/^Hint 1 of /)).toBeVisible()
   await page.waitForTimeout(400) // autosave
 
-  // Saved under the UMS person_id: for a migrated pupil that is their old DINO user id.
-  const dbs = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
-  expect(dbs).toContain('database-practice-u-dino-user-7')
+  // Saved on the server under the UMS person_id; nothing is written to the browser.
+  const work = await page.evaluate(async () => (await (await fetch('/bff/work')).json()) as { work: { tasks: Record<string, { hintsShown: number }> } | null })
+  expect(Object.values(work.work!.tasks).some((t) => t.hintsShown === 1)).toBe(true)
+  expect(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).toEqual([])
 
   // No token, no name in the page's storage; the session cookie is HttpOnly (not readable here).
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie)
@@ -52,6 +54,13 @@ test('a pupil signs in, works under their person id, reloads, and signs out', as
 
   await page.reload()
   await expect(account(page).getByText('Signed in as Sara Ahmed', { exact: true })).toBeVisible()
+  await expect(sidebar(page).getByText(/^Hint 1 of /)).toBeVisible()
+
+  // The progress page shows the lesson as started, from the work on the server; a title opens it.
+  await page.goto('/progress')
+  await expect(page.getByRole('main').getByRole('link', { name: /^Lesson 1: .*\(Started\)$/ })).toBeVisible()
+  await expect(page.getByRole('main').getByRole('link', { name: /^Lesson 2: .*\(Not started\)$/ })).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: /^Lesson 1: / }).click()
   await expect(sidebar(page).getByText(/^Hint 1 of /)).toBeVisible()
 
   await account(page).getByRole('button', { name: 'Sign out' }).click()
@@ -85,4 +94,20 @@ test('an account in two groups picks one, sees its classes as a teacher, and swi
   await expect(account(page).getByText('Signed in as Noor Khan', { exact: true })).toBeVisible()
   await expect(account(page).getByRole('button', { name: 'My classes' })).toHaveCount(0)
   expect((await fakeLog()).filter((x) => x.startsWith('context:'))).toEqual(expect.arrayContaining(['context:grp-1', 'context:grp-2']))
+})
+
+test('a guest: nothing is saved in the browser, and leaving with work not downloaded asks first', async ({ page }) => {
+  await page.goto('/app')
+  await expect(sidebar(page).getByText('Nothing is saved on this computer. Download your work before you close the page.')).toBeVisible()
+  await sidebar(page).getByRole('button', { name: 'Hint', exact: true }).click()
+  await expect(sidebar(page).getByText(/^Hint 1 of /)).toBeVisible()
+  await page.waitForTimeout(400)
+  const kept = await page.evaluate(async () => ({ dbs: (await indexedDB.databases()).map((d) => d.name), local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }))
+  // Only a non-personal setting (the sidebar's collapsed state) may stay.
+  expect(kept).toEqual({ dbs: [], local: kept.local.filter((k) => k === 'database-practice.sidebarCollapsed'), session: [], cookie: '' })
+  let asked = false
+  page.on('dialog', async (d) => { asked = d.type() === 'beforeunload'; await d.accept() })
+  await page.reload()
+  expect(asked).toBe(true)
+  await expect(sidebar(page).getByText(/^Hint 1 of /)).toHaveCount(0)
 })

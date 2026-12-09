@@ -7,7 +7,7 @@ change: see "Sign-in through UMS"), lessons in
 in `mcp/`. See `README.md`.
 
 - `npm test`: unit and component tests (Vitest), content validation and the review-docs check.
-- `npm run e2e`, `npm run e2e:dino`, `npm run e2e:ums`: Playwright tests (they start their own servers).
+- `npm run e2e`, `npm run e2e:ums`: Playwright tests (they start their own servers).
 - `scripts/release-test.sh`: everything a release must pass (below).
 - `scripts/preview.sh`: the preview on coding; `scripts/deploy.sh`: the live deploy on dino.ksa
   (pull, build, checks; a failed check goes back to the previous images).
@@ -68,11 +68,14 @@ decisions for db-sim are below.
 `/.well-known/jwks.json`); Keycloak `https://auth.mr-salih.org`, realm `mrsalih`; app code, Keycloak
 client id and token `aud` all `db-sim`; context token life 900 s. All data hosted in Saudi Arabia.
 
-**How db-sim does it today:** `AUTH_PROVIDER=ums` (the default is still `dino` until UMS sign-in
-is tested live). The sign-in server in `server/` (nginx sends `/bff/` to it, callback
+**How db-sim does it today:** `AUTH_PROVIDER=ums` (unset or `off` = no sign-in; DINO sign-in is
+gone). The sign-in server in `server/` (nginx sends `/bff/` to it, callback
 `https://db-sim.mr-salih.org/bff/callback`) holds the Keycloak tokens in memory, calls
 `GET /v1/me/groups` and `POST /v1/context`, verifies the context token and gives the browser only a
-cookie. Work is keyed on `sub` (the UMS person_id). Details: `docs/UMS-SIGN-IN.md`.
+cookie. Signed-in work is saved by that server in SQLite on the `db-sim-data` volume, keyed on
+`sub` (the UMS person_id); guests keep nothing. Writes are refused server-side for `read_only` and
+not-covered classes; exports at `/bff/export`; deletion with `server/admin.ts`. Details:
+`docs/UMS-SIGN-IN.md`.
 
 **Rules from the guide (short version):**
 
@@ -104,11 +107,8 @@ person_id and UMS class id (so rule 10's exports and deletion apply in full). No
 the browser, signed in or not (Dec 9 2026, the guide is right): guests work in memory, open a file
 to start and download a file to save, with "Nothing is saved on this computer. Download your work
 before you close the page." and a warning before leaving with unsaved work. Only non-personal
-settings may stay. When signed-in work moves to the server, switch `loadSavedProgress()` in
-`src/site/progress.ts` to read from it, and delete the old IndexedDB stores (`database-practice`,
-`database-practice-u-<id>`) on first load.
+settings may stay (the sidebar's collapsed state).
 
-**Not done yet** (as of Dec 9 2026): server storage and nothing in the browser, the `data` claim, notices, refusal messages, `licensed`
-classes, pupil card button, exports and deletion, and retiring DINO sign-in
-(only once UMS sign-in works live). Before live sign-in, Leroy checks in Keycloak and UMS that the
-`db-sim` client and app exist and that db-sim is switched on at the school.
+**Not done yet** (as of Dec 9 2026): plan and limits from the entitlements endpoint (rule 9; db-sim
+has no limits today). Before live sign-in, Leroy checks in Keycloak and UMS that the `db-sim`
+client and app exist and that db-sim is switched on at the school.

@@ -3,13 +3,13 @@
 // opens it in the simulator (`/app?task=<id>`).
 import { useEffect, useState, type ReactNode } from 'react'
 import { GroupPicker } from '../auth/GroupPicker'
-import { SIGNING_IN, signedInLabel } from '../auth/messages'
-import { useDinoSession } from '../auth/react'
+import { SIGN_IN_LABEL, SIGNING_IN, signedInLabel } from '../auth/messages'
+import { useSignIn } from '../auth/react'
 import { contentUnits, taskSet } from '../tasks'
 import type { SavedProgress } from '../storage'
 import { outlineLessons } from './lessons'
 import {
-  OPEN_SIMULATOR, PROGRESS_LOADING, PROGRESS_SIGNED_OUT, PROGRESS_THIS_BROWSER, PROGRESS_UNAVAILABLE, STATUS_LABEL, progressSummary, unitSummary,
+  OPEN_SIMULATOR, PROGRESS_LOADING, PROGRESS_SIGNED_OUT, PROGRESS_SAVED, PROGRESS_UNAVAILABLE, STATUS_LABEL, progressSummary, unitSummary,
 } from './messages'
 import { loadSavedProgress, progressOf, type LessonProgress, type UnitProgress } from './progress'
 import { PATHS } from './route'
@@ -30,7 +30,7 @@ function useSavedProgress(sub: string | undefined, enabled: boolean): Loaded | n
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
-    void loadSavedProgress(sub).then((r) => {
+    void loadSavedProgress().then((r) => {
       if (!cancelled) setLoaded({ key, ...r })
     })
     return () => {
@@ -95,11 +95,11 @@ function Intro({ children }: { children: ReactNode }) {
 }
 
 function Body() {
-  const s = useDinoSession()
+  const s = useSignIn()
   const signedIn = s.status === 'signedIn'
-  // Sign-in off (no DINO/UMS settings in this build): show the signed-out workspace's progress.
+  // Progress is the signed-in person's saved work on the server; guests have none saved anywhere.
   const sub = signedIn ? s.user!.sub : undefined
-  const loaded = useSavedProgress(sub, !s.enabled || signedIn)
+  const loaded = useSavedProgress(sub, signedIn)
 
   if (s.enabled && s.status === 'loading') {
     return (
@@ -117,14 +117,16 @@ function Body() {
       </Intro>
     )
   }
-  if (s.enabled && !signedIn) {
+  if (!signedIn) {
     return (
       <Intro>
         <p className="site-lead pp-lead">{s.message ?? PROGRESS_SIGNED_OUT}</p>
         <div className="pp-actions">
-          <button type="button" className="site-btn" onClick={() => s.signIn(PATHS.progress)}>
-            {s.signInLabel}
-          </button>
+          {s.enabled && (
+            <button type="button" className="site-btn" onClick={() => s.signIn(PATHS.progress)}>
+              {SIGN_IN_LABEL}
+            </button>
+          )}
           <SiteLink href={PATHS.lessons} className="site-btn site-btn--outline">
             See all lessons
           </SiteLink>
@@ -149,7 +151,7 @@ function Body() {
         <p className="site-lead pp-lead" role="status">
           {progressSummary(progress.done, progress.total)}
         </p>
-        <p className="pp-note">{loaded.available ? PROGRESS_THIS_BROWSER : PROGRESS_UNAVAILABLE}</p>
+        <p className="pp-note">{loaded.available ? PROGRESS_SAVED : PROGRESS_UNAVAILABLE}</p>
         <div className="pp-actions">
           <SiteLink href={PATHS.app} className="site-btn">
             {OPEN_SIMULATOR}

@@ -11,7 +11,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildTaskSet, loadContent } from '../../src/content/load'
 import { SANITIZE_LIMITS } from '../../src/content/sanitize'
-import { buildExport, createMemoryStore, MAX_IMPORT_CHARS, openStore, REASON_TOO_LARGE, type SavedTask, type Store } from '../../src/storage'
+import { buildExport, createMemoryStore, MAX_IMPORT_CHARS, REASON_TOO_LARGE, type SavedTask, type Store } from '../../src/storage'
+import { openIdbStore } from '../../src/storage/idb'
 import { builtInTaskSet } from '../../src/tasks'
 import { startWorkspace } from '../../src/tasks/snapshot'
 import type { TaskDef, TaskSet } from '../../src/tasks/types'
@@ -354,7 +355,7 @@ describe('lessons in the task sidebar', () => {
 
   it('a self-check tick is saved and survives a task switch and a reload (IndexedDB)', async () => {
     const ts = makeSet()
-    const store = await openStore()
+    const store = await openIdbStore()
     expect(store.available).toBe(true)
     await seed(store, ts, LESSON, startWorkspace(lessonTask(ts)))
     const { user, unmount } = await mount(ts, store)
@@ -367,7 +368,7 @@ describe('lessons in the task sidebar', () => {
     expect(sb().getByRole('checkbox', { name })).toBeChecked()
     unmount()
 
-    const again = await openStore()
+    const again = await openIdbStore()
     const { user: user2, unmount: unmount2 } = await mount(ts, again)
     expect(sb().getByText('Task 20 of 21')).toBeInTheDocument()
     expect(sb().getByRole('checkbox', { name })).toBeChecked()
@@ -467,7 +468,7 @@ describe('lesson styles', () => {
 describe('lessons: review fixes', () => {
   it('(I1) unpublish -> reload -> a save -> republish: the lesson\'s events, work, pass and tick survive (IndexedDB)', async () => {
     const ts = makeSet()
-    const store = await openStore()
+    const store = await openIdbStore()
     const task = lessonTask(ts)
     const ws = startWorkspace(task)
     ws.model.tables.find((t) => t.name === 'tblLoans')!.primaryKey = ['LoanID']
@@ -483,7 +484,7 @@ describe('lessons: review fixes', () => {
 
     // The teacher unpublishes the unit: the lesson is not in the set; the pupil takes a hint on task 1.
     const hidden = buildTaskSet(builtInTaskSet, loadContent({ ...units, '/content/units/proto/lessons/tostring.json': protoLesson() }))
-    const s2 = await openStore()
+    const s2 = await openIdbStore()
     const second = await mount(hidden, s2)
     expect(sb().getByText('Task 1 of 20')).toBeInTheDocument()
     expect(sb().queryByRole('button', { name: /^Task \d+: Keys and rules/ })).toBeNull()
@@ -495,7 +496,7 @@ describe('lessons: review fixes', () => {
     second.unmount()
 
     // Republished: all back.
-    const s3 = await openStore()
+    const s3 = await openIdbStore()
     const third = await mount(ts, s3)
     await selectTask(third.user, 20, 21)
     expect(taskButton(20)).toHaveAccessibleName(/done$/)

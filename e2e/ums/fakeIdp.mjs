@@ -23,7 +23,7 @@ const jwt = (k, header, claims) => {
   return `${input}.${b64u(createSign('RSA-SHA256').update(input).sign(k.privateKey))}`
 }
 
-const pupil = { personId: 'dino-user-7', groupId: 'grp-1', groupName: 'Westfield School', caps: [{ r: 'pupil', school: 'sch-1', classes: ['cls-10A'] }], given: 'Sara', family: 'Ahmed' }
+const pupil = { personId: 'person-sara-7', groupId: 'grp-1', groupName: 'Westfield School', caps: [{ r: 'pupil', school: 'sch-1', classes: ['cls-10A'] }], given: 'Sara', family: 'Ahmed' }
 let persons = [pupil]
 const codes = new Map() // code -> { challenge, nonce, persons }
 const refresh = new Map() // token -> { sid, persons }

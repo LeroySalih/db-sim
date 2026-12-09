@@ -367,7 +367,7 @@ describe('task sidebar', () => {
   it('storage unavailable shows the warning banner', async () => {
     const { store } = spyStore(false)
     await mount(store)
-    expect(sb().getByText("Your progress can't be saved in this browser (private browsing?). Use Export progress to keep your work.")).toBeInTheDocument()
+    expect(sb().getByText("Your work couldn't be loaded from your school account, so changes here won't be saved. Use Export progress to keep your work, and reload the page to try again.")).toBeInTheDocument()
   })
 
   it('a failed save shows the "couldn\'t save" warning and the app keeps working', async () => {
@@ -467,7 +467,7 @@ const fakeLock = (acquired: boolean) => {
 }
 
 const ANOTHER_TAB_TEXT = "Database Practice is open in another tab. Changes in this tab won't be saved — use the other tab."
-const STORAGE_TEXT = "Your progress can't be saved in this browser (private browsing?). Use Export progress to keep your work."
+const STORAGE_TEXT = "Your work couldn't be loaded from your school account, so changes here won't be saved. Use Export progress to keep your work, and reload the page to try again."
 
 describe('task sidebar: review fixes', () => {
   it('(f) a workspace report whose key is not the live key is dropped (switch before the next render)', async () => {

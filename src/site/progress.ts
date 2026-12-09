@@ -4,7 +4,7 @@
 // "Completed" is the task's own `passed` flag: it turns true the first time every check passes and
 // stays true (src/tasks/session.ts), so resetting a task's work never takes a completion away.
 // It is read from the same saved work the simulator writes, so this page needs no store of its own.
-import { openStore, userDbName, type SavedProgress } from '../storage'
+import { createServerStore, type SavedProgress, type ServerStoreDeps } from '../storage'
 import type { TaskSet } from '../tasks/types'
 import type { LessonOutline, UnitOutline } from './lessons'
 
@@ -48,18 +48,14 @@ export function progressOf(units: UnitOutline[], taskSet: Pick<TaskSet, 'id'>, s
 }
 
 /**
- * Saved work read from this browser (the store the simulator saves to): the signed-in user's, or
- * with no `sub` the signed-out workspace's.
- * `available: false` when the browser's storage can't be read.
+ * The signed-in person's saved work, from their school account on the db-sim server (the store the
+ * simulator saves to). Guests have none: nothing is kept for them anywhere.
+ * `available: false` when the server can't be reached.
  */
-export async function loadSavedProgress(sub?: string): Promise<{ available: boolean; saved: SavedProgress | null }> {
-  const store = await openStore(sub ? userDbName(sub) : undefined)
+export async function loadSavedProgress(deps?: ServerStoreDeps): Promise<{ available: boolean; saved: SavedProgress | null }> {
   try {
-    if (!store.available) return { available: false, saved: null }
-    return { available: true, saved: await store.load() }
+    return { available: true, saved: await createServerStore(deps).load() }
   } catch {
     return { available: false, saved: null }
-  } finally {
-    ;(store as { close?: () => void }).close?.()
   }
 }

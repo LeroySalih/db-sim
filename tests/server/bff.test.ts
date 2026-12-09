@@ -369,3 +369,13 @@ describe('sign-in server: data claim, notices and covered classes', () => {
     expect(await (await req('/bff/classes')).json()).toMatchObject({ classes: [{ id: 'cls-10A' }], pupilClasses: [], notCovered: true })
   })
 })
+
+describe('sign-in server: pupil card', () => {
+  it('?card=1 asks Keycloak for the school code + pupil ID + PIN form', async () => {
+    const u = new URL((await req('/bff/login?returnTo=/app&card=1')).headers.get('location')!)
+    expect(u.searchParams.get('pupil_login')).toBe('pin')
+    expect(u.searchParams.get('prompt')).toBe('login')
+    const plain = new URL((await req('/bff/login?returnTo=/app')).headers.get('location')!)
+    expect(plain.searchParams.get('pupil_login')).toBeNull()
+  })
+})

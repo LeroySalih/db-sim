@@ -1,5 +1,6 @@
 // The application window: title bar, ribbon, navigation pane, tabbed documents, task sidebar.
 import { AccountControl } from '../auth/AccountControl'
+import { SchoolNotices } from '../auth/SchoolNotices'
 import { SiteLink } from '../site/SiteLink'
 import { useEffect, useLayoutEffect, useRef, type ComponentType, type ReactNode } from 'react'
 import { APP_TITLE, useApp, type AppApi } from '../app/store'
@@ -189,6 +190,7 @@ function ShellLayout({ sidebar }: ShellProps) {
         </SiteLink>
         <AccountControl />
       </header>
+      <SchoolNotices />
       <Ribbon contextual={[...staticGroups, ...published]} invoke={invoke} inert={modalOpen} />
       <div className="shell-main" inert={modalOpen}>
         <NavPane />

@@ -16,6 +16,7 @@ import { Tour } from '../../tour'
 import { TOUR_SHOW_ME, TOUR_SHOW_ME_TITLE } from '../../tour/messages'
 import { LessonPanel, lessonRenderProblems } from './LessonPanel'
 import { TaskList } from './TaskList'
+import { GUEST_NOTE } from '../../auth/messages'
 import { ANOTHER_TAB, PRACTICE_UNDO_FAILED, PRACTICE_UNDO_RETRY, SAVE_FAILED, SAVE_FIRST, STORAGE_UNAVAILABLE, useTasks, type TasksApi } from './TaskProvider'
 import './sidebar.css'
 
@@ -170,11 +171,18 @@ function Banners({ t }: { t: TasksApi }) {
           {ANOTHER_TAB}
         </p>
       ) : (
-        !t.storageAvailable && (
-          <p className="ts-banner ts-banner-warn" role="status">
-            {STORAGE_UNAVAILABLE}
-          </p>
-        )
+        <>
+          {!t.storageAvailable && (
+            <p className="ts-banner ts-banner-warn" role="status">
+              {STORAGE_UNAVAILABLE}
+            </p>
+          )}
+          {t.storageAvailable && t.storageKind === 'guest' && (
+            <p className="ts-banner ts-banner-info" role="status">
+              {GUEST_NOTE}
+            </p>
+          )}
+        </>
       )}
       {t.saveFailed && (
         <p className="ts-banner ts-banner-error" role="alert">

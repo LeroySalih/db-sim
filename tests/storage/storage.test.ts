@@ -2,7 +2,8 @@ import 'fake-indexeddb/auto'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createMemoryStore } from '../../src/storage/memory'
 import { openIdbStore } from '../../src/storage/idb'
-import { openStore } from '../../src/storage'
+import { createServerStore, openWorkStore, ReadOnlyError } from '../../src/storage'
+import { legacyUserDbName } from '../../src/storage/legacy'
 import type { Store, SavedTask } from '../../src/storage/schema'
 
 const ws = (n: number) => ({
@@ -23,6 +24,7 @@ let dbCount = 0
 const makers: [string, () => Promise<Store>][] = [
   ['memory', async () => createMemoryStore()],
   ['indexeddb', async () => openIdbStore('database-practice-test-' + dbCount++)],
+  ['server', async () => createServerStore({ fetch: fakeWorkServer().fetch })],
 ]
 
 describe.each(makers)('store contract: %s', (_name, make) => {
@@ -100,30 +102,99 @@ describe('indexeddb specifics', () => {
   })
 })
 
-describe('openStore', () => {
-  it('uses IndexedDB when available', async () => {
-    const s = await openStore()
-    expect(s.available).toBe(true)
-  })
-  it('falls back to memory with available:false when indexedDB is missing', async () => {
-    const saved = (globalThis as { indexedDB?: unknown }).indexedDB
-    delete (globalThis as { indexedDB?: unknown }).indexedDB
-    try {
-      const s = await openStore()
-      expect(s.available).toBe(false)
-      await s.saveTask(task('a'))
-      expect((await s.load())!.tasks.a.taskId).toBe('a')
-    } finally {
-      ;(globalThis as { indexedDB?: unknown }).indexedDB = saved
+/** A fake /bff/work: the db-sim server's work routes over a map (one signed-in person). */
+export function fakeWorkServer(o: { readOnly?: boolean } = {}) {
+  const tasks = new Map<string, unknown>()
+  let meta: unknown = null
+  const calls: string[] = []
+  const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
+    const method = init?.method ?? 'GET'
+    calls.push(`${method} ${path}`)
+    const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 })
+    if (method !== 'GET' && o.readOnly) return new Response(JSON.stringify({ error: 'school_read_only' }), { status: 403 })
+    if (path === '/bff/work' && method === 'GET') return ok({ work: tasks.size || meta ? { tasks: Object.fromEntries(tasks), meta } : null })
+    if (path === '/bff/work' && method === 'DELETE') {
+      tasks.clear()
+      meta = null
+      return ok({ ok: true })
     }
-  })
-  it('falls back to memory when indexedDB.open throws', async () => {
-    const saved = globalThis.indexedDB
-    ;(globalThis as { indexedDB?: unknown }).indexedDB = { open() { throw new Error('denied') } }
-    try {
-      expect((await openStore()).available).toBe(false)
-    } finally {
-      ;(globalThis as { indexedDB?: unknown }).indexedDB = saved
+    if (path === '/bff/work/meta') {
+      meta = JSON.parse(String(init!.body))
+      return ok({ ok: true })
     }
+    const m = /^\/bff\/work\/tasks\/(.+)$/.exec(path)
+    if (m && method === 'PUT') tasks.set(decodeURIComponent(m[1]), JSON.parse(String(init!.body)))
+    else if (m && method === 'DELETE') tasks.delete(decodeURIComponent(m[1]))
+    else return new Response('{}', { status: 404 })
+    return ok({ ok: true })
+  }) as typeof globalThis.fetch
+  return { fetch, tasks, calls, meta: () => meta }
+}
+
+describe('openWorkStore: nothing is kept in the browser', () => {
+  it('a guest gets a memory store, and nothing reaches IndexedDB', async () => {
+    const s = await openWorkStore({})
+    expect(s.kind).toBe('guest')
+    await s.saveTask(task('a'))
+    expect((await s.load())!.tasks.a.taskId).toBe('a')
+    expect((await indexedDB.databases()).map((d) => d.name)).not.toContain('database-practice')
+  })
+
+  it("an older version's guest work opens in the tab once and is deleted from the browser", async () => {
+    const old = await openIdbStore('database-practice')
+    await old.saveTask(task('a', 7))
+    old.close()
+    const s = await openWorkStore({})
+    expect((await s.load())!.tasks.a.workspace.data).toEqual({ t7: [{ a: 7 }] })
+    expect((await indexedDB.databases()).map((d) => d.name)).not.toContain('database-practice')
+    expect(await (await openWorkStore({})).load()).toBeNull()
+  })
+
+  it('signed in: work goes to the server; an older browser copy is moved there once, then deleted', async () => {
+    const old = await openIdbStore(legacyUserDbName('p1'))
+    await old.saveTask(task('a', 3))
+    await old.saveMeta({ currentTaskId: 'a', events: [] })
+    old.close()
+    const srv = fakeWorkServer()
+    const s = await openWorkStore({ sub: 'p1', deps: { fetch: srv.fetch } })
+    expect(s.kind).toBe('server')
+    expect((await s.load())!.tasks.a.workspace.data).toEqual({ t3: [{ a: 3 }] })
+    expect(srv.tasks.has('a')).toBe(true)
+    expect(srv.meta()).toMatchObject({ currentTaskId: 'a' })
+    expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(legacyUserDbName('p1'))
+    await s.saveTask(task('b'))
+    expect(srv.tasks.has('b')).toBe(true)
+  })
+
+  it("signed in with work already on the server: the server's copy wins and the browser copy goes", async () => {
+    const srv = fakeWorkServer()
+    srv.tasks.set('a', task('a', 9))
+    const old = await openIdbStore(legacyUserDbName('p2'))
+    await old.saveTask(task('a', 1))
+    old.close()
+    const s = await openWorkStore({ sub: 'p2', deps: { fetch: srv.fetch } })
+    expect((await s.load())!.tasks.a.workspace.data).toEqual({ t9: [{ a: 9 }] })
+    expect((await indexedDB.databases()).map((d) => d.name)).not.toContain(legacyUserDbName('p2'))
+  })
+
+  it("read-only school: the server's work is shown and nothing is sent", async () => {
+    const srv = fakeWorkServer({ readOnly: true })
+    srv.tasks.set('a', task('a', 2))
+    const s = await openWorkStore({ sub: 'p3', readOnly: true, deps: { fetch: srv.fetch } })
+    expect(s.kind).toBe('readOnly')
+    expect((await s.load())!.tasks.a.taskId).toBe('a')
+    await s.saveTask(task('a', 5))
+    expect(srv.calls.filter((c) => !c.startsWith('GET'))).toEqual([])
+  })
+
+  it('the server store reports a read-only refusal as such', async () => {
+    const srv = fakeWorkServer({ readOnly: true })
+    await expect(createServerStore({ fetch: srv.fetch }).saveTask(task('a'))).rejects.toBeInstanceOf(ReadOnlyError)
+  })
+
+  it('the server unreachable: openWorkStore rejects (the provider then works unsaved, with the warning)', async () => {
+    const down = (async () => { throw new TypeError('fetch failed') }) as typeof fetch
+    await expect(openWorkStore({ sub: 'p4', deps: { fetch: down } })).rejects.toThrow()
   })
 })

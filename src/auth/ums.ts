@@ -3,10 +3,11 @@
 // keeps the refresh token and verifies the UMS context token, and tells this page only what that
 // token says (person id, group, capacities, expiry) plus a display name. A cookie scoped to /bff
 // (HttpOnly) ties the two together.
-import { capacityLabels, hasCapacity, parseCaps, pupilClassIds } from './caps'
-import { DEFAULT_RETURN_PATH, OFF, safeReturnPath, type AuthBackend, type AuthSnapshot, type GroupChoice } from './client'
-import { umsMessage } from './messages'
-import type { DinoGroup } from './types'
+import { capacityLabels, hasCapacity, parseCaps } from './caps'
+import { DEFAULT_RETURN_PATH, OFF, safeReturnPath, type AuthBackend, type AuthSnapshot, type GroupChoice, type Notice } from './client'
+import { dataStateOf } from './data'
+import { signInMessage } from './messages'
+import type { ClassInfo } from './types'
 
 /** Ask the server this long (seconds) before the context token expires; it renews it. */
 export const RENEW_AHEAD_S = 90
@@ -33,8 +34,16 @@ function choicesOf(x: unknown): GroupChoice[] {
   })
 }
 
+function noticesOf(x: unknown): Notice[] {
+  if (!Array.isArray(x)) return []
+  return x.flatMap((n): Notice[] => {
+    if (typeof n !== 'object' || n === null) return []
+    const o = n as Record<string, unknown>
+    return str(o.id) && str(o.text) ? [{ id: o.id, text: o.text }] : []
+  })
+}
+
 export class UmsAuth implements AuthBackend {
-  readonly provider = 'ums' as const
   private snap: AuthSnapshot = { ...OFF, status: 'loading' }
   private listeners = new Set<() => void>()
   private started: Promise<void> | null = null
@@ -97,32 +106,54 @@ export class UmsAuth implements AuthBackend {
       this.set({
         status: 'signedIn',
         message: null,
-        // `sub` is the UMS person_id; dino user ids became person_ids, so saved work carries over.
-        user: { sub: o.sub, roles: capacityLabels(caps), groupIds: pupilClassIds(caps), isTeacher },
+        // `sub` is the UMS person_id: all of the person's work is keyed on it.
+        // Pupil class ids come from the covered classes (loadGroups), never straight from the token.
+        user: { sub: o.sub, roles: capacityLabels(caps), groupIds: previous?.sub === o.sub ? previous.groupIds : [], isTeacher },
         caps,
         currentGroup: o.grp,
         groupChoices: choicesOf(o.groups),
         name: str(o.name) ? o.name : null,
-        ...(previous?.sub === o.sub ? {} : { groups: [], groupsStatus: 'idle' as const, pupilClassNames: [] }),
+        data: dataStateOf(o.data),
+        notices: noticesOf(o.notices),
+        ...(previous?.sub === o.sub ? {} : { groups: [], groupsStatus: 'idle' as const, pupilClassNames: [], notCovered: false }),
       })
       const ms = Math.max(5_000, (o.exp - RENEW_AHEAD_S) * 1000 - this.d.now())
       this.timer = this.setTimer(() => void this.refresh(), ms)
-      if ((isTeacher || hasCapacity(caps, 'pupil')) && this.snap.groupsStatus === 'idle') void this.loadGroups()
+      // The classes are read again at each renewal: the school may have changed what db-sim covers.
+      if (isTeacher || hasCapacity(caps, 'pupil')) void this.loadGroups()
       return
     }
-    this.set({ ...OFF, status: 'signedOut', message: umsMessage(str(o.message) ? o.message : null) })
+    this.set({ ...OFF, status: 'signedOut', message: signInMessage(str(o.message) ? o.message : null) })
   }
 
   private unreachable() {
-    this.set({ ...OFF, status: 'unreachable', message: umsMessage('unreachable') })
+    this.set({ ...OFF, status: 'unreachable', message: signInMessage('unreachable') })
     this.stopTimer()
     this.timer = this.setTimer(() => void this.refresh(), UMS_RETRY_MS)
   }
 
-  async signIn(returnTo?: string): Promise<void> {
+  async signIn(returnTo?: string, o: { pupilCard?: boolean } = {}): Promise<void> {
     const here = this.d.location()
     const back = safeReturnPath(returnTo ?? here.pathname + here.search)
-    this.d.navigate(`/bff/login?${new URLSearchParams({ returnTo: back === '/auth/callback' ? DEFAULT_RETURN_PATH : back })}`)
+    const q = new URLSearchParams({ returnTo: back === '/auth/callback' ? DEFAULT_RETURN_PATH : back })
+    if (o.pupilCard) q.set('card', '1')
+    this.d.navigate(`/bff/login?${q}`)
+  }
+
+  /** The person closed the notices: they go now, and the server tells UMS they were seen. */
+  async noticesSeen(ids: string[]): Promise<void> {
+    if (!ids.length) return
+    this.set({ notices: this.snap.notices.filter((n) => !ids.includes(n.id)) })
+    try {
+      await this.d.fetch('/bff/notices/seen', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ ids }),
+      })
+    } catch {
+      /* shown once here either way */
+    }
   }
 
   /** The server ends the Keycloak session, then the app session. */
@@ -154,7 +185,7 @@ export class UmsAuth implements AuthBackend {
     }
     if (res.status >= 500 && res.status !== 502) return this.unreachable()
     if (!res.ok) {
-      this.set({ message: umsMessage('failed') })
+      this.set({ message: signInMessage('failed') })
       return
     }
     this.apply(await res.json().catch(() => null))
@@ -167,19 +198,21 @@ export class UmsAuth implements AuthBackend {
       const res = await this.d.fetch('/bff/classes', { credentials: 'same-origin', headers: { accept: 'application/json' } })
       if (res.status === 403) return this.set({ groups: [], groupsStatus: 'ready' })
       if (!res.ok) return this.set({ groups: [], groupsStatus: 'unavailable' })
-      const body = (await res.json()) as { classes?: unknown; pupilClasses?: unknown }
-      const list = (x: unknown): DinoGroup[] =>
+      const body = (await res.json()) as { classes?: unknown; pupilClasses?: unknown; pupilClassIds?: unknown; notCovered?: unknown }
+      const list = (x: unknown): ClassInfo[] =>
         Array.isArray(x)
-          ? x.flatMap((c): DinoGroup[] => {
+          ? x.flatMap((c): ClassInfo[] => {
               if (typeof c !== 'object' || c === null) return []
               const o = c as Record<string, unknown>
               if (!str(o.id) || !str(o.name)) return []
-              return [{ id: o.id, name: o.name, subject: str(o.subject) ? o.subject : null, yearGroup: str(o.yearGroup) ? o.yearGroup : null, pupils: [] }]
+              return [{ id: o.id, name: o.name, subject: str(o.subject) ? o.subject : null, yearGroup: str(o.yearGroup) ? o.yearGroup : null }]
             })
           : []
       const groups = list(body.classes)
-      const pupilClassNames = list(body.pupilClasses).map((g) => g.name)
-      this.set({ groups, groupsStatus: 'ready', pupilClassNames })
+      const pupilClasses = list(body.pupilClasses)
+      // Attempts carry only the pupil classes the school covers for db-sim.
+      const user = this.snap.user ? { ...this.snap.user, groupIds: pupilClasses.map((g) => g.id) } : null
+      this.set({ groups, groupsStatus: 'ready', pupilClassNames: pupilClasses.map((g) => g.name), notCovered: body.notCovered === true, user })
     } catch {
       this.set({ groups: [], groupsStatus: 'unavailable' })
     }

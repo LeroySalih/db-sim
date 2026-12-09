@@ -1,6 +1,6 @@
 // A fake Keycloak realm and a fake UMS for the sign-in server tests: real RS256 keys and JWTs, and a
 // `fetch` that answers the endpoints the server calls. Never touches a network.
-import { b64u, makeKeys, type Keys } from '../auth/fakeDino'
+import { b64u, makeKeys, type Keys } from './keys'
 import type { BffConfig } from '../../server/config'
 
 export const ISSUER = 'https://auth.test/realms/mrsalih'

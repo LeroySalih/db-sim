@@ -12,7 +12,7 @@ export function TaskApp() {
       initialWorkspace={t.session.tasks[t.current.id].workspace}
       restore={t.restore}
       sidebar={<TaskSidebar mountKey={t.mountKey} />}
-      workspaceSaved={t.storageAvailable && !t.saveFailed}
+      workspaceSaved={t.storageAvailable && t.storageKind !== 'guest' && t.storageKind !== 'readOnly' && !t.saveFailed}
     />
   )
 }

@@ -116,7 +116,7 @@ function acquireNamed(name: string): WriterLock {
 export const browserWriterLock: AcquireWriterLock = () => acquireNamed(WRITER_LOCK_NAME)
 
 const perUser = new Map<string, AcquireWriterLock>()
-/** The writer lock of one signed-in DINO user (a separate database, so a separate lock); the same function each time. */
+/** The writer lock of one signed-in person (a separate database, so a separate lock); the same function each time. */
 export function writerLockFor(sub: string): AcquireWriterLock {
   let f = perUser.get(sub)
   if (!f) {

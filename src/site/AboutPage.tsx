@@ -39,16 +39,17 @@ export function AboutPage() {
           <article className="site-card">
             <h2 className="about-card-title">Your work</h2>
             <p>
-              Your work is saved in this browser on this computer. Nothing you type into a database is sent to a server. If you
-              move to another computer, use More → Export progress to take your work with you.
+              Signed in, your work is saved to your school account, so it is there on any computer. As a guest, nothing is
+              saved on the computer you use: use More → Export progress to download your work before you close the page, and
+              Import progress to carry on later.
             </p>
           </article>
           <article className="site-card">
-            <h2 className="about-card-title">Signing in with DINO</h2>
+            <h2 className="about-card-title">Signing in</h2>
             <p>
-              Signing in is optional. When you sign in with your school DINO account, your work is kept in its own space on this
-              computer, separate from anyone else who uses it. Only your DINO user id and class ids are used; your name is shown
-              to you but never stored.
+              Signing in with your school account is optional. Your work is then kept for you on a server in Saudi Arabia,
+              under your school's agreement, keyed on your account's id and class ids only. Your name is shown to you but
+              never stored. Your teacher and your school can download your work.
             </p>
           </article>
         </div>
@@ -62,7 +63,7 @@ export function AboutPage() {
               <h2>Mr Salih</h2>
               <p>
                 Teacher of Technology: Design &amp; Technology, Computer Science and ICT. Database Practice is one of the tools
-                built for his pupils, alongside DINO.
+                built for his pupils.
               </p>
             </div>
             <div className="about-maker-actions">

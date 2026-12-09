@@ -100,10 +100,7 @@ Production builds ignore `?start=` and always open the tasks.
 
 ## Signing in (optional)
 
-Pupils can sign in; work is then kept per user in the browser. `AUTH_PROVIDER` chooses how:
-
-- `dino` (the default): sign in with DINO. Off unless the site is built with `VITE_DINO_ORIGIN`. Client registration values, build settings and the deploy command are in [docs/DINO-SIGN-IN.md](docs/DINO-SIGN-IN.md).
-- `ums`: sign in with the school identity service (Keycloak + UMS) through a small sign-in server in `server/` that keeps the refresh token off the browser. Settings, the Keycloak and UMS registration, and how it works are in [docs/UMS-SIGN-IN.md](docs/UMS-SIGN-IN.md).
+With `AUTH_PROVIDER=ums`, pupils and teachers sign in with the school identity service (Keycloak + UMS) through a small sign-in server in `server/`, and their work is saved on that server. Nothing is kept in the browser: guests work in the open tab and download their work to keep it. With `AUTH_PROVIDER` unset or `off` there is no sign-in. Settings, the Keycloak and UMS registration, and how it works are in [docs/UMS-SIGN-IN.md](docs/UMS-SIGN-IN.md).
 
 ## How the tasks are built
 

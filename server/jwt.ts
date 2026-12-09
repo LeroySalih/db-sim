@@ -2,6 +2,7 @@
 // Pinned to RS256 (never `none`, never HS256), the key must come from the issuer's key set by `kid`,
 // and iss, aud, exp and nbf are checked with 30 seconds of clock skew. Never logs a token.
 import { parseCaps, type Capacity } from '../src/auth/caps.ts'
+import { dataStateOf, type DataState } from '../src/auth/data.ts'
 
 export const SKEW_S = 30
 
@@ -85,7 +86,7 @@ export async function verifyJwt(token: string, jwks: readonly Jwk[], o: VerifyOp
 
 /** What db-sim keeps from a verified UMS context token. */
 export interface ContextClaims {
-  /** UMS person_id. All of a user's work is keyed on this (dino user ids became person_ids). */
+  /** UMS person_id. All of a person's work is keyed on this. */
   sub: string
   /** group_id */
   grp: string
@@ -97,8 +98,7 @@ export interface ContextClaims {
   data: DataState
 }
 
-export type DataState = 'active' | 'pilot' | 'none' | 'read_only'
-export const dataStateOf = (x: unknown): DataState => (x === 'pilot' || x === 'none' || x === 'read_only' ? x : 'active')
+
 
 /** A UMS context token: RS256, typ at+jwt, iss = the UMS origin, aud = db-sim, exp and nbf required. */
 export async function verifyContextToken(token: string, jwks: readonly Jwk[], o: { issuer: string; audience: string; now: number }): Promise<ContextClaims> {

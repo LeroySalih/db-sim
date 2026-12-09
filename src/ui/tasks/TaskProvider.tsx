@@ -8,10 +8,11 @@
 // sidebar) reports each workspace change back here (`onWorkspaceChange`) and registers the app's
 // `commitActive`, `getState` and `confirm` so Check and task switching can use them.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { beforeSignOut } from '../../auth/beforeSignOut'
 import { APP_TITLE } from '../../app/store'
 import { hasUnsavedDesign, type AppRestore, type AppState, type DialogSpec } from '../../app/state'
 import { IMPORT_OTHER_USER_QUESTION } from '../../auth/messages'
-import { buildExport, createMemoryStore, MAX_IMPORT_CHARS, openStore, parseImport, REASON_TOO_LARGE, userDbName, type AcquireWriterLock, type Store } from '../../storage'
+import { buildExport, createMemoryStore, MAX_IMPORT_CHARS, openWorkStore, parseImport, REASON_TOO_LARGE, type AcquireWriterLock, type Store } from '../../storage'
 import { runTaskChecks, type TaskRun } from '../../tasks/run'
 import {
   mergeOrphans,
@@ -39,7 +40,7 @@ export const IMPORT_QUESTION = 'Replace your current progress with the progress 
 export const IMPORT_DONE = 'Progress imported.'
 export const importFailed = (reason: string) => `Progress not imported. ${reason}`
 export const STORAGE_UNAVAILABLE =
-  "Your progress can't be saved in this browser (private browsing?). Use Export progress to keep your work."
+  "Your work couldn't be loaded from your school account, so changes here won't be saved. Use Export progress to keep your work, and reload the page to try again."
 export const SAVE_FAILED = "We couldn't save your latest changes."
 export const ANOTHER_TAB = "Database Practice is open in another tab. Changes in this tab won't be saved — use the other tab."
 export const PRACTICE_UNDONE = 'The practice changes have been undone. Your work is back as it was.'
@@ -74,6 +75,8 @@ export interface TasksApi {
   /** Key for the app subtree: changes on task switch, reset and import (remount). */
   mountKey: string
   storageAvailable: boolean
+  /** Where the work goes: the school account (`server`), this tab only (`guest`), or nowhere (`readOnly`). */
+  storageKind: Store['kind']
   /** Another tab holds the writer lock: this tab works but saves nothing. */
   anotherTab: boolean
   saveFailed: boolean
@@ -161,10 +164,14 @@ function hasProgress(s: TaskSession): boolean {
 
 const currentOf = (taskSet: TaskSet, s: TaskSession): TaskDef => taskSet.tasks.find((t) => t.id === s.currentTaskId) ?? taskSet.tasks[0]
 
-/** The signed-in DINO user whose work this provider holds (absent: the signed-out workspace). */
+/** The signed-in person whose work this provider holds (absent: a guest, nothing kept). */
 export interface TaskIdentity {
+  /** UMS person_id. */
   sub: string
+  /** Their pupil classes that the school covers for db-sim (ids only). */
   groupIds: string[]
+  /** The school's agreement has ended: the work is shown but never saved. */
+  readOnly?: boolean
 }
 
 export function TaskProvider({
@@ -183,8 +190,9 @@ export function TaskProvider({
    */
   startTaskId?: string
   /**
-   * Signed in with DINO: work is kept in this user's own database, and attempts and exports carry their
-   * id and class ids. The caller remounts the provider (`key`) when the user changes.
+   * Signed in: work is kept in this person's school account (the db-sim server), and attempts and
+   * exports carry their id and class ids. Absent: a guest, whose work stays in this tab only. The
+   * caller remounts the provider (`key`) when the person changes.
    */
   identity?: TaskIdentity
   /** Single-writer lock across tabs (main passes `browserWriterLock`); without it this tab always saves. */
@@ -200,7 +208,7 @@ export function TaskProvider({
       const writer = lock ? await lock.acquired : true
       let store: Store
       try {
-        store = given ?? (await openStore(identity ? userDbName(identity.sub) : undefined))
+        store = given ?? (await openWorkStore({ sub: identity?.sub, readOnly: identity?.readOnly }))
       } catch {
         store = createMemoryStore(false)
       }
@@ -225,7 +233,7 @@ export function TaskProvider({
       cancelled = true
       lock?.release()
     }
-  }, [given, taskSet, writerLock, identity?.sub, startTaskId])
+  }, [given, taskSet, writerLock, identity?.sub, identity?.readOnly, startTaskId])
 
   if (!loaded) {
     return (
@@ -354,9 +362,13 @@ function LoadedTasks({
     return p
   }, [store, taskSet])
 
+  // A guest's work is in this tab only: leaving with changes not yet downloaded asks first.
+  const changes = useRef(0)
+  const downloadedAt = useRef(0)
   const markDirty = useCallback((id?: string) => {
     if (id !== undefined) dirty.current.add(id)
     metaDirty.current = true
+    changes.current += 1
   }, [])
 
   /** Saves shortly after a change: AUTOSAVE_MS after the last one, at most AUTOSAVE_MAX_WAIT_MS after the first. */
@@ -390,11 +402,13 @@ function LoadedTasks({
     }
     const onPageHide = () => void persistNow()
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!store.available || !unsaved()) return
+      const guestUnsaved = store.kind === 'guest' && changes.current > downloadedAt.current
+      if (!guestUnsaved && (!store.available || store.kind === 'guest' || !unsaved())) return
       void persistNow()
       e.preventDefault()
       e.returnValue = '' // older browsers need this as well
     }
+    const offSignOut = store.kind === 'server' ? beforeSignOut(persistNow) : () => {}
     document.addEventListener('visibilitychange', onHide)
     window.addEventListener('pagehide', onPageHide)
     window.addEventListener('beforeunload', onBeforeUnload)
@@ -402,6 +416,7 @@ function LoadedTasks({
       document.removeEventListener('visibilitychange', onHide)
       window.removeEventListener('pagehide', onPageHide)
       window.removeEventListener('beforeunload', onBeforeUnload)
+      offSignOut()
       void persistNow()
     }
   }, [persistNow, store, unsaved])
@@ -516,7 +531,7 @@ function LoadedTasks({
             setCheckView({ kind: 'run', taskId: task.id, run })
             return run
           }
-          // Signed in: the attempt carries who made it (their DINO id) and their classes, for a later phase.
+          // Signed in: the attempt carries who made it (their UMS person_id) and their classes, for a later phase.
           const stamped = identity ? { ...run, event: { ...run.event, userId: identity.sub, ...(identity.groupIds.length ? { groupIds: identity.groupIds } : {}) } } : run
           setSession(recordAttempt(sessionRef.current, task.id, stamped, nowIso()))
           markDirty(task.id)
@@ -630,6 +645,7 @@ function LoadedTasks({
         if (app && !(await commitApp(app))) return
         syncFromApp()
         downloadExport(buildExport(toSavedProgress(sessionRef.current, taskSet), identity))
+        downloadedAt.current = changes.current
       }),
     [commitApp, exclusive, identity, syncFromApp, taskSet],
   )
@@ -655,7 +671,7 @@ function LoadedTasks({
           return false
         }
         syncFromApp()
-        // A file another DINO account exported is never swapped in silently, even over empty work.
+        // A file another account exported is never swapped in silently, even over empty work.
         if (identity && parsed.fromUser && parsed.fromUser !== identity.sub && !(await ask(IMPORT_OTHER_USER_QUESTION))) return false
         if (hasProgress(sessionRef.current) && !(await ask(IMPORT_QUESTION))) return false
         // Progress of lessons hidden right now is kept (the pupil cannot see it to choose to replace it).
@@ -730,6 +746,7 @@ function LoadedTasks({
       current,
       mountKey,
       storageAvailable: store.available,
+      storageKind: store.kind,
       anotherTab,
       saveFailed,
       checkView,

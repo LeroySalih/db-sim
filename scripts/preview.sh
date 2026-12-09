@@ -16,6 +16,8 @@ check /healthz
 check /
 check /lessons
 check /bff/healthz
+# The work store is on the preview's own volume.
+compose exec -T bff node --experimental-strip-types --disable-warning=ExperimentalWarning server/admin.ts counts || { echo "FAILED  work store"; exit 1; }
 # Old preview images pile up with every push: drop the ones no container uses (never volumes).
 docker image prune -f >/dev/null 2>&1 || true
 echo "OK: preview is up at commit $(git rev-parse --short HEAD)"

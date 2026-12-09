@@ -55,31 +55,8 @@ async function setProperty(page: Page, label: string, value: string) {
   await expect(box).toHaveValue(value)
 }
 
-/** What the app has saved in IndexedDB (read in the page, as the app wrote it). */
-async function savedInBrowser(page: Page): Promise<{ meta: { currentTaskId?: string } | null; tasks: Record<string, { passed: boolean; hintsShown: number; json: string }> }> {
-  return page.evaluate(
-    () =>
-      new Promise((resolve, reject) => {
-        const open = indexedDB.open('database-practice', 1)
-        open.onerror = () => reject(open.error)
-        open.onsuccess = () => {
-          const db = open.result
-          const tx = db.transaction(['tasks', 'meta'], 'readonly')
-          const all = tx.objectStore('tasks').getAll()
-          const meta = tx.objectStore('meta').get('meta')
-          tx.oncomplete = () => {
-            const tasks: Record<string, { passed: boolean; hintsShown: number; json: string }> = {}
-            for (const t of all.result as { taskId: string; passed: boolean; hintsShown: number }[]) {
-              tasks[t.taskId] = { passed: t.passed, hintsShown: t.hintsShown, json: JSON.stringify(t) }
-            }
-            db.close()
-            resolve({ meta: (meta.result as { currentTaskId?: string } | undefined) ?? null, tasks })
-          }
-          tx.onerror = () => reject(tx.error)
-        }
-      }),
-  )
-}
+/** The IndexedDB databases in this browser (there must be none: nothing is kept in the browser). */
+const browserDatabases = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
 
 // No uncaught errors or console errors in any task workflow.
 const pageErrors = new WeakMap<Page, string[]>()
@@ -119,7 +96,7 @@ test('task 2: Check fails with the specific message, then passes once the key is
   await expect(sidebar(page).getByText(`1 of ${TOTAL_TASKS} done`)).toBeVisible()
 })
 
-test('task 4: work is kept across a task switch and restored after a reload', async ({ page }) => {
+test('task 4: work is kept across a task switch', async ({ page }) => {
   await openTasks(page)
   await selectTask(page, 4)
   await openDesign(page, 'tblBooks')
@@ -142,25 +119,11 @@ test('task 4: work is kept across a task switch and restored after a reload', as
   await fieldRow(page, 'tblBooks', 'Price').click()
   await expect(fieldProperty(page, 'Validation Rule')).toHaveValue('Between 0 And 50')
 
-  // Wait until the browser holds the work (saves are asynchronous), then reload.
-  await expect
-    .poll(async () => {
-      const s = await savedInBrowser(page)
-      return s.meta?.currentTaskId === 't04' && s.tasks.t04?.passed === true && s.tasks.t04.json.includes('Between 0 And 50')
-    })
-    .toBe(true)
-  await page.reload()
-  await expect(sidebar(page).getByText(`Task 4 of ${TOTAL_TASKS}`)).toBeVisible()
-  await expect(sidebar(page).getByText(`1 of ${TOTAL_TASKS} done`)).toBeVisible()
-  await expect(taskButton(page, 4)).toHaveAccessibleName(/, done$/)
-  await openDesign(page, 'tblBooks')
-  await fieldRow(page, 'tblBooks', 'Price').click()
-  await expect(fieldProperty(page, 'Validation Rule')).toHaveValue('Between 0 And 50')
-  await expect(fieldProperty(page, 'Validation Text')).toHaveValue('Price must be between £0 and £50')
 })
 
-test('an edit survives an immediate reload (the pagehide flush)', async ({ page }) => {
+test('signed out, nothing is kept in the browser: leaving with work not downloaded asks first, and a reload starts afresh', async ({ page }) => {
   await openTasks(page)
+  await expect(sidebar(page).getByText('Nothing is saved on this computer. Download your work before you close the page.')).toBeVisible()
   await navPane(page).getByText('tblMembers', { exact: true }).dblclick()
   const first = page.getByRole('grid', { name: 'tblMembers', exact: true }).getByRole('row').nth(1)
   await cell(first, 1).click()
@@ -168,15 +131,18 @@ test('an edit survives an immediate reload (the pagehide flush)', async ({ page 
   await page.keyboard.type('Zed')
   await page.keyboard.press('ArrowDown') // leaving the record saves it in the workspace
   await expect(cell(first, 1)).toHaveText('Zed')
-  // The page may ask "Leave site?" while the change is still being saved: leave anyway (the worst
-  // case), and prove the page really was reloaded.
-  page.on('dialog', (d) => void (d.type() === 'beforeunload' ? d.accept() : d.dismiss()))
-  await page.evaluate(() => Object.assign(window, { beforeReload: true }))
+  await page.waitForTimeout(400)
+  expect(await browserDatabases(page)).toEqual([])
+  let asked = false
+  page.on('dialog', (d) => {
+    if (d.type() === 'beforeunload') asked = true
+    void d.accept()
+  })
   await page.reload()
+  expect(asked).toBe(true)
   await expect(sidebar(page).getByText(`Task 1 of ${TOTAL_TASKS}`)).toBeVisible()
-  expect(await page.evaluate(() => 'beforeReload' in window)).toBe(false)
   await navPane(page).getByText('tblMembers', { exact: true }).dblclick()
-  await expect(cell(page.getByRole('grid', { name: 'tblMembers', exact: true }).getByRole('row').nth(1), 1)).toHaveText('Zed')
+  await expect(cell(page.getByRole('grid', { name: 'tblMembers', exact: true }).getByRole('row').nth(1), 1)).not.toHaveText('Zed')
 })
 
 test('task 10: an unsaved query gives the save message; the saved query passes', async ({ page }) => {
@@ -296,25 +262,3 @@ test('Export downloads the progress file and Import of that file restores progre
   await expect(sidebar(page).getByText('Progress imported.')).toBeVisible()
 })
 
-test('a second tab says it is open elsewhere and saves nothing; the first tab keeps saving', async ({ page, context }) => {
-  await openTasks(page)
-  await sideButton(page, /^Hint/).click()
-  await expect
-    .poll(async () => (await savedInBrowser(page)).tasks.t01?.hintsShown)
-    .toBe(1)
-  const second = await context.newPage()
-  await openTasks(second)
-  await expect(sidebar(second).getByRole('status').filter({ hasText: 'Database Practice is open in another tab.' })).toBeVisible()
-  await expect(sidebar(second).getByText('Hint 1 of 3')).toBeVisible() // it shows the saved work
-  await sideButton(second, /^Hint/).click()
-  await sideButton(second, /^Hint/).click()
-  await expect(sidebar(second).getByText('Hint 3 of 3')).toBeVisible()
-  expect((await savedInBrowser(second)).tasks.t01?.hintsShown).toBe(1) // not saved from the second tab
-  // The first tab has no banner and still saves (its own count: 2, not the second tab's 3).
-  await expect(sidebar(page).getByText('Database Practice is open in another tab.')).toBeHidden()
-  await sideButton(page, /^Hint/).click()
-  await expect
-    .poll(async () => (await savedInBrowser(page)).tasks.t01?.hintsShown)
-    .toBe(2)
-  await second.close()
-})

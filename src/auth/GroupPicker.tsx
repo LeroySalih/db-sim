@@ -1,11 +1,11 @@
 // UMS sign-in: an account with a person in several groups (schools) picks one. A context token is for
 // one person in one group, so the choice decides whose work is opened. Group and school names only.
 import { CURRENT_GROUP, PICK_GROUP_HEADING, PICK_GROUP_INTRO, SIGN_OUT_LABEL } from './messages'
-import { useDinoSession } from './react'
+import { useSignIn } from './react'
 import './account.css'
 
 export function GroupPicker({ heading = PICK_GROUP_HEADING, intro = PICK_GROUP_INTRO }: { heading?: string; intro?: string | null }) {
-  const s = useDinoSession()
+  const s = useSignIn()
   return (
     <section className="group-picker" aria-label={heading}>
       <h2>{heading}</h2>

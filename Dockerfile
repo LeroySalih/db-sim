@@ -7,20 +7,19 @@ RUN npm ci
 COPY . .
 # Vite inlines VITE_* values into the bundle at BUILD time, so changing them needs a rebuild
 # (docker compose up -d --build). Public settings only; there is no secret in this site.
-# AUTH_PROVIDER: dino (default) or ums. With dino, an empty VITE_DINO_ORIGIN = sign-in is off.
-ARG AUTH_PROVIDER=dino
-ARG VITE_DINO_ORIGIN=
-ARG VITE_DINO_CLIENT_ID=db-sim
-ARG VITE_DINO_AUDIENCE=db-sim
-ENV VITE_AUTH_PROVIDER=$AUTH_PROVIDER VITE_DINO_ORIGIN=$VITE_DINO_ORIGIN VITE_DINO_CLIENT_ID=$VITE_DINO_CLIENT_ID VITE_DINO_AUDIENCE=$VITE_DINO_AUDIENCE
+# AUTH_PROVIDER: ums = sign in with school accounts (Keycloak + UMS); anything else = sign-in off.
+ARG AUTH_PROVIDER=off
+ENV VITE_AUTH_PROVIDER=$AUTH_PROVIDER
 RUN npm run build
 
-# The sign-in server. Secrets come from the environment at run time, never from the image.
+# The sign-in server, which also keeps signed-in pupils' work (SQLite in /data, a Docker volume).
+# Secrets come from the environment at run time, never from the image.
 FROM node:22-alpine AS bff
 WORKDIR /app
+RUN mkdir -p /data && chown node:node /data
 COPY server ./server
-COPY src/auth/caps.ts ./src/auth/caps.ts
-ENV NODE_ENV=production PORT=8090
+COPY src/auth/caps.ts src/auth/data.ts ./src/auth/
+ENV NODE_ENV=production PORT=8090 DB_SIM_DATA_DIR=/data
 USER node
 EXPOSE 8090
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \

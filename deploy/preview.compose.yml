@@ -1,7 +1,6 @@
 # The preview copy on the coding server (db-sim-preview.mr-salih.org), laid over ../compose.yml by
-# scripts/preview.sh. It shows the newest pushed claude/* branch. db-sim keeps no data on the
-# server (pupils' work is in their own browser), so the preview's "made-up data" is the built-in
-# library scenario and whatever you type into it there.
+# scripts/preview.sh. It shows the newest pushed claude/* branch. Signed-in work typed into the
+# preview is kept in the preview's own volume (db-sim-preview_db-sim-data), never the live one.
 # Its own project, container names, image tags and no host port: coding's Cloudflare tunnel
 # reaches db-sim-preview-web:8080 on the dino-app network. nginx sends /bff/ to the preview's own
 # sign-in server, never the live one. Settings (sign-in) come from the preview folder's own .env.

@@ -9,9 +9,10 @@
 //      read from UMS. Sign-out ends the Keycloak session first, then this one.
 // Everything is a Web Request -> Response function with fetch and the clock injected, so the tests
 // drive it against a fake Keycloak and a fake UMS. Never logs or returns a token, code or secret.
-import { capacityOf } from '../src/auth/caps.ts'
+import { capacityOf, schoolAdminCapFor, teacherCapFor, type Capacity } from '../src/auth/caps.ts'
 import type { BffConfig } from './config.ts'
 import { headerKid, TokenError, verifyContextToken, verifyIdToken, type ContextClaims, type Jwk } from './jwt.ts'
+import { BadInput, TooLarge, type Scope, type WorkStore } from './store.ts'
 
 export const COOKIE = 'dbsim_session'
 /** Renew the context token when it has less than this left (the browser asks 90 s before expiry). */
@@ -69,7 +70,7 @@ interface Session {
    * The person's pupil classes that the school's choice covers for db-sim (`licensed` true or null),
    * and whether they are a pupil whose classes are all left out. Read with the classes; ids only.
    */
-  covered?: { pupilClassIds: string[]; noneCovered: boolean }
+  covered?: { pupilClassIds: string[]; teacherClassIds: string[]; noneCovered: boolean }
   flash?: MessageCode
 }
 
@@ -94,6 +95,8 @@ export interface BffDeps {
   config: BffConfig
   fetch: typeof fetch
   now: () => number
+  /** Signed-in pupils' work (server/store.ts). Without it the /bff/work routes answer 503. */
+  store?: WorkStore | null
 }
 
 /** Keycloak or UMS could not be reached (network error or 5xx): keep the session, try later. */
@@ -385,6 +388,8 @@ export function createBff(deps: BffDeps) {
       nonce: s.pending!.nonce,
       code_challenge: await sha256(verifier),
       code_challenge_method: 'S256',
+      // "Sign in with pupil card": Keycloak shows the school code + pupil ID + PIN form.
+      ...(url.searchParams.get('card') === '1' ? { pupil_login: 'pin', prompt: 'login' } : {}),
     }).toString()
     return redirect(to.toString(), cookieFor(s))
   }
@@ -528,28 +533,161 @@ export function createBff(deps: BffDeps) {
     const teaches = capacityOf(ctx.claims.caps, 'teacher') !== null
     const learns = capacityOf(ctx.claims.caps, 'pupil') !== null
     if (!teaches && !learns) return json(403, { error: 'no_classes' })
-    let res: { status: number; json: Record<string, unknown> }
+    let all: Record<string, unknown>[]
     try {
-      res = await ums('/v1/me/classes', ctx.token)
-    } catch {
-      return json(503, { error: 'unreachable' })
+      all = await readClasses(s)
+    } catch (e) {
+      return json(e instanceof Down ? 503 : 502, { error: e instanceof Down ? 'unreachable' : 'unavailable' })
     }
-    if (res.status !== 200 || !Array.isArray(res.json.classes)) return json(502, { error: 'unavailable' })
     const str = (x: unknown) => (typeof x === 'string' && x ? x : null)
-    const all = res.json.classes as unknown[]
-    // The school's choice for db-sim: licensed false = not covered (left out); true or null = covered.
-    const covered = (o: Record<string, unknown>) => o.licensed !== false
-    const ofRole = (role: 'teacher' | 'pupil') =>
-      all.filter((c): c is Record<string, unknown> => typeof c === 'object' && c !== null && (c as Record<string, unknown>).role === role && !!str((c as Record<string, unknown>).id))
-    const pupilAll = ofRole('pupil')
-    s.covered = { pupilClassIds: pupilAll.filter(covered).map((o) => o.id as string), noneCovered: learns && pupilAll.length > 0 && !pupilAll.some(covered) }
     const pick = (role: 'teacher' | 'pupil') =>
-      ofRole(role).flatMap((o) => {
-        if (!covered(o)) return []
+      all.flatMap((o) => {
+        if (o.role !== role || !covered(o)) return []
         const year = typeof o.year_group === 'number' ? String(o.year_group) : str(o.year_group)
         return [{ id: o.id as string, name: str(o.name) ?? str(o.code) ?? 'Class', code: str(o.code), subject: str(o.subject), yearGroup: year }]
       })
-    return json(200, { classes: teaches ? pick('teacher') : [], pupilClasses: learns ? pick('pupil') : [], notCovered: s.covered.noneCovered })
+    return json(200, { classes: teaches ? pick('teacher') : [], pupilClasses: learns ? pick('pupil') : [], notCovered: s.covered!.noneCovered })
+  }
+
+  /** The school's choice for db-sim: licensed false = not covered (left out); true or null = covered. */
+  const covered = (o: Record<string, unknown>) => o.licensed !== false
+
+  /**
+   * GET /v1/me/classes for this person, and which of their classes the school covers for db-sim
+   * (kept in the session as ids only, read again with every call). Down when UMS can't be reached.
+   */
+  async function readClasses(s: Session): Promise<Record<string, unknown>[]> {
+    const res = await ums('/v1/me/classes', s.ctx!.token)
+    if (res.status !== 200 || !Array.isArray(res.json.classes)) throw new Refused('failed')
+    const all = (res.json.classes as unknown[]).filter(
+      (c): c is Record<string, unknown> => typeof c === 'object' && c !== null && typeof (c as Record<string, unknown>).id === 'string' && !!(c as Record<string, unknown>).id,
+    )
+    const ofRole = (r: string) => all.filter((o) => o.role === r)
+    const pupilAll = ofRole('pupil')
+    const learns = capacityOf(s.ctx!.claims.caps, 'pupil') !== null
+    s.covered = {
+      pupilClassIds: pupilAll.filter(covered).map((o) => o.id as string),
+      teacherClassIds: ofRole('teacher').filter(covered).map((o) => o.id as string),
+      noneCovered: learns && pupilAll.length > 0 && !pupilAll.some(covered),
+    }
+    return all
+  }
+
+  // ---- signed-in work (server/store.ts) ----------------------------------------------------------
+
+  /** The ids the person's work is filed under: person, group, school and covered pupil classes. */
+  function scopeOf(s: Session): Scope {
+    const c = s.ctx!.claims
+    const pupil = capacityOf(c.caps, 'pupil')
+    const withSchool = c.caps.find((x): x is Extract<Capacity, { school: string }> => 'school' in x)
+    return { personId: c.sub, groupId: c.grp, schoolId: pupil?.school ?? withSchool?.school ?? null, classIds: s.covered?.pupilClassIds ?? [] }
+  }
+
+  /** A signed-in session with a fresh context token, or the response to send instead. */
+  async function signedIn(req: Request, write: boolean): Promise<Session | Response> {
+    if (!deps.store) return json(503, { error: 'unavailable' })
+    if (write && !sameOrigin(req)) return json(403, { error: 'origin' })
+    const s = find(req)
+    if (!s?.ctx) return json(401, { error: 'signed_out' })
+    try {
+      await freshContext(s)
+      if (s.covered === undefined && capacityOf(s.ctx.claims.caps, 'pupil')) await readClasses(s)
+    } catch (e) {
+      if (e instanceof Down) return json(503, { error: 'unreachable' })
+      if (e instanceof Refused && e.code === 'failed') return json(502, { error: 'unavailable' })
+      await endWith(s, e)
+      return json(401, { error: 'signed_out' }, cookieFor(null))
+    }
+    if (write) {
+      // The school's agreement has ended: one check here refuses every write (reads and exports still work).
+      if (s.ctx.claims.data === 'read_only') return json(403, { error: 'school_read_only' })
+      // A pupil whose classes the school has all left out of db-sim.
+      if (s.covered?.noneCovered) return json(403, { error: 'class_not_covered' })
+    }
+    return s
+  }
+
+  async function work(req: Request, path: string): Promise<Response> {
+    const store = deps.store
+    const write = req.method !== 'GET'
+    const s = await signedIn(req, write)
+    if (s instanceof Response) return s
+    const scope = scopeOf(s)
+    try {
+      if (req.method === 'GET' && path === '/bff/work') return json(200, { work: store!.load(scope.personId) })
+      if (req.method === 'DELETE' && path === '/bff/work') {
+        store!.clearAll(scope)
+        return json(200, { ok: true })
+      }
+      if (req.method === 'PUT' && path === '/bff/work/meta') {
+        store!.saveMeta(scope, await req.text())
+        return json(200, { ok: true })
+      }
+      const m = /^\/bff\/work\/tasks\/([^/]+)$/.exec(path)
+      if (m) {
+        const id = decodeURIComponent(m[1])
+        if (req.method === 'PUT') store!.saveTask(scope, id, await req.text())
+        else if (req.method === 'DELETE') store!.clearTask(scope, id)
+        else return json(405, { error: 'method' })
+        return json(200, { ok: true })
+      }
+      return json(404, { error: 'not_found' })
+    } catch (e) {
+      if (e instanceof TooLarge) return json(413, { error: 'too_large' })
+      if (e instanceof BadInput || e instanceof SyntaxError || e instanceof URIError) return json(400, { error: 'bad_request' })
+      throw e
+    }
+  }
+
+  /**
+   * Exports of db-sim's own work, keyed on UMS ids (no names): a pupil's own (no parameters), a
+   * teacher's class (`?class=<id>`), or a school admin's whole school (`?school=<id>`). One capacity
+   * decides each, and every export is audited (ids and counts only). They work when read-only too.
+   */
+  async function exportWork(req: Request): Promise<Response> {
+    const s = await signedIn(req, false)
+    if (s instanceof Response) return s
+    const store = deps.store!
+    const c = s.ctx!.claims
+    const q = new URL(req.url).searchParams
+    const classId = q.get('class')
+    const schoolId = q.get('school')
+    let capacity: string
+    let people
+    let target: string
+    if (classId) {
+      const cap = c.caps.find((x) => x.r === 'teacher' && (x.classes === '*' ? x.school === (schoolId ?? x.school) : x.classes.includes(classId)))
+      const school = schoolId ?? (cap && 'school' in cap ? cap.school : null)
+      const teacher = school ? teacherCapFor(c.caps, { id: classId, school }) : null
+      if (!teacher) return json(403, { error: 'forbidden' })
+      if (s.covered === undefined) {
+        try {
+          await readClasses(s)
+        } catch {
+          return json(503, { error: 'unreachable' })
+        }
+      }
+      if (!s.covered!.teacherClassIds.includes(classId)) return json(403, { error: 'class_not_covered' })
+      capacity = `teacher:class:${classId}`
+      target = `class:${classId}`
+      people = store.workOfClass(c.grp, teacher.school, classId)
+    } else if (schoolId) {
+      if (!schoolAdminCapFor(c.caps, schoolId)) return json(403, { error: 'forbidden' })
+      capacity = `school_admin:school:${schoolId}`
+      target = `school:${schoolId}`
+      people = store.workOfSchool(c.grp, schoolId)
+    } else {
+      const own = store.load(c.sub)
+      capacity = `self:person:${c.sub}`
+      target = `person:${c.sub}`
+      people = own ? [{ personId: c.sub, classIds: s.covered?.pupilClassIds ?? [], ...own }] : []
+    }
+    store.audit(c.sub, capacity, 'export', target, people.length)
+    const body = JSON.stringify({ app: 'database-practice', kind: 'export', scope: target, groupId: c.grp, exportedAt: new Date(deps.now()).toISOString(), people }, null, 2)
+    return new Response(body, {
+      status: 200,
+      headers: { ...noStore, 'content-type': 'application/json', 'content-disposition': `attachment; filename="database-practice-${target.replace(/[^A-Za-z0-9-]/g, '-')}.json"` },
+    })
   }
 
   /** Ends the Keycloak session, then this one. */
@@ -581,6 +719,8 @@ export function createBff(deps: BffDeps) {
       if (req.method === 'GET' && path === '/bff/classes') return await classes(req)
       if (req.method === 'POST' && path === '/bff/logout') return await logout(req)
       if (req.method === 'POST' && path === '/bff/notices/seen') return await noticesSeen(req)
+      if (path === '/bff/work' || path.startsWith('/bff/work/')) return await work(req, path)
+      if (req.method === 'GET' && path === '/bff/export') return await exportWork(req)
       return json(404, { error: 'not_found' })
     } catch {
       return json(500, { error: 'internal' })

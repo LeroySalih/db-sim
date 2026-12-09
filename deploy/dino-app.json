@@ -1,7 +1,7 @@
 {
   "name": "db-sim",
   "repo": "LeroySalih/db-sim",
-  "description": "Database Practice (db-sim.mr-salih.org): live, follows prod. Pull, build, checks on :8085, back to the previous images on failure.",
+  "description": "Database Practice (db-sim.mr-salih.org): live, follows prod. Copies the work store, pulls, builds, checks on :8085, back to the previous images on failure. Signed-in work is in the db-sim_db-sim-data volume.",
   "approvers": ["LeroySalih"],
   "prod": {
     "server": "dino",
@@ -15,7 +15,7 @@
       "PUBLIC_ORIGIN": "https://db-sim.mr-salih.org"
     },
     "secrets": ["DB_SIM_OIDC_SECRET"],
-    "withoutSecrets": { "AUTH_PROVIDER": "dino", "VITE_DINO_ORIGIN": "https://dino.mr-salih.org" }
+    "withoutSecrets": { "AUTH_PROVIDER": "off" }
   },
   "preview": {
     "server": "coding",
@@ -29,7 +29,7 @@
       "PUBLIC_ORIGIN": "https://db-sim-preview.mr-salih.org"
     },
     "secrets": ["DB_SIM_OIDC_SECRET"],
-    "withoutSecrets": { "AUTH_PROVIDER": "dino", "VITE_DINO_ORIGIN": "" }
+    "withoutSecrets": { "AUTH_PROVIDER": "off" }
   },
   "keycloak": {
     "client": "db-sim",

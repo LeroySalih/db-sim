@@ -16,3 +16,7 @@
 .account-panel .group-picker { margin: 0; padding: 0; max-width: none; }
 .account-panel .group-picker h2 { font-size: 13px; }
 .account-panel .group-picker .account-btn { font-size: 12px; padding: 4px 8px; }
+/* The school's agreement or class choice (read-only, no agreement, class not covered): one line on every page. */
+.school-banner { background: #fff4ce; color: #3b2f00; border-bottom: 1px solid #e0c96b; padding: 6px 12px; font-size: 13px; text-align: center; }
+.notice-list { margin: 0; padding-left: 18px; }
+.notice-list li + li { margin-top: 6px; }

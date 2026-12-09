@@ -63,28 +63,6 @@ async function setKey(page: Page, table: string, field: string) {
   await page.keyboard.press('ControlOrMeta+s')
 }
 
-/** The saved record of one task in IndexedDB (as the app wrote it), or null. */
-async function savedTask(page: Page, taskId: string): Promise<{ passed: boolean; selfChecks?: string[] } | null> {
-  return page.evaluate(
-    (id) =>
-      new Promise((resolve, reject) => {
-        const open = indexedDB.open('database-practice', 1)
-        open.onerror = () => reject(open.error)
-        open.onsuccess = () => {
-          const db = open.result
-          const tx = db.transaction(['tasks'], 'readonly')
-          const get = tx.objectStore('tasks').get(id)
-          tx.oncomplete = () => {
-            db.close()
-            resolve((get.result as { passed: boolean; selfChecks?: string[] } | undefined) ?? null)
-          }
-          tx.onerror = () => reject(tx.error)
-        }
-      }),
-    taskId,
-  )
-}
-
 // No uncaught errors or console errors.
 const pageErrors = new WeakMap<Page, string[]>()
 test.beforeEach(({ page }) => {
@@ -128,7 +106,7 @@ test('its text and picture render, and the criteria start "not checked yet"', as
   await expect(sidebar(page)).toContainText('Right-click the table in the Navigation Pane and choose Design View.')
 })
 
-test('doing the exercise and pressing Check ticks the criteria and the lesson; progress survives a reload', async ({ page }) => {
+test('doing the exercise and pressing Check ticks the criteria and the lesson', async ({ page }) => {
   await openLesson(page)
   await sideButton(page, 'Check').click()
   await expect(criterion(page, 'tblBooks has BookID as its primary key.')).toContainText('not passed')
@@ -154,22 +132,7 @@ test('doing the exercise and pressing Check ticks the criteria and the lesson; p
   await expect(sidebar(page).getByText(`1 of ${TOTAL_TASKS} done`)).toBeVisible()
   await criteria(page).getByRole('checkbox', { name: /^I can explain why a primary key/ }).check()
 
-  // Wait until the browser holds the result (saves are asynchronous), then reload.
-  await expect
-    .poll(async () => {
-      const t = await savedTask(page, LESSON_TASK_ID)
-      return t?.passed === true && (t.selfChecks ?? []).includes('explain')
-    })
-    .toBe(true)
-  await page.reload()
-  await expect(sidebar(page).getByRole('heading', { name: 'Choose a primary key' })).toBeVisible()
-  await expect(lessonButton(page)).toHaveAccessibleName(/, done$/)
-  await expect(sidebar(page).getByText(`1 of ${TOTAL_TASKS} done`)).toBeVisible()
   await expect(criteria(page).getByRole('checkbox', { name: /^I can explain why a primary key/ })).toBeChecked()
-  // The pupil's work is kept: both keys are still set.
-  await navPane(page).getByText('tblMembers', { exact: true }).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Design View' }).click()
-  await expect(page.getByRole('grid', { name: 'Fields of tblMembers' }).getByRole('row').nth(1).getByText('Primary key')).toBeAttached()
 })
 
 test('script and event-handler payloads in a lesson file do not run, and the safe text still shows', async ({ page }) => {

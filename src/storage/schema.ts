@@ -36,8 +36,14 @@ export interface MetaRecord {
 }
 
 export interface Store {
-  /** false = in-memory fallback (nothing survives a reload). */
+  /** false = the work could not be loaded or can't be saved right now (nothing survives a reload). */
   available: boolean
+  /**
+   * Where the work goes: `server` = the signed-in person's school account (the db-sim server);
+   * `guest` = this tab's memory only (nothing is kept in the browser); `readOnly` = the school's
+   * agreement has ended (shown, never saved). Absent = a test or memory store.
+   */
+  kind?: 'server' | 'guest' | 'readOnly'
   load(): Promise<SavedProgress | null>
   saveTask(t: SavedTask): Promise<void>
   saveMeta(m: MetaRecord): Promise<void>
@@ -95,7 +101,7 @@ export function boundOrphanTasks(tasks: Iterable<[string, SavedTask]>): Record<s
 /** At most this many self-check ticks are kept per saved task (a lesson has at most 12 criteria). */
 export const MAX_SELF_CHECKS = 50
 
-export type ProgressResult = { ok: true; progress: SavedProgress; /** DINO user id the file was exported by, when it says. */ fromUser?: string } | { ok: false; reason: string }
+export type ProgressResult = { ok: true; progress: SavedProgress; /** UMS person_id the file was exported by, when it says. */ fromUser?: string } | { ok: false; reason: string }
 
 export const REASON_SHAPE = "That file is damaged or incomplete, so it can't be used."
 export const REASON_NEWER = 'That progress was saved by a newer version of this app. Update the app, then try again.'
@@ -155,7 +161,7 @@ export function cleanEvent(e: unknown): AttemptEvent | null {
     taskSetId: e.taskSetId, taskSetVersion: e.taskSetVersion, taskId: e.taskId, timestamp: e.timestamp, passed: e.passed,
     failedCheckIds: e.failedCheckIds, unsureCheckIds: e.unsureCheckIds, misconceptionIds: e.misconceptionIds,
   }
-  // Optional (DINO sign-in): who made the attempt and in which classes. Short strings only.
+  // Optional (signed in): who made the attempt and in which classes. Short strings only.
   if (isStr(e.userId) && e.userId.length > 0 && e.userId.length <= 128) out.userId = e.userId
   if (Array.isArray(e.groupIds)) {
     const ids = e.groupIds.filter((g): g is string => isStr(g) && g.length > 0 && g.length <= 128).slice(0, 50)
@@ -195,5 +201,32 @@ export function validateProgress(x: unknown, taskSet: TaskSet): ProgressResult {
     return { ok: true, progress }
   } catch {
     return { ok: false, reason: REASON_SHAPE }
+  }
+}
+
+/** Saved tasks and a meta record (as the server or an old browser store holds them) as SavedProgress, or null. */
+export function progressFrom(rawTasks: Record<string, unknown>, metaRaw: unknown): SavedProgress | null {
+  const tasks: Record<string, SavedTask> = {}
+  for (const [k, v] of Object.entries(rawTasks)) {
+    const t = cleanSavedTask(v)
+    if (t && t.taskId === k && isOrphanTaskId(k)) tasks[k] = t
+  }
+  let meta: MetaRecord = { currentTaskId: null, events: [] }
+  if (isObj(metaRaw)) {
+    const m = metaRaw
+    meta = {
+      currentTaskId: isStr(m.currentTaskId) ? m.currentTaskId : null,
+      events: Array.isArray(m.events) ? m.events.map(cleanEvent).filter((e): e is AttemptEvent => e !== null) : [],
+      taskSetId: isStr(m.taskSetId) ? m.taskSetId : undefined,
+      taskSetVersion: isNum(m.taskSetVersion) ? m.taskSetVersion : undefined,
+    }
+  } else if (Object.keys(tasks).length === 0) {
+    return null
+  }
+  return {
+    schemaVersion: 1,
+    taskSetId: meta.taskSetId ?? meta.events[0]?.taskSetId ?? '',
+    taskSetVersion: meta.taskSetVersion ?? meta.events[0]?.taskSetVersion ?? 0,
+    tasks, events: meta.events, currentTaskId: meta.currentTaskId,
   }
 }

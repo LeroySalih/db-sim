@@ -5,8 +5,8 @@
 #   2. rebuild and restart the containers, then wait until the site, a key page and the sign-in
 #      server answer; if they don't, roll back to the previous images and still exit non-zero, so
 #      the dashboard reports the deploy as failed
-#   3. remove dangling images (never volumes; db-sim keeps no data on the server anyway: pupils'
-#      work is in their own browser)
+#   3. remove dangling images (never volumes: the db-sim-data volume holds signed-in pupils' work)
+# Before the restart, a copy of the work store is made in the volume (/data/backups/db-sim-predeploy.sqlite).
 #
 # Usage: bash scripts/deploy.sh   (from anywhere; it works in the repo it lives in)
 set -euo pipefail
@@ -39,6 +39,11 @@ main() {
     docker tag db-sim-bff:latest db-sim-bff:previous
     had_images=1
   fi
+  # (Versions before the server kept any work have no server/admin.ts and nothing to copy.)
+  if docker ps --format '{{.Names}}' | grep -qx db-sim-bff && docker exec db-sim-bff test -f server/admin.ts; then
+    docker exec db-sim-bff node --experimental-strip-types --disable-warning=ExperimentalWarning server/admin.ts backup \
+      || die "Couldn't copy the work store before the deploy; nothing was changed."
+  fi
   if ! docker compose up -d --build --remove-orphans || ! healthy; then
     rollback "$before"
   fi
@@ -56,7 +61,8 @@ die() { printf '\nDEPLOY FAILED: %s\n' "$*" >&2; exit 1; }
 healthy() {
   wait_for "http://127.0.0.1:8085/healthz" "the site" &&
     wait_for "http://127.0.0.1:8085/lessons" "the lessons page" &&
-    wait_for "http://127.0.0.1:8085/bff/healthz" "the sign-in server"
+    wait_for "http://127.0.0.1:8085/bff/healthz" "the sign-in server" &&
+    docker exec db-sim-bff node --experimental-strip-types --disable-warning=ExperimentalWarning server/admin.ts counts
 }
 
 rollback() {

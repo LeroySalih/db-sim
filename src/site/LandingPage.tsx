@@ -1,8 +1,8 @@
-// The front page: what the site is for, and the two ways in, signing in with DINO or going straight
+// The front page: what the site is for, and the two ways in, signing in with a school account or going straight
 // into the simulator without signing in.
 import { GroupPicker } from '../auth/GroupPicker'
-import { SIGN_OUT_LABEL, SIGNING_IN, signedInLabel } from '../auth/messages'
-import { useDinoSession } from '../auth/react'
+import { SIGN_IN_LABEL, SIGN_OUT_LABEL, SIGNING_IN, signedInLabel } from '../auth/messages'
+import { useSignIn } from '../auth/react'
 import { SiteLayout } from './SiteLayout'
 import { SiteLink } from './SiteLink'
 import { PATHS } from './route'
@@ -18,9 +18,9 @@ const FEATURES: { mark: string; title: string; text: string }[] = [
   { mark: '✓', title: 'Instant feedback', text: 'Every task checks your database and tells you exactly what is right and what still needs work.' },
 ]
 
-/** The ways in, which depend on whether DINO sign-in is set up for this build and on who is signed in. */
+/** The ways in, which depend on whether sign-in is on in this build and on who is signed in. */
 function WaysIn() {
-  const s = useDinoSession()
+  const s = useSignIn()
   if (!s.enabled) {
     return (
       <div className="landing-actions">
@@ -63,7 +63,7 @@ function WaysIn() {
     <>
       <div className="landing-actions">
         <button type="button" className="site-btn" onClick={() => s.signIn(PATHS.progress)}>
-          {s.signInLabel}
+          {SIGN_IN_LABEL}
         </button>
         <SiteLink href={PATHS.app} className="site-btn site-btn--outline">
           {ENTER_WITHOUT_SIGNING_IN}

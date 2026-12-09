@@ -3,10 +3,11 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { chooseStart, opensTasks } from './app/start'
-import { DinoProvider, useDinoSession } from './auth/react'
+import { SignInProvider, useSignIn } from './auth/react'
 import { SIGNING_IN } from './auth/messages'
 import { GroupPicker } from './auth/GroupPicker'
-import { browserWriterLock, writerLockFor } from './storage'
+import { writerLockFor } from './storage'
+import { clearLegacyKeys } from './storage/legacy'
 import { taskSet } from './tasks'
 import { TaskApp } from './ui/tasks/TaskApp'
 import { TaskProvider } from './ui/tasks/TaskProvider'
@@ -39,7 +40,6 @@ function Root() {
       return <LessonsPage />
     case 'progress':
       return <ProgressPage />
-    // The DINO callback shows "Signing you in…" until sign-in moves the page on (usually to /progress).
     case 'callback':
     case 'app':
       return <Tasks />
@@ -47,13 +47,16 @@ function Root() {
 }
 
 function Tasks() {
-  const dino = useDinoSession()
-  const sub = dino.status === 'signedIn' ? dino.user!.sub : null
+  const auth = useSignIn()
+  const sub = auth.status === 'signedIn' ? auth.user!.sub : null
+  // Nothing may be saved when the school's agreement has ended, or for a pupil whose classes the
+  // school has all left out of db-sim: their work is shown, never saved.
+  const readOnly = auth.data === 'read_only' || auth.notCovered
   // Memoised: the provider's effect depends on the identity object and the lock function.
-  const identity = useMemo(() => (sub ? { sub, groupIds: dino.groupIds } : undefined), [sub, dino.groupIds])
+  const identity = useMemo(() => (sub ? { sub, groupIds: auth.groupIds, readOnly } : undefined), [sub, auth.groupIds, readOnly])
   // `/app?task=<id>` (from the lessons page) opens that task; read once, when the simulator opens.
   const [startTaskId] = useState(() => requestedTaskId(window.location.search))
-  if (dino.status === 'loading') {
+  if (auth.status === 'loading') {
     return (
       <div className="ts-loading" role="status">
         {SIGNING_IN}
@@ -62,22 +65,30 @@ function Tasks() {
   }
   // UMS sign-in with several groups: the person picks one before any workspace opens (each group is
   // a different person id, so a different saved workspace).
-  if (dino.status === 'choosingGroup') return <GroupPicker />
+  if (auth.status === 'choosingGroup') return <GroupPicker />
   return (
-    // One tab saves at a time: a second tab works but tells the pupil its changes won't be saved.
-    // Each signed-in user (DINO user id, or UMS person_id, which is the same id for migrated users) has their own saved work (and writer lock); signed out is the original workspace.
-    // `key`: signing in or out swaps the whole workspace for the other user's.
-    <TaskProvider key={sub ?? 'anonymous'} taskSet={taskSet} writerLock={sub ? writerLockFor(sub) : browserWriterLock} identity={identity} startTaskId={startTaskId}>
+    // Signed in: the work is the person's school account on the db-sim server (keyed on their UMS
+    // person_id); one tab saves at a time, a second tab works but says its changes won't be saved.
+    // A guest's work is in this tab only: nothing is kept in the browser.
+    // `key`: signing in or out swaps the whole workspace for the other person's.
+    <TaskProvider key={sub ?? 'guest'} taskSet={taskSet} writerLock={sub ? writerLockFor(sub) : undefined} identity={identity} startTaskId={startTaskId}>
       <TaskAddress />
       <TaskApp />
     </TaskProvider>
   )
 }
 
+// Sign-in state an earlier version kept in this browser goes (nothing personal is kept here now).
+try {
+  clearLegacyKeys(window.localStorage, window.sessionStorage)
+} catch {
+  /* storage blocked */
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <DinoProvider>
+    <SignInProvider>
       <Root />
-    </DinoProvider>
+    </SignInProvider>
   </StrictMode>,
 )

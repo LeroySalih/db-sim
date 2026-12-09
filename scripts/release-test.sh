@@ -2,8 +2,8 @@
 # The tests a release must pass before it goes live (run by .github/workflows/release.yml on the
 # merged main; run it yourself before saying something is ready). In order:
 #   1. lint, unit and component tests (Vitest), and the production build (type check included)
-#   2. the end-to-end tests in a real browser (Playwright): the workflows, DINO sign-in and UMS
-#      sign-in against their fakes
+#   2. the end-to-end tests in a real browser (Playwright): the workflows, and sign-in with
+#      school accounts (UMS) against a fake Keycloak and UMS, with signed-in work saved on the server
 #   3. builds the Docker images and starts them beside any live stack (own project, names, image
 #      tags, port and network: scripts/release-test/compose.yml), sign-in in UMS mode
 #   4. smoke test with curl against the containers: site, key pages, assets, sign-in server
@@ -36,7 +36,7 @@ teardown() {
     if [ "${KEEP_STACK:-}" = "1" ]; then
       echo "KEEP_STACK=1: the stack is still up at $BASE (stop it: docker compose -p db-sim-release-test down)"
     else
-      compose down --remove-orphans >/dev/null 2>&1 || true
+      compose down --remove-orphans --volumes >/dev/null 2>&1 || true
     fi
   fi
   if [ "$code" -eq 0 ]; then echo "release-test: PASSED"; else echo "release-test: FAILED (exit $code)" >&2; fi
@@ -54,12 +54,11 @@ npm run build
 
 step "End-to-end tests (Playwright)"
 CI=true npm run e2e
-CI=true npm run e2e:dino
 CI=true npm run e2e:ums
 
 step "Build the Docker images"
 STACK=1
-compose down --remove-orphans >/dev/null 2>&1 || true   # a stack left over from an earlier run
+compose down --remove-orphans --volumes >/dev/null 2>&1 || true   # a stack (and its work volume) left over from an earlier run
 compose build
 
 step "Start the stack"
@@ -83,3 +82,11 @@ get /bff/healthz 200 "ok"
 # The sign-in server is this stack's own (UMS mode), reached through nginx, and nobody is signed in.
 get /bff/session 200 '"signedOut"'
 get /bff/nothing-here 404
+# Signed-in work and exports need a signed-in session: refused, never another person's work.
+get /bff/work 401 '"signed_out"'
+get /bff/export 401 '"signed_out"'
+# The work store is open on the volume, and the admin commands work on it (counts only, no names).
+compose exec -T bff test -f /data/db-sim.sqlite || fail "the work store /data/db-sim.sqlite was not created"
+admin_out=$(compose exec -T bff node --experimental-strip-types --disable-warning=ExperimentalWarning server/admin.ts counts) || fail "server/admin.ts counts failed"
+echo "OK  admin counts: $admin_out"
+[ "$admin_out" = "people 0, saved tasks 0" ] || fail "a new work store should be empty, got: $admin_out"

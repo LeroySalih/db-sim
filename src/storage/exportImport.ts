@@ -8,7 +8,7 @@ export const APP_ID = 'database-practice'
 export const MAX_IMPORT_CHARS = 25 * 1024 * 1024
 export const REASON_TOO_LARGE = "That file is too large to be a progress file, so it can't be used."
 
-/** `user` (the signed-in DINO user id and class ids) goes in the file when there is one; no names or emails. */
+/** `user` (the signed-in UMS person_id and covered class ids) goes in the file when there is one; no names or emails. */
 export function buildExport(progress: SavedProgress, user?: { sub: string; groupIds: string[] }): string {
   return JSON.stringify(
     { app: APP_ID, exportedAt: new Date().toISOString(), ...(user ? { user: { sub: user.sub, groupIds: user.groupIds } } : {}), ...progress, schemaVersion: SCHEMA_VERSION },

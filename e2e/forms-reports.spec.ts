@@ -463,30 +463,7 @@ test('task 18: the Report Wizard report passes Check; a typed-in total fails wit
   await expect(sidebar(page).getByText('All checks passed ✓')).toBeHidden()
 })
 
-/** The saved task workspaces in IndexedDB, as JSON per task id (read in the page, as the app wrote them). */
-async function savedTasks(page: Page): Promise<Record<string, string>> {
-  return page.evaluate(
-    () =>
-      new Promise<Record<string, string>>((resolve, reject) => {
-        const open = indexedDB.open('database-practice', 1)
-        open.onerror = () => reject(open.error)
-        open.onsuccess = () => {
-          const db = open.result
-          const tx = db.transaction(['tasks'], 'readonly')
-          const all = tx.objectStore('tasks').getAll()
-          tx.oncomplete = () => {
-            const out: Record<string, string> = {}
-            for (const t of all.result as { taskId: string }[]) out[t.taskId] = JSON.stringify(t)
-            db.close()
-            resolve(out)
-          }
-          tx.onerror = () => reject(tx.error)
-        }
-      }),
-  )
-}
-
-test('forms and reports are kept across a reload (IndexedDB) and carried by Export / Import', async ({ page }) => {
+test('forms and reports are carried by Export / Import', async ({ page }) => {
   await openTask(page, 16)
   // A quick form and a quick report on tblMembers (selected in the Navigation Pane).
   await navItem(page, 'tblMembers').click()
@@ -502,14 +479,6 @@ test('forms and reports are kept across a reload (IndexedDB) and carried by Expo
   await expect(forms.getByText('tblMembers1', { exact: true })).toBeVisible()
   await expect(reports.getByText('tblMembers2', { exact: true })).toBeVisible()
 
-  await expect.poll(async () => {
-    const t16 = (await savedTasks(page)).t16 ?? ''
-    return t16.includes('"tblMembers1"') && t16.includes('"tblMembers2"')
-  }).toBe(true)
-  await page.reload()
-  await expect(sidebar(page).getByText(`Task 16 of ${TOTAL_TASKS}`)).toBeVisible()
-  await expect(forms.getByText('tblMembers1', { exact: true })).toBeVisible()
-  await expect(reports.getByText('tblMembers2', { exact: true })).toBeVisible()
   await forms.getByText('tblMembers1', { exact: true }).dblclick()
   await expect(formView(page, 'tblMembers1').getByRole('textbox', { name: 'txtFirstName' })).not.toHaveValue('')
   await reports.getByText('tblMembers2', { exact: true }).dblclick()
