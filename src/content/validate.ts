@@ -362,6 +362,7 @@ const CHECK_MSG = {
   groupKey: 'A Group Footer total needs "groupKey": the group\'s value as the report prints it (for example "Sci-Fi").',
   calculatedNeedsResult: 'A "calculated" check needs "result" so the report can be built on the data: add "result": { "totals": [] }.',
   fitsPage: '"fitsPage" can only be true; leave it out otherwise.',
+  trueOnly: 'This can only be true; leave it out otherwise.',
   groupsLength: (n: number) => `Must have one entry per group (${n}); use null for a group without this band.`,
 }
 
@@ -558,7 +559,7 @@ const CHECK_SPECS: { [K in Check['kind']]: KindSpec } = {
     },
   },
   form: {
-    required: ['source'], optional: ['form', 'fields', 'controlKinds', 'captions', 'defaultView', 'style', 'records'],
+    required: ['source'], optional: ['form', 'fields', 'controlKinds', 'captions', 'expressions', 'defaultView', 'style', 'records'],
     check: (c, p, x) => {
       nonBlank(c, join(p, 'source'), x.source)
       nonBlank(c, join(p, 'form'), x.form)
@@ -567,6 +568,10 @@ const CHECK_SPECS: { [K in Check['kind']]: KindSpec } = {
       objects(c, join(p, 'captions'), x.captions, ['text'], ['section'], (cp, o) => {
         nonBlank(c, join(cp, 'text'), o.text, VALUE_MAX)
         oneOf(c, join(cp, 'section'), o.section, FORM_SECTIONS)
+      })
+      objects(c, join(p, 'expressions'), x.expressions, ['anyOf'], ['section'], (ep, o) => {
+        names(c, join(ep, 'anyOf'), o.anyOf)
+        oneOf(c, join(ep, 'section'), o.section, FORM_SECTIONS)
       })
       oneOf(c, join(p, 'defaultView'), x.defaultView, FORM_VIEWS)
       objects(c, join(p, 'style'), x.style, ['field'], ['bold', 'minFontSize', 'align'], (sp, o) => {
@@ -583,7 +588,7 @@ const CHECK_SPECS: { [K in Check['kind']]: KindSpec } = {
     },
   },
   report: {
-    required: ['source'], optional: ['report', 'groupBy', 'sortedBy', 'titleText', 'aggregates', 'orientation', 'fitsPage', 'calculated', 'result'],
+    required: ['source'], optional: ['report', 'groupBy', 'sortedBy', 'titleText', 'aggregates', 'orientation', 'pageFooter', 'fitsPage', 'calculated', 'result'],
     check: (c, p, x) => {
       nonBlank(c, join(p, 'source'), x.source)
       nonBlank(c, join(p, 'report'), x.report)
@@ -601,6 +606,13 @@ const CHECK_SPECS: { [K in Check['kind']]: KindSpec } = {
         nonBlank(c, join(ap, 'field'), a.field)
       })
       oneOf(c, join(p, 'orientation'), x.orientation, ORIENTATIONS)
+      const pp = join(p, 'pageFooter')
+      if (x.pageFooter !== undefined && shape(c, pp, x.pageFooter, [], ['texts', 'noDate', 'noPageNumbers'])) {
+        if (x.pageFooter.texts !== undefined) items(c, join(pp, 'texts'), x.pageFooter.texts, (tp, t) => nonBlank(c, tp, t, VALUE_MAX))
+        for (const k of ['noDate', 'noPageNumbers'] as const) {
+          if (x.pageFooter[k] !== undefined && x.pageFooter[k] !== true) c.add(join(pp, k), CHECK_MSG.trueOnly)
+        }
+      }
       if (x.fitsPage !== undefined && x.fitsPage !== true) c.add(join(p, 'fitsPage'), CHECK_MSG.fitsPage)
       objects(c, join(p, 'calculated'), x.calculated, ['expression', 'label'], [], (cp, o) => {
         nonBlank(c, join(cp, 'expression'), o.expression, EXPRESSION_MAX)

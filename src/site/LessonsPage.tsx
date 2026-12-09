@@ -1,7 +1,8 @@
 // The lessons page (/lessons): every unit and lesson in order, each outlined, with a link that opens
 // that lesson in the simulator (`/app?task=<id>`).
 import { contentUnits, taskSet } from '../tasks'
-import { outlineLessons, type LessonOutline } from './lessons'
+import { CURRICULUM, PLANNED_TOTAL, type PlannedLesson, type PlannedUnit } from './curriculum'
+import { outlineLessons, taskHref, type LessonOutline } from './lessons'
 import { OPEN_SIMULATOR } from './messages'
 import { PATHS } from './route'
 import { SiteLayout } from './SiteLayout'
@@ -9,8 +10,73 @@ import { SiteLink } from './SiteLink'
 import './lessons.css'
 
 const units = outlineLessons(taskSet, contentUnits)
-const total = units.reduce((n, u) => n + u.lessons.length, 0)
 const anchor = (id: string) => `unit-${id.replace(/[^A-Za-z0-9_-]/g, '-')}`
+const taskById = new Map(taskSet.tasks.map((t) => [t.id, t]))
+
+function PlannedCard({ lesson, code }: { lesson: PlannedLesson; code: string }) {
+  const headingId = `plan-${code.replace('.', '-')}`
+  const current = (lesson.existing ?? []).flatMap((id) => {
+    const t = taskById.get(id)
+    return t ? [t] : []
+  })
+  return (
+    <li className="site-card lp-card lp-plan" aria-labelledby={headingId}>
+      <div className="lp-card-top">
+        <span className="site-card-icon lp-num lp-code" aria-hidden="true">
+          {code}
+        </span>
+      </div>
+      <h3 id={headingId}>
+        <span className="lp-sr">Lesson {code}: </span>
+        {lesson.title}
+      </h3>
+      <dl className="lp-parts">
+        <dt>Part 1: Walkthrough</dt>
+        <dd>{lesson.walkthrough}</dd>
+        <dt>Part 2: On your own</dt>
+        <dd>{lesson.onYourOwn}</dd>
+        {lesson.theory && (
+          <>
+            <dt>Exam question</dt>
+            <dd>{lesson.theory}</dd>
+          </>
+        )}
+      </dl>
+      {current.length > 0 && (
+        <p className="lp-current">
+          Practise it now:{' '}
+          {current.map((t, i) => (
+            <span key={t.id}>
+              {i > 0 && ', '}
+              <SiteLink href={taskHref(t.id)}>{t.title}</SiteLink>
+            </span>
+          ))}
+        </p>
+      )}
+    </li>
+  )
+}
+
+function PlannedUnitSection({ unit, index }: { unit: PlannedUnit; index: number }) {
+  const id = `plan-${unit.id}`
+  return (
+    <section id={id} className="site-section site-section--tight lp-unit" aria-labelledby={`${id}-h`}>
+      <div className="site-container">
+        <div className="site-section-head">
+          <h2 id={`${id}-h`}>
+            {index + 1}. {unit.title}
+          </h2>
+          <p>{unit.summary}</p>
+        </div>
+        <ol className="lp-grid">
+          {unit.lessons.map((l, i) => (
+            <PlannedCard key={l.title} lesson={l} code={`${index + 1}.${i + 1}`} />
+          ))}
+        </ol>
+      </div>
+    </section>
+  )
+}
 
 function LessonCard({ lesson }: { lesson: LessonOutline }) {
   const headingId = `lesson-${lesson.number}`
@@ -42,7 +108,8 @@ export function LessonsPage() {
           <span className="site-eyebrow">Lessons</span>
           <h1>Practise databases, one skill at a time</h1>
           <p className="site-lead lp-lead">
-            {total} lessons for iGCSE ICT, from entering records to building reports. Each one opens the simulator with its own
+            Learn how a database works by building one: tables that store data, relationships that link them, queries that find
+            exactly the records you need, and forms and reports that present them. Each lesson opens the simulator with its own
             database, gives you hints when you need them and tells you when you've got it right.
           </p>
           {units.length > 1 && (
@@ -54,6 +121,32 @@ export function LessonsPage() {
               ))}
             </nav>
           )}
+        </div>
+      </section>
+      <section className="site-section site-section--tight lp-course" aria-labelledby="plan-h">
+        <div className="site-container">
+          <span className="site-eyebrow">The course</span>
+          <h2 id="plan-h">What you will learn</h2>
+          <p className="site-lead lp-lead">
+            {PLANNED_TOTAL} lessons in five units, building up to the database tasks in the exam. Each lesson has two parts: a
+            walkthrough that shows you every step, then a task to do on your own. Many lessons end with an exam-style question.
+          </p>
+          <nav className="lp-jump" aria-label="Course units">
+            {CURRICULUM.map((u, i) => (
+              <a key={u.id} className="site-btn site-btn--outline site-btn--small" href={`#plan-${u.id}`}>
+                {i + 1}. {u.title}
+              </a>
+            ))}
+          </nav>
+        </div>
+      </section>
+      {CURRICULUM.map((u, i) => (
+        <PlannedUnitSection key={u.id} unit={u} index={i} />
+      ))}
+      <section className="site-section site-section--tight" aria-labelledby="now-h">
+        <div className="site-container">
+          <span className="site-eyebrow">Available now</span>
+          <h2 id="now-h">Lessons you can open today</h2>
         </div>
       </section>
       {units.map((u) => (

@@ -136,6 +136,7 @@ export function describeCheck(c: Check): string {
       if (c.fields) parts.push(`has a control bound to each of ${c.fields.join(', ')}, in that order (other fields may be there too)`)
       for (const [f, k] of Object.entries(c.controlKinds ?? {})) parts.push(`${f} is a ${k === 'combobox' ? 'combo box' : k === 'textbox' ? 'text box' : k === 'checkbox' ? 'check box' : 'label'}`)
       for (const cap of c.captions ?? []) parts.push(`a label${cap.section ? ` in the ${cap.section === 'header' ? 'Form Header' : cap.section === 'footer' ? 'Form Footer' : 'Detail section'}` : ''} contains "${cap.text}"`)
+      for (const ex of c.expressions ?? []) parts.push(`a text box${ex.section ? ` in the ${ex.section === 'header' ? 'Form Header' : ex.section === 'footer' ? 'Form Footer' : 'Detail section'}` : ''} has the Control Source ${ex.anyOf.map(code).join(' or ')}`)
       if (c.defaultView) parts.push(`Default View ${c.defaultView === 'single' ? 'Single Form' : 'Continuous Forms'}`)
       for (const st of c.style ?? []) {
         const want = [st.bold ? 'bold' : '', st.minFontSize !== undefined ? `at least ${st.minFontSize} point` : '', st.align ? `${st.align}-aligned` : ''].filter(Boolean).join(', ')
@@ -154,6 +155,9 @@ export function describeCheck(c: Check): string {
       for (const a of c.aggregates ?? []) parts.push(`a text box =${a.fn}(${a.field ? `[${a.field}]` : '...'}) in the ${band(a.band)} (found by its Control Source, not its name)`)
       for (const calc of c.calculated ?? []) parts.push(`a Detail text box prints the same as ${code(calc.expression)} for every record on the visible and hidden data, and a label contains "${calc.label}"`)
       if (c.orientation) parts.push(c.orientation)
+      for (const t of c.pageFooter?.texts ?? []) parts.push(`the Page Footer shows "${t}"`)
+      if (c.pageFooter?.noDate) parts.push('no date (Date() or Now()) anywhere in the report')
+      if (c.pageFooter?.noPageNumbers) parts.push('no page numbers ([Page] or [Pages]) in the Page Header or Footer')
       if (c.fitsPage) parts.push('no control past the right margin of the page')
       if (c.result?.totals.length) {
         parts.push(

@@ -17,7 +17,7 @@ interface TourStep {
 const TOURS: string = '../src/tasks/tours.ts'
 
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Task sidebar' })
-const card = (page: Page) => page.getByRole('region', { name: 'Walkthrough' })
+const card = (page: Page) => page.getByRole('region', { name: 'Walkthrough', exact: true })
 const ring = (page: Page) => page.getByTestId('tour-ring')
 const taskList = (page: Page) => sidebar(page).getByRole('list', { name: 'Tasks' }).or(sidebar(page).getByRole('group', { name: 'Tasks', exact: true }))
 
@@ -44,8 +44,21 @@ const SPECIAL: Record<string, (page: Page) => Promise<void>> = {
     ]),
   ),
   ...Object.fromEntries(
-    ['t01/priya', 't01/daniel', 't08/zainab', 't08/oliver'].map((k) => [`${k}-save-record`, (page: Page) => page.keyboard.press('Tab')]),
+    ['t01/priya', 't01/daniel', 't08/zainab', 't08/oliver', 'lesson:records-fields-and-tables-walkthrough/ayesha'].map((k) => [
+      `${k}-save-record`,
+      (page: Page) => page.keyboard.press('Tab'),
+    ]),
   ),
+  // The course lesson on referential integrity drags MemberID the same way as task 9.
+  'lesson:referential-integrity-walkthrough/drag-MemberID': async (page: Page) => {
+    const from = await ringCentre(page)
+    const to = (await page.getByRole('list', { name: 'tblLoans fields' }).getByRole('listitem').filter({ hasText: 'MemberID' }).boundingBox())!
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(from.x + 12, from.y + 6, { steps: 4 })
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 })
+    await page.mouse.up()
+  },
 }
 
 async function perform(page: Page, task: string, step: TourStep) {

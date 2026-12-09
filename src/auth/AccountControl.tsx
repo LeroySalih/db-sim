@@ -8,6 +8,7 @@ import {
   SIGN_OUT_LABEL, signedInLabel, signedInTooltip, SIGNED_OUT_NOTE, SIGNING_IN, SWITCH_GROUP_BUTTON, SWITCH_GROUP_HEADING,
 } from './messages'
 import { useDinoSession } from './react'
+import { PATHS } from '../site/route'
 import './account.css'
 
 export function AccountControl() {
@@ -41,7 +42,7 @@ export function AccountControl() {
     return (
       <div className="account" aria-label="Account" role="group">
         {notice ?? <span className="account-note">{SIGNED_OUT_NOTE}</span>}
-        <button type="button" className="account-btn" onClick={() => s.signIn()} title={ANONYMOUS_WORK_HINT}>
+        <button type="button" className="account-btn" onClick={() => s.signIn(PATHS.progress)} title={ANONYMOUS_WORK_HINT}>
           {s.signInLabel}
         </button>
       </div>

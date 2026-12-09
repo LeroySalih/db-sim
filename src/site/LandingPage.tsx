@@ -6,7 +6,7 @@ import { useDinoSession } from '../auth/react'
 import { SiteLayout } from './SiteLayout'
 import { SiteLink } from './SiteLink'
 import { PATHS } from './route'
-import { ENTER_WITHOUT_SIGNING_IN, NAV_LESSONS, OPEN_SIMULATOR, SIGNED_OUT_SAVE_NOTE } from './messages'
+import { ENTER_WITHOUT_SIGNING_IN, NAV_LESSONS, OPEN_SIMULATOR, SEE_PROGRESS, SIGNED_OUT_SAVE_NOTE } from './messages'
 import './landing.css'
 
 const FEATURES: { mark: string; title: string; text: string }[] = [
@@ -45,7 +45,10 @@ function WaysIn() {
     return (
       <>
         <div className="landing-actions">
-          <SiteLink href={PATHS.app} className="site-btn">
+          <SiteLink href={PATHS.progress} className="site-btn">
+            {SEE_PROGRESS}
+          </SiteLink>
+          <SiteLink href={PATHS.app} className="site-btn site-btn--outline">
             {OPEN_SIMULATOR}
           </SiteLink>
           <button type="button" className="site-btn site-btn--outline" onClick={() => s.signOut()}>
@@ -59,7 +62,7 @@ function WaysIn() {
   return (
     <>
       <div className="landing-actions">
-        <button type="button" className="site-btn" onClick={() => s.signIn(PATHS.app)}>
+        <button type="button" className="site-btn" onClick={() => s.signIn(PATHS.progress)}>
           {s.signInLabel}
         </button>
         <SiteLink href={PATHS.app} className="site-btn site-btn--outline">

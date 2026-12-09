@@ -26,8 +26,12 @@ test('a pupil signs in, works under their person id, reloads, and signs out', as
   await page.goto('/app')
   await expect(sidebar(page).getByText(/^Task 1 of /)).toBeVisible()
   await account(page).getByRole('button', { name: 'Sign in', exact: true }).click()
+  // Sign-in lands on the progress page (no code in the address); its "Open the simulator" goes back in.
+  await expect(page).toHaveURL('http://localhost:5175/progress')
+  await expect(page.getByRole('main').getByText('Signed in as Sara Ahmed', { exact: true })).toBeVisible()
+  await expect(page.getByRole('main').getByText(/^You have completed 0 of \d+ lessons\.$/)).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: 'Open the simulator' }).click()
   await expect(account(page).getByText('Signed in as Sara Ahmed', { exact: true })).toBeVisible()
-  await expect(page).toHaveURL('http://localhost:5175/app') // back where sign-in started, no code in the address
   // The tooltip names the pupil's classes (from UMS), never their ids.
   await expect(account(page).getByText('Signed in as Sara Ahmed', { exact: true })).toHaveAttribute('title', /Classes: 10A ICT/)
   expect(await account(page).getByText('Signed in as Sara Ahmed', { exact: true }).getAttribute('title')).not.toContain('cls-10A')
@@ -64,9 +68,12 @@ test('an account in two groups picks one, sees its classes as a teacher, and swi
   await as([noorTeacher, noorParent])
   await page.goto('/')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await page.waitForURL('**/app')
+  // The progress page asks for the group first.
+  await page.waitForURL('**/progress')
   await expect(page.getByRole('heading', { name: 'Which school or group?' })).toBeVisible()
   await page.getByRole('button', { name: /^Westfield School/ }).click()
+  await expect(page.getByRole('main').getByText('Signed in as Noor Khan', { exact: true })).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: 'Open the simulator' }).click()
   await expect(account(page).getByText('Signed in as Noor Khan', { exact: true })).toBeVisible()
 
   await account(page).getByRole('button', { name: 'My classes' }).click()
