@@ -512,3 +512,45 @@ describe('calculated controls', () => {
     expect([r.status, r.message]).toEqual(['fail', 'rptExpensive has no label saying "Price inc VAT".'])
   })
 })
+
+describe('form expressions and report page footers (lesson checks)', () => {
+  const withDate = (source: string, section: 'header' | 'detail' = 'header') => {
+    const f = membersForm()
+    f[section].controls.push({ id: 'd1', kind: 'textbox', name: 'txtToday', source, rect: { x: 300, y: 10, w: 100, h: 20 } })
+    return f
+  }
+  const dateCheck = formCheck({ expressions: [{ anyOf: ['=Date()', '=Now()'], section: 'header' }] })
+  it('a form with no date box fails with what is missing', async () => {
+    const r = await run1(dateCheck, state({ forms: [membersForm()] }))
+    expect([r.status, r.message]).toEqual(['fail', 'There is no text box in the Form Header of frmMembers whose Control Source is =Date() or =Now().'])
+  })
+  it('=Date() or = now ( ) in the header passes, ignoring case and spaces', async () => {
+    expect((await run1(dateCheck, state({ forms: [withDate('=Date()')] }))).status).toBe('pass')
+    expect((await run1(dateCheck, state({ forms: [withDate('= now ( )')] }))).status).toBe('pass')
+  })
+  it('a date box in the wrong section, or another expression, fails', async () => {
+    expect((await run1(dateCheck, state({ forms: [withDate('=Date()', 'detail')] }))).status).toBe('fail')
+    expect((await run1(dateCheck, state({ forms: [withDate('=Date()+1')] }))).status).toBe('fail')
+  })
+
+  const footerCheck = reportCheck({ pageFooter: { texts: ['Library team'], noDate: true, noPageNumbers: true } })
+  const footerReport = (keep: { date?: boolean; pages?: boolean; text?: string } = {}) => {
+    const rep = booksReport()
+    rep.reportHeader.controls = rep.reportHeader.controls.filter((c) => keep.date || !/date\(/i.test(c.source ?? ''))
+    rep.pageFooter.controls = rep.pageFooter.controls.filter((c) => (keep.date || !/now\(/i.test(c.source ?? '')) && (keep.pages || !/\[page/i.test(c.source ?? '')))
+    if (keep.text) rep.pageFooter.controls.push({ id: 'pf1', kind: 'label', name: 'lblBy', caption: keep.text, rect: { x: 0, y: 4, w: 200, h: 20 } })
+    return rep
+  }
+  it('the wizard report still prints the date and page numbers, so it fails', async () => {
+    const r = await run1(footerCheck, state({ reports: [footerReport({ date: true, pages: true, text: 'Prepared by the Library team' })] }))
+    expect([r.status, r.message]).toEqual(['fail', 'rptBooks still prints the date. Click that text box in Design View and delete it.'])
+  })
+  it('page numbers left in fail', async () => {
+    const r = await run1(footerCheck, state({ reports: [footerReport({ pages: true, text: 'Library team' })] }))
+    expect(r.message).toBe('rptBooks still prints page numbers in its Page Header or Footer. Click that text box in Design View and delete it.')
+  })
+  it('a footer without the text fails; with it (any case) and nothing else, it passes', async () => {
+    expect((await run1(footerCheck, state({ reports: [footerReport()] }))).message).toBe('The Page Footer of rptBooks has nothing saying "Library team".')
+    expect((await run1(footerCheck, state({ reports: [footerReport({ text: 'Made by the LIBRARY TEAM' })] }))).status).toBe('pass')
+  })
+})

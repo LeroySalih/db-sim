@@ -1,0 +1,8 @@
+{
+  "id": "relationships",
+  "title": "Relationships",
+  "summary": "Linking the tables of a database: primary and foreign keys, one-to-many links and referential integrity.",
+  "order": 3,
+  "status": "published",
+  "revision": 2
+}

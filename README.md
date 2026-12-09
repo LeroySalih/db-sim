@@ -78,6 +78,9 @@ checked against the learner's database structure and query results.
 - `npm run mcp` starts the lesson authoring server on stdio (for an MCP client; see `mcp/README.md`).
 - `npx tsx scripts/seed-sample-lesson.ts --replace` makes the sample lesson again through the
   authoring tools (`npm test` checks the committed sample matches what it makes).
+- `npx tsx scripts/seed-course-lessons.ts --replace` makes the course lessons again (the units Tables,
+  Relationships, Queries, Forms and Reports in `content/units/`, each lesson as a walkthrough and an
+  on-your-own part) through the authoring tools; the lessons themselves are in `scripts/course-lessons.ts`.
 - `npm run docs:review` regenerates the teacher's review documents (see below) from the task
   files and the engine. Run it after changing a task, a fixture or the engine, and commit the
   result: `npm test` fails while they are out of date.
