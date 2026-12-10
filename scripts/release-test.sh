@@ -76,7 +76,7 @@ get() {
 }
 get /healthz 200 "ok"
 for page in / /lessons /app; do get "$page" 200 '<div id="root"'; done
-asset=$(grep -o '/assets/[^"]*\.js' "$TMP/body" | head -n 1)
+asset=$(grep -o '/assets/[^"]*\.js' "$TMP/body" | sed -n 1p)   # sed reads all input: no SIGPIPE under pipefail
 [ -n "$asset" ] || fail "no /assets/*.js script on /app"
 get "$asset" 200
 get /bff/healthz 200 "ok"
