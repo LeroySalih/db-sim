@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Deploy the latest code on the live server (dino.ksa, folder on the prod branch). Run by the
-# dashboard agent (app db-sim) after a Release has moved prod:
+# Deploy the latest code on the live server (dino.ksa, folder on the main branch). Run by the
+# dashboard agent (app db-sim) after Leroy approves the merged commit on the dashboard:
 #   1. git pull (fast-forward only)
 #   2. rebuild and restart the containers, then wait until the site, a key page and the sign-in
 #      server answer; if they don't, roll back to the previous images and still exit non-zero, so

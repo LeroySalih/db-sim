@@ -1,10 +1,11 @@
 {
   "name": "db-sim",
   "repo": "LeroySalih/db-sim",
-  "description": "Database Practice (db-sim.mr-salih.org): live, follows prod. Pull, build, checks on :8085, back to the previous images on failure.",
+  "description": "Database Practice (db-sim.mr-salih.org): live, follows main (each deploy waits for Approve on the dashboard). Pull, build, checks on :8085, back to the previous images on failure.",
   "approvers": ["LeroySalih"],
   "prod": {
     "server": "dino",
+    "branch": "main",
     "dir": "/opt/db-sim",
     "command": "bash scripts/deploy.sh",
     "timeoutMinutes": 20,
