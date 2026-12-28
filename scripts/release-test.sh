@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# The tests a release must pass before it goes live (run by .github/workflows/release.yml on the
-# merged main; run it yourself before saying something is ready). In order:
+# The tests a change must pass before it goes live (the "Tests" check, .github/workflows/tests.yml,
+# runs it on every pull request into main and on main; run it yourself before saying something is
+# ready). In order:
+#   0. on GitHub Actions only (tests.yml is the same in every repo, with no setup steps): Node 22 if
+#      the runner's Node is older, npm ci and Playwright's Chromium
 #   1. lint, unit and component tests (Vitest), and the production build (type check included)
 #   2. the end-to-end tests in a real browser (Playwright): the workflows, DINO sign-in and UMS
 #      sign-in against their fakes
@@ -43,6 +46,28 @@ teardown() {
 }
 trap teardown EXIT
 
+node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
+
+# Node 22 from nodejs.org, checked against its published SHA-256, into a temporary folder on PATH.
+install_node22() {
+  local dist=https://nodejs.org/dist/latest-v22.x dir file
+  dir="${RUNNER_TEMP:-$TMP}/node22"
+  mkdir -p "$dir"
+  curl -fsSL "$dist/SHASUMS256.txt" -o "$dir/SHASUMS256.txt"
+  file=$(grep -o 'node-v22[.0-9]*-linux-x64\.tar\.xz' "$dir/SHASUMS256.txt" | sed -n 1p)
+  [ -n "$file" ] || fail "no Node 22 linux-x64 build listed at $dist"
+  curl -fsSL "$dist/$file" -o "$dir/$file"
+  (cd "$dir" && grep " $file\$" SHASUMS256.txt | sha256sum -c -) || fail "Node download $file failed its checksum"
+  tar -xJf "$dir/$file" -C "$dir"
+  export PATH="$dir/${file%.tar.xz}/bin:$PATH"
+}
+
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+  if [ "$(node_major)" -lt 22 ]; then step "Node 22 (the runner has $(node -v 2>/dev/null || echo none))"; install_node22; fi
+  step "npm ci and Playwright's Chromium"
+  npm ci
+  npx playwright install --with-deps chromium
+fi
 [ -d node_modules ] || { step "npm ci"; npm ci; }
 
 step "Lint"
@@ -76,7 +101,7 @@ get() {
 }
 get /healthz 200 "ok"
 for page in / /lessons /app; do get "$page" 200 '<div id="root"'; done
-asset=$(grep -o '/assets/[^"]*\.js' "$TMP/body" | head -n 1)
+asset=$(grep -o '/assets/[^"]*\.js' "$TMP/body" | sed -n 1p)   # sed reads all input: no SIGPIPE under pipefail
 [ -n "$asset" ] || fail "no /assets/*.js script on /app"
 get "$asset" 200
 get /bff/healthz 200 "ok"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Deploy the latest code on the live server (dino.ksa, folder on the prod branch). Run by the
-# dashboard agent (app db-sim) after a Release has moved prod:
+# Deploy the latest code on the live server (dino.ksa, folder on the main branch). Run by the
+# dashboard agent (app db-sim) after Leroy approves the merged commit on the dashboard:
 #   1. git pull (fast-forward only)
 #   2. rebuild and restart the containers, then wait until the site, a key page and the sign-in
 #      server answer; if they don't, roll back to the previous images and still exit non-zero, so
@@ -28,7 +28,9 @@ main() {
     echo "Already up to date at $after; rebuilding anyway."
   else
     echo "Updated $before -> $after:"
-    git log --oneline "$before..$after" | head -20
+    # git's own -20, not a pipe into head: with pipefail, head closing the pipe early kills git
+    # (SIGPIPE, exit 141) and fails the deploy whenever more than 20 commits come in.
+    git log --oneline -20 "$before..$after"
   fi
 
   step "Building and restarting the containers"
